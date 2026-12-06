@@ -31,7 +31,8 @@ describe('a character, made', () => {
 			path: 'Snowflake Projects/North Wind/20_Character/Cy.md',
 			index: 2,
 			role: null,
-			progressStatus: null,
+			// Where a note made in the plugin's own form begins.
+			progressStatus: 'not-started',
 			aliases: [],
 			categories: [],
 			color: null,
@@ -74,6 +75,39 @@ describe('a character, made', () => {
 		const plain = await golden.call('createEntity', P, { body: { kind: 'time', name: 'Dawn' } });
 		expect(fieldsOf(plain)).toEqual([]);
 		// Nothing of it is told as the author's typing.
+		expect(golden.host.origins.every((userInput) => !userInput)).toBe(true);
+	});
+
+	it('begins as not started unless the call says how far along it is, as every kind of note does', async () => {
+		const golden = await fresh();
+		const P = { projectId: golden.project.id };
+		const stored = (made: Body): string[] =>
+			(golden.host.environment.fakeVault.contents.get(String(made['path'])) ?? '').split('\n').filter((line) => line.includes('snowflake-progress-status'));
+		for (const [operation, list, name, body, names] of [
+			['createCharacter', 'listCharacters', 'name', {}, ['Cy', 'Dee', 'Eve']],
+			['createScene', 'listScenes', 'title', {}, ['Noon', 'Dusk', 'Dawn']],
+			['createEntity', 'listEntities', 'name', { kind: 'location' }, ['Mill', 'Weir', 'Ford']],
+		] as const) {
+			const make = async (called: string, more: Body): Promise<Body> => {
+				const reply = await golden.call(operation, P, { body: { ...body, [name]: called, ...more } });
+				expect([reply.status, faults(reply)], `${operation} ${called}`).toEqual([201, []]);
+				return bodyOf(reply.body);
+			};
+			// Left out, the note begins where one made in the plugin's own form begins, and its file says so.
+			const plain = await make(names[0], {});
+			expect([plain['progressStatus'], stored(plain)], operation).toEqual(['not-started', [expect.stringContaining('"not-started"')]]);
+			// One that is said is the one kept.
+			const said = await make(names[1], { progressStatus: 'in-progress' });
+			expect([said['progressStatus'], stored(said)], operation).toEqual(['in-progress', [expect.stringContaining('"in-progress"')]]);
+			// Null is said too, and makes the note with none.
+			const none = await make(names[2], { progressStatus: null });
+			expect([none['progressStatus'], stored(none)], operation).toEqual([null, []]);
+			// So a list of what is not started holds the first, and not the one made with none.
+			const waiting = items((await golden.call(list, { ...P, progressStatus: 'not-started' })).body).map((entry) => entry[name]);
+			expect(waiting, operation).toContain(names[0]);
+			expect(waiting, operation).not.toContain(names[1]);
+			expect(waiting, operation).not.toContain(names[2]);
+		}
 		expect(golden.host.origins.every((userInput) => !userInput)).toBe(true);
 	});
 

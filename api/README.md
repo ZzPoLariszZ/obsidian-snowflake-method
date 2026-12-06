@@ -81,6 +81,8 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 **A new note's fields.** A character, a scene or a worldbuilding note made without `customFields` begins with the fields of its kind's default field template, as the plugin's own form does. Send `customFields`, an empty list among them, and the note has exactly those.
 
+**A new note's progress.** A character, a scene or a worldbuilding note made without `progressStatus` begins as `not-started`, as the plugin's own form begins one. Send `progressStatus`, null among its values, and the note has exactly that.
+
 **Notes that are gone.** A note may still name one that was deleted: a scene seen through that character's eyes, a period that ends at that time, a line about that person. A read tells such a note by the name its link shows, with a null `id`. Sent back as it was read, the reference is taken where the note being changed still holds it in the same place, and its link is left as it is. A null `id` anywhere else answers `422 invalid-reference`.
 
 **Renaming.** Obsidian rewrites the links to a note that takes another name. Where the author has Obsidian ask first, it opens a dialog and waits, and a caller cannot answer a dialog. While **Automatically update internal links** is off in Obsidian's **Files and links** settings, every change that would rename a note or a folder answers `409 link-updates-ask` before anything is written. `GET /v1` says which way it is set, in `canRename`.

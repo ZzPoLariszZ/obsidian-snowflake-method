@@ -9147,6 +9147,7 @@ components:
           items:
             type: string
         progressStatus:
+          description: How far along the note is. Left out, the note begins as `not-started`, as one made in the plugin's own form does. Null makes it with none.
           oneOf:
             - $ref: "#/components/schemas/ProgressStatus"
             - type: "null"
@@ -9276,6 +9277,7 @@ components:
           items:
             type: string
         progressStatus:
+          description: How far along the note is. Left out, the note begins as `not-started`, as one made in the plugin's own form does. Null makes it with none.
           oneOf:
             - $ref: "#/components/schemas/ProgressStatus"
             - type: "null"
@@ -9428,6 +9430,7 @@ components:
           items:
             type: string
         progressStatus:
+          description: How far along the note is. Left out, the note begins as `not-started`, as one made in the plugin's own form does. Null makes it with none.
           oneOf:
             - $ref: "#/components/schemas/ProgressStatus"
             - type: "null"

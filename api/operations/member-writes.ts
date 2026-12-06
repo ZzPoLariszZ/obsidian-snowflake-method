@@ -54,11 +54,18 @@ async function draftFor(
  * own begins the note with those of its kind's default field template, as
  * the plugin's own form opens on them. One that names them, an empty list
  * among them, is taken at its word.
+ *
+ * A call that does not say how far along the note is begins it as not
+ * started, which is where the plugin's own form begins one. A note is
+ * somewhere in its progress the moment it exists, and a list asked for what
+ * is not started passes over a note that says nothing. Null is something
+ * said, and makes the note with no progress.
  */
 async function starting(context: ApiContext, project: ProjectSnapshot, kind: string, body: Sent): Promise<Sent> {
-	if ('customFields' in body) return body;
+	const sent: Sent = 'progressStatus' in body ? body : { ...body, progressStatus: 'not-started' };
+	if ('customFields' in sent) return sent;
 	const fields = await context.host.projects.kindTemplateFields(project, kind);
-	return fields.length === 0 ? body : { ...body, customFields: fields.map((field) => ({ title: field.title, content: field.content })) };
+	return fields.length === 0 ? sent : { ...sent, customFields: fields.map((field) => ({ title: field.title, content: field.content })) };
 }
 
 /** A worldbuilding note found by its id among every kind's notes, with its place in its kind. */
