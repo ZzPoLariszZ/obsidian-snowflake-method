@@ -97,6 +97,38 @@ describe('the problem document', () => {
 		expect(problemFaults(problem.body)).toEqual([]);
 	});
 
+	it('says of a problem what the contract says of it, whatever a raiser sends along under the same names', () => {
+		const errors = [{ pointer: '/fields/1/title', detail: 'Said twice.' }];
+		const problem = problemOf(
+			problems,
+			new ApiError('duplicate-field-title', 'Two of the fields are titled "voice".', {
+				type: 'about:blank',
+				title: 'voice',
+				status: 200,
+				code: 'fine',
+				detail: 'Nothing went wrong.',
+				fieldTitle: 'voice',
+				errors,
+				currentEtag: 'fp1-new',
+			}),
+		);
+		expect(problem.status).toBe(422);
+		expect(problem.body).toEqual({
+			type: '/problems/duplicate-field-title',
+			title: 'Two of the fields share a title.',
+			status: 422,
+			code: 'duplicate-field-title',
+			detail: 'Two of the fields are titled "voice".',
+			// What a raiser adds of its own still arrives, the two members the contract describes among it.
+			fieldTitle: 'voice',
+			errors,
+			currentEtag: 'fp1-new',
+		});
+		// The five the contract says of every problem stand at the head, in their order.
+		expect(Object.keys(problem.body).slice(0, 5)).toEqual(['type', 'title', 'status', 'code', 'detail']);
+		expect(problemFaults(problem.body)).toEqual([]);
+	});
+
 	it('answers a code the contract does not list as a failure of the API’s own', () => {
 		const problem = problemOf(problems, new ApiError('made-up-on-the-spot', 'Something with a title in it.', { path: 'a.md' }));
 		expect(problem.status).toBe(500);

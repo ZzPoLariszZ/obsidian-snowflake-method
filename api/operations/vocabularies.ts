@@ -90,7 +90,9 @@ function fieldsOf(sent: unknown): CustomField[] {
 	});
 	const twice = duplicateFieldTitle(fields.map((field) => field.title));
 	if (twice !== null) {
-		throw new ApiError('duplicate-field-title', `Two of the fields are titled "${twice}". Titles are told apart whatever their case.`, { title: twice });
+		throw new ApiError('duplicate-field-title', `Two of the fields are titled "${twice}". Titles are told apart whatever their case.`, {
+			fieldTitle: twice,
+		});
 	}
 	return fields;
 }

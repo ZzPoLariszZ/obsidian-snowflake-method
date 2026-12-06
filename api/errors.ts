@@ -98,6 +98,11 @@ const INTERNAL = 'internal-error';
  * The problem document for an error, with the status it travels under. A
  * code the contract does not list is a fault of the API's own, and is
  * answered as one rather than under a status made up on the spot.
+ *
+ * What a problem says of itself is the contract's to say. So whatever a
+ * raiser adds stands beside those five members and never in the place of
+ * one: a field's title sent along as `title` once went out as the title of
+ * the problem.
  */
 export function problemOf(
 	problems: ReadonlyMap<string, ProblemEntry>,
@@ -106,16 +111,17 @@ export function problemOf(
 	const listed = problems.get(error.code);
 	const code = listed === undefined ? INTERNAL : error.code;
 	const entry = listed ?? problems.get(INTERNAL) ?? { status: 500, title: 'The operation failed.' };
+	const described: JsonObject = {
+		type: `/problems/${code}`,
+		title: entry.title,
+		status: entry.status,
+		code,
+		detail: listed === undefined ? 'The operation failed.' : error.detail,
+	};
 	return {
 		status: entry.status,
-		body: {
-			type: `/problems/${code}`,
-			title: entry.title,
-			status: entry.status,
-			code,
-			detail: listed === undefined ? 'The operation failed.' : error.detail,
-			...(listed === undefined ? {} : error.extra),
-		},
+		// Said first to keep their places at the head, and again last so that they are the ones that hold.
+		body: { ...described, ...(listed === undefined ? {} : error.extra), ...described },
 	};
 }
 

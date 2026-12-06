@@ -67,7 +67,7 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 **Lists.** `offset` and `limit` page a list. The default is 100 and the most is 500.
 
-**Errors.** Every error is a problem document (RFC 9457) with a stable `code`. Branch on the code. The contract lists every code under `x-snowflake-problems`.
+**Errors.** Every error is a problem document (RFC 9457) with a stable `code`. Branch on the code. The contract lists every code under `x-snowflake-problems`, and a problem's `title` and `status` are always the ones listed there. What a code adds of its own stands beside them under another name, such as `currentEtag` on a `concurrent-change` or `fieldTitle` on a `duplicate-field-title`.
 
 **Access.** Each operation needs one of the three levels, said in `x-snowflake-access`. A call above the author's level answers `403 access-denied` with what it needs. The level is asked again when a call's turn comes, so one that was waiting while the author lowered it is held to the new level.
 

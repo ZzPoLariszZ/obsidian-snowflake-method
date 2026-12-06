@@ -5395,8 +5395,10 @@ components:
     Problem:
       type: object
       description: |
-        An error, in the shape of RFC 9457. Some codes add members of their
-        own, such as `currentEtag` on a `concurrent-change`.
+        An error, in the shape of RFC 9457. `type`, `title`, `status` and
+        `code` always say what `x-snowflake-problems` says of the code. Some
+        codes add members of their own beside them, such as `currentEtag`
+        on a `concurrent-change`, and never under one of those names.
       required: [type, title, status, code]
       additionalProperties: true
       properties:
@@ -5425,6 +5427,9 @@ components:
         currentEtag:
           type: string
           description: The note's `etag` as it stands now, on a `concurrent-change`.
+        fieldTitle:
+          type: string
+          description: The title two of the fields share, on a `duplicate-field-title`.
 
     ProblemIssue:
       type: object

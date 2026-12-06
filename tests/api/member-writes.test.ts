@@ -211,6 +211,9 @@ describe('a character, made', () => {
 			body: { name: 'Cy', customFields: [{ title: 'Voice', content: 'a' }, { title: 'voice', content: 'b' }] },
 		});
 		expect(refusal(twice)).toEqual([422, 'duplicate-field-title']);
+		// The title is the problem's own, as the contract lists it. The field's title stands beside it under a name of its own.
+		expect(faults(twice)).toEqual([]);
+		expect(bodyOf(twice.body)).toMatchObject({ title: 'Two of the fields share a title.', fieldTitle: 'voice' });
 		for (const body of [{}, { name: ' ' }, { name: 'Cy', role: 'villain' }, { name: 'Cy', rank: 3 }, { name: 'Cy', aliases: 'The apprentice' }]) {
 			expect(refusal(await golden.call('createCharacter', P, { body })), JSON.stringify(body)).toEqual([400, 'invalid-request']);
 		}

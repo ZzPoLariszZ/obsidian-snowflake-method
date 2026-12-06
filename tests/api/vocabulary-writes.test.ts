@@ -323,6 +323,17 @@ describe('a field template, made, changed and deleted', () => {
 		expect(refusal(await golden.call('createFieldTemplate', P, { body: { kind: 'scene', name: 'beats' } }))).toEqual([409, 'duplicate-name']);
 		const twice = await golden.call('createFieldTemplate', P, { body: { kind: 'scene', name: 'Pairs', fields: [{ title: 'A', content: '' }, { title: 'a', content: '' }] } });
 		expect(refusal(twice)).toEqual([422, 'duplicate-field-title']);
+		// The title is the problem's own, as the contract lists it. The field's title stands beside it under a name of its own.
+		expect(faults(twice)).toEqual([]);
+		expect(bodyOf(twice.body)).toMatchObject({ title: 'Two of the fields share a title.', fieldTitle: 'a' });
+		const changed = await golden.call(
+			'updateFieldTemplate',
+			{ ...P, kindId: 'scene', templateName: 'Beats' },
+			{ body: { fields: [{ title: 'Stake', content: '' }, { title: 'stake', content: '' }] } },
+		);
+		expect(refusal(changed)).toEqual([422, 'duplicate-field-title']);
+		expect(faults(changed)).toEqual([]);
+		expect(bodyOf(changed.body)).toMatchObject({ title: 'Two of the fields share a title.', fieldTitle: 'stake' });
 		expect(refusal(await golden.call('createFieldTemplate', P, { body: { kind: 'scene', name: 'Sub/Name' } }))).toEqual([422, 'invalid-name']);
 		// Dots alone are no name for a note either, at the making and at the renaming.
 		expect(refusal(await golden.call('createFieldTemplate', P, { body: { kind: 'scene', name: '...' } }))).toEqual([422, 'invalid-name']);

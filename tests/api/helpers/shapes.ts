@@ -1,7 +1,7 @@
-import { isJsonObject, type JsonObject } from '../../../api/json';
+import { hasOwn, isJsonObject, isRecord, type JsonObject } from '../../../api/json';
 import { check } from '../../../api/schema/validate';
 import { dereference } from '../../../api/spec/document';
-import { document, writtenOperations } from './spec';
+import { document, problemRegistry, writtenOperations } from './spec';
 
 /** The schema the contract gives an operation's answer under a status, or null where that answer has no body. */
 export function answerSchema(operationId: string, status: number): JsonObject | null {
@@ -41,10 +41,23 @@ export function shapeFaults(operationId: string, status: number, body: unknown):
 	];
 }
 
-/** The same for a failure: every one is the problem document. */
+/**
+ * The same for a failure: every one is the problem document, and says of
+ * itself what the contract says of its code. The schema alone would pass a
+ * problem whose title a raiser had written over with a word of its own.
+ */
 export function problemFaults(body: unknown): string[] {
+	const said = isRecord(body) ? body : {};
+	const code = said['code'];
+	const registry = problemRegistry();
+	const listed = typeof code === 'string' && hasOwn(registry, code) ? registry[code] : undefined;
+	const told = (name: string, expected: string | number): string[] =>
+		said[name] === expected ? [] : [`/${name} is not what the contract says of the code: ${JSON.stringify(expected)}`];
 	return [
 		...notJson(body),
 		...check(document, { $ref: '#/components/schemas/Problem' }, body).map((issue) => `${issue.pointer} ${issue.detail}`),
+		...(listed === undefined || typeof code !== 'string'
+			? ['/code is none the contract lists']
+			: [...told('type', `/problems/${code}`), ...told('title', listed.title), ...told('status', listed.status)]),
 	];
 }
