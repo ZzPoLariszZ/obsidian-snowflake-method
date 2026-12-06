@@ -183,18 +183,30 @@ export class MemberDraft {
 		return { kind: 'link', path: member.path.replace(/\.md$/u, ''), name: member.name };
 	}
 
-	/**
-	 * The paths of the characters a scene names, as whose eyes it is seen
-	 * through or in its cast. A character who is gone is named by where the
-	 * scene's link leads, which is how the scene itself holds one.
-	 */
-	paths(sent: unknown, pointer: string, place: 'povPath' | 'characters'): string[] {
+	/** The characters who are gone among those the standing scene names in a place. */
+	private heldIn(place: 'povPath' | 'characters'): Held<string>[] {
 		const there = this.standing?.[place] ?? [];
-		const held = this.heldPaths(typeof there === 'string' ? [there] : there);
-		return listOf(sent).map((entry, at) => {
-			const here = `${pointer}/${String(at)}`;
-			return isGone(entry) ? this.kept(place, held, entry, here) : this.member(entry, here, ['character']).path;
-		});
+		return this.heldPaths(typeof there === 'string' ? [there] : there);
+	}
+
+	/**
+	 * The path of one character a scene names. A character who is gone is
+	 * named by where the scene's link leads, which is how the scene itself
+	 * holds one.
+	 */
+	private character(sent: unknown, pointer: string, place: 'povPath' | 'characters', held: readonly Held<string>[]): string {
+		return isGone(sent) ? this.kept(place, held, sent, pointer) : this.member(sent, pointer, ['character']).path;
+	}
+
+	/** Whose eyes a scene is seen through. It is one reference and no list, so a fault points at the reference itself. */
+	pov(sent: unknown, pointer: string): string {
+		return this.character(sent, pointer, 'povPath', this.heldIn('povPath'));
+	}
+
+	/** The characters in a scene, each pointed at by its place in the list. */
+	cast(sent: unknown, pointer: string): string[] {
+		const held = this.heldIn('characters');
+		return listOf(sent).map((entry, at) => this.character(entry, `${pointer}/${String(at)}`, 'characters', held));
 	}
 
 	/**
@@ -337,7 +349,7 @@ function povOf(draft: MemberDraft, sent: unknown): string | null {
 	if (!isSent(sent)) return null;
 	if (sent['mode'] === 'omniscient') return SCENE_POV_OMNISCIENT;
 	if (sent['mode'] === 'multiple') return SCENE_POV_MULTIPLE;
-	return draft.paths([sent['character']], '/pov/character', 'povPath')[0] ?? null;
+	return draft.pov(sent['character'], '/pov/character');
 }
 
 export function sceneChanges(
@@ -350,7 +362,7 @@ export function sceneChanges(
 		...(typeof body['title'] === 'string' ? { title: body['title'].trim() } : {}),
 		...draft.shared(body, standing),
 		...('pov' in body ? { povPath: povOf(draft, body['pov']) } : {}),
-		...('characters' in body ? { characters: draft.paths(body['characters'], '/characters', 'characters') } : {}),
+		...('characters' in body ? { characters: draft.cast(body['characters'], '/characters') } : {}),
 		...('times' in body
 			? { times: listOf(body['times']).map((entry, at) => draft.stored(entry, `/times/${String(at)}`, ['time'], 'times')) }
 			: {}),

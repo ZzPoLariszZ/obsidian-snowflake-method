@@ -5398,7 +5398,10 @@ components:
         An error, in the shape of RFC 9457. `type`, `title`, `status` and
         `code` always say what `x-snowflake-problems` says of the code. Some
         codes add members of their own beside them, such as `currentEtag`
-        on a `concurrent-change`, and never under one of those names.
+        on a `concurrent-change`, and never under one of those names. An
+        `invalid-reference` says in `pointer` where the refused reference
+        stands: a JSON Pointer into the body, as `/pov/character` or
+        `/characters/0`, or `params/` followed by a parameter's name.
       required: [type, title, status, code]
       additionalProperties: true
       properties:

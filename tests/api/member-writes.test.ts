@@ -531,7 +531,10 @@ describe('a scene, made and changed', () => {
 		const when = await golden.call('createScene', P, { body: { title: 'New', times: [{ id: tower.entityId }] } });
 		expect(refusal(when)).toEqual([422, 'invalid-reference']);
 		const eyes = await golden.call('createScene', P, { body: { title: 'New', pov: { mode: 'character', character: { id: tower.entityId } } } });
-		expect(bodyOf(eyes.body)).toMatchObject({ code: 'invalid-reference', pointer: '/pov/character/0' });
+		// Whose eyes a scene is seen through is one reference and no list, so it is pointed at itself.
+		expect(bodyOf(eyes.body)).toMatchObject({ code: 'invalid-reference', pointer: '/pov/character', id: tower.entityId });
+		const nobody = await golden.call('createScene', P, { body: { title: 'New', pov: { mode: 'character', character: { id: 'character-none' } } } });
+		expect(bodyOf(nobody.body)).toMatchObject({ code: 'invalid-reference', pointer: '/pov/character', id: 'character-none' });
 		const note = await golden.call('createScene', P, {
 			body: { title: 'New', linkedManuscript: [{ relativePath: ada.path.slice('Snowflake Projects/North Wind/'.length) }] },
 		});
@@ -899,7 +902,7 @@ describe('a note that names a note which is gone', () => {
 		await refused('updateCharacter', his, { relationships: [line('with', 'Ada')] }, '/relationships/0/clauses/0/term', 'Ada');
 		await refused('updateCharacter', his, { worldStatus: [{ ...line('target', 'Ada'), label: 'Mood/Calm' }] }, '/worldStatus/0/clauses/0/term', 'Ada');
 		// A scene that never named her, and the list of the one that did, which lost her when she was deleted.
-		await refused('updateScene', { ...P, sceneId: morning.sceneId }, { pov: { mode: 'character', character: goneRef('Ada') } }, '/pov/character/0', 'Ada');
+		await refused('updateScene', { ...P, sceneId: morning.sceneId }, { pov: { mode: 'character', character: goneRef('Ada') } }, '/pov/character', 'Ada');
 		await refused('updateScene', { ...P, sceneId: stops.sceneId }, { characters: [goneRef('Ada')] }, '/characters/0', 'Ada');
 		// A note that is only now being made holds nothing.
 		await refused('createCharacter', P, { name: 'Cy', relationships: [line('target', 'Ada')] }, '/relationships/0/clauses/0/term', 'Ada');
