@@ -215,15 +215,48 @@ describe('a project, repaired', () => {
 
 	it('finds nothing to do in a project that is whole', async () => {
 		const golden = await fresh();
-		// The first pass brings the scenes' own overviews level with their properties, which the plugin does within a second of any change.
-		const first = await golden.call('repairProject', { projectId: golden.project.id });
-		expect([first.status, faults(first)]).toEqual([200, []]);
-		expect(bodyOf(first.body)).toMatchObject({ created: [], conflicts: [] });
 		const before = vaultState(golden.host);
-		const reply = await golden.call('repairProject', { projectId: golden.project.id });
+		// From the first pass on: a scene that names a time and a place is in order as it stands.
+		for (const pass of ['first', 'second']) {
+			const reply = await golden.call('repairProject', { projectId: golden.project.id });
+			expect([reply.status, faults(reply)], pass).toEqual([200, []]);
+			expect(bodyOf(reply.body), pass).toMatchObject({ created: [], repaired: [], conflicts: [] });
+			expect(vaultState(golden.host), pass).toEqual(before);
+		}
+	});
+
+	it('leaves every time and place a scene names, a note or plain words, and the version the scene stands at', async () => {
+		const golden = await fresh();
+		const projectId = golden.project.id;
+		const made = await golden.call(
+			'createScene',
+			{ projectId },
+			{
+				body: {
+					title: 'The far shore',
+					times: [{ id: golden.members.midnight.entityId }, { text: 'long after' }],
+					locations: [{ id: golden.members.tower.entityId }, { text: 'the far shore' }],
+				},
+			},
+		);
+		expect([made.status, faults(made)]).toEqual([201, []]);
+		const read = async (sceneId: unknown): Promise<Body> => bodyOf((await golden.call('getScene', { projectId, sceneId })).body);
+		const scenes = [bodyOf(made.body)['id'], golden.members.stops.sceneId, golden.members.morning.sceneId];
+		const before = await Promise.all(scenes.map(read));
+		expect(before[0]).toMatchObject({
+			times: [{ id: golden.members.midnight.entityId, resolved: true }, { text: 'long after' }],
+			locations: [{ id: golden.members.tower.entityId, resolved: true }, { text: 'the far shore' }],
+		});
+		expect(before[1]).toMatchObject({ times: [{ name: 'Midnight' }, { text: 'one winter evening' }], locations: [{ name: 'Clocktower' }] });
+		expect(before[2]).toMatchObject({ times: [], locations: [] });
+
+		const reply = await golden.call('repairProject', { projectId });
 		expect([reply.status, faults(reply)]).toEqual([200, []]);
-		expect(bodyOf(reply.body)).toMatchObject({ created: [], repaired: [], conflicts: [] });
-		expect(vaultState(golden.host)).toEqual(before);
+		const repair = bodyOf(reply.body);
+		expect(repair).toMatchObject({ created: [], repaired: [], conflicts: [] });
+		expect(repair['unchanged']).toEqual(expect.arrayContaining(before.map((scene) => scene['path'])));
+		// Each scene reads as it did, at the version it had.
+		expect(await Promise.all(scenes.map(read))).toEqual(before);
 	});
 });
 

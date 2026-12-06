@@ -1519,6 +1519,117 @@ describe("SnowflakeProjectService", () => {
     expect(repaired.unchanged.filter((path) => repaired.repaired.includes(path))).toEqual([]);
   });
 
+  // Both properties are lists today and were one line of words in the first
+  // release. A repair that took a list for damage emptied every scene of a
+  // project it was asked to look over.
+  it("leaves a scene's times and places as they stand in a whole-project repair", async () => {
+    const project = await service.createProject({ name: "Kept places" });
+    const thaw = await service.createEntity(project, { kind: "time", name: "The thaw", timeKind: "point" });
+    const shore = await service.createEntity(project, { kind: "location", name: "The far shore" });
+    const times = [`[[${linkTarget(thaw.path)}|The thaw]]`, "long after"];
+    const locations = [`[[${linkTarget(shore.path)}|The far shore]]`, "the near bank"];
+    const filled = await service.createScene(project, { title: "Crossing", times, locations });
+    const bare = await service.createScene(project, "Waiting");
+    const older = await service.createScene(project, "Leaving");
+    await fakeFileManager.processFrontMatter(fakeVault.getFileByPath(older.path)!, (frontmatter) => {
+      frontmatter[FRONTMATTER_KEYS.sceneTime] = "one winter";
+      frontmatter[FRONTMATTER_KEYS.sceneLocation] = "";
+    });
+    const before = new Map(fakeVault.contents);
+
+    const repaired = await service.repairProject(project.rootPath);
+
+    for (const scene of [filled, bare, older]) {
+      expect(fakeVault.contents.get(scene.path), scene.title).toBe(before.get(scene.path));
+      expect(repaired.unchanged, scene.title).toContain(scene.path);
+      expect(repaired.repaired, scene.title).not.toContain(scene.path);
+    }
+    const frontmatter = await service.readManagedFrontmatter(filled.path);
+    expect(frontmatter[FRONTMATTER_KEYS.sceneTime]).toEqual(times);
+    expect(frontmatter[FRONTMATTER_KEYS.sceneLocation]).toEqual(locations);
+    expect(
+      (await service.readManagedFrontmatter(bare.path))[FRONTMATTER_KEYS.sceneTime],
+    ).toEqual([]);
+    const scenes = await service.listScenes(repaired.project);
+    expect(scenes.find((scene) => scene.path === filled.path)).toMatchObject({ times, locations });
+    expect(scenes.find((scene) => scene.path === older.path)).toMatchObject({
+      times: ["one winter"],
+      locations: [],
+    });
+
+    // And a second pass finds as little to do as the first.
+    const again = await service.repairProject(project.rootPath);
+    expect(again.repaired).toEqual([]);
+    expect(new Map(fakeVault.contents)).toEqual(before);
+  });
+
+  it("gives a scene the empty lists it is made with where its time or place cannot be read", async () => {
+    const project = await service.createProject({ name: "Unread places" });
+    const scene = await service.createScene(project, "Arrival");
+    await fakeFileManager.processFrontMatter(fakeVault.getFileByPath(scene.path)!, (frontmatter) => {
+      delete frontmatter[FRONTMATTER_KEYS.sceneTime];
+      frontmatter[FRONTMATTER_KEYS.sceneLocation] = { invalid: true };
+    });
+
+    const repaired = await service.repairProject(project.rootPath);
+
+    const frontmatter = await service.readManagedFrontmatter(scene.path);
+    expect(frontmatter[FRONTMATTER_KEYS.sceneTime]).toEqual([]);
+    expect(frontmatter[FRONTMATTER_KEYS.sceneLocation]).toEqual([]);
+    expect(repaired.repaired).toContain(scene.path);
+  });
+
+  // A link shows the character's name, and a file's name cannot always spell
+  // it. The repair once wrote every such link anew under the file's name.
+  it("keeps the name a scene's links show in a whole-project repair", async () => {
+    const project = await service.createProject({ name: "Kept names" });
+    const ada = await service.createCharacter(project, { name: "Ada: Reborn", type: "major" });
+    const ben = await service.createCharacter(project, { name: "Ben", type: "minor" });
+    expect(ada.path).toBe(`${project.rootPath}/20_Character/Ada- Reborn.md`);
+    const scene = await service.createScene(project, {
+      title: "Arrival",
+      povPath: ada.path,
+      characters: [ada.path, ben.path],
+    });
+    const shown = `[[${linkTarget(ada.path)}|Ada: Reborn]]`;
+    expect((await service.readManagedFrontmatter(scene.path))[FRONTMATTER_KEYS.pov]).toBe(shown);
+    const before = fakeVault.contents.get(scene.path);
+
+    const repaired = await service.repairProject(project.rootPath);
+
+    expect(fakeVault.contents.get(scene.path)).toBe(before);
+    expect(repaired.repaired).not.toContain(scene.path);
+    const frontmatter = await service.readManagedFrontmatter(scene.path);
+    expect(frontmatter[FRONTMATTER_KEYS.pov]).toBe(shown);
+    expect(frontmatter[FRONTMATTER_KEYS.sceneCharacters]).toEqual([
+      shown,
+      `[[${linkTarget(ben.path)}|Ben]]`,
+    ]);
+  });
+
+  it("still writes a scene's links as links in a whole-project repair, each note named once", async () => {
+    const project = await service.createProject({ name: "Typed paths" });
+    const ada = await service.createCharacter(project, { name: "Ada", type: "major" });
+    const scene = await service.createScene(project, "Arrival");
+    await fakeFileManager.processFrontMatter(fakeVault.getFileByPath(scene.path)!, (frontmatter) => {
+      // A path typed out, a link that shows no name, and the same note twice.
+      frontmatter[FRONTMATTER_KEYS.pov] = ada.path;
+      frontmatter[FRONTMATTER_KEYS.sceneCharacters] = [
+        `[[${linkTarget(ada.path)}]]`,
+        `[[${linkTarget(ada.path)}|Ada]]`,
+      ];
+    });
+
+    const repaired = await service.repairProject(project.rootPath);
+
+    const frontmatter = await service.readManagedFrontmatter(scene.path);
+    expect(frontmatter[FRONTMATTER_KEYS.pov]).toBe(`[[${linkTarget(ada.path)}|Ada]]`);
+    expect(frontmatter[FRONTMATTER_KEYS.sceneCharacters]).toEqual([
+      `[[${linkTarget(ada.path)}|Ada]]`,
+    ]);
+    expect(repaired.repaired).toContain(scene.path);
+  });
+
   it("replaces a broken draft link with a collision-safe local draft", async () => {
     const project = await service.createProject({ name: "Broken draft" });
     const occupiedDraft = `${project.rootPath}/50_Manuscript/Draft.md`;

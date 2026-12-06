@@ -3175,8 +3175,10 @@ paths:
       description: |
         Puts back what a project is missing: a folder, a step's note, a
         template, the note its manuscript begins with. Nothing the author wrote
-        is changed or removed. What cannot be put right this way is left, and
-        the health in the answer still names it.
+        is changed or removed. A scene keeps the times and places it names,
+        notes and plain words alike, and a link keeps the name it shows. What
+        cannot be put right this way is left, and the health in the answer
+        still names it.
       x-snowflake-access: write
       x-snowflake-availability: { status: available, round: 1 }
       x-snowflake-tier: extended

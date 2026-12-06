@@ -85,6 +85,8 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 **After a rename.** Obsidian may shorten a link it rewrites. The health check then reports `incomplete-link` as repairable, and `repairProject` writes the link back in full.
 
+**Repairing.** `repairProject` puts back what a project is missing and changes nothing a note says. A scene keeps its times and places as it names them, notes and plain words alike. A note that was in order is told in `unchanged`.
+
 **Proposing, not changing.** `createRevision` proposes a change to a passage without making it. The author sees it as a card beside the text and decides. It is the gentle way to suggest prose. `acceptRevision` makes the change a revision proposes, as the card's own button does.
 
 **Finding and replacing.** `searchProject` looks for words as they are typed, never as an expression. In a manuscript note it looks in the whole text. In any other note it looks in each thing the note says, and names the field. `replaceInProject` changes the manuscript's notes only. Send `dryRun` first: the answer says how many places would change, and how many revisions and thread appearances would lose their passage.

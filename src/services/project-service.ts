@@ -7227,26 +7227,36 @@ export class SnowflakeProjectService {
     usedRanks.add(rank);
     if (rawRank !== rank) patch[FRONTMATTER_KEYS.rank] = rank;
 
+    // A link keeps the name it shows. That name is the character's own, and
+    // a file's name cannot always spell it: "Ada: Reborn" is filed as
+    // "Ada- Reborn". Only a link that shows no name is given its file's.
     const rawPov = record.frontmatter[FRONTMATTER_KEYS.pov];
-    const povPath = fromWikiLink(asOptionalString(rawPov));
-    const povLink = povPath
-      ? isScenePovMode(povPath)
-        ? povPath
-        : toWikiLink(povPath, fileStem(povPath))
-      : "";
+    const storedPov = asOptionalString(rawPov);
+    const povPath = fromWikiLink(storedPov);
+    const povLink =
+      storedPov !== null && povPath
+        ? isScenePovMode(povPath)
+          ? povPath
+          : relinked(storedPov, povPath)
+        : "";
     if (rawPov !== povLink) patch[FRONTMATTER_KEYS.pov] = povLink;
     const rawCharacters = record.frontmatter[FRONTMATTER_KEYS.sceneCharacters];
-    const characterLinks = readWikiLinkList(rawCharacters).map((path) =>
-      toWikiLink(path, fileStem(path)),
-    );
+    const characterLinks = relinkedList(rawCharacters);
     if (JSON.stringify(rawCharacters) !== JSON.stringify(characterLinks)) {
       patch[FRONTMATTER_KEYS.sceneCharacters] = characterLinks;
     }
+    // When and where a scene happens is a list of notes and of plain words,
+    // and was one line of words before it named notes. Both are read, so
+    // both are left exactly as they stand: a list written over here would
+    // take every time and place out of the scene. Only a value that is
+    // neither, or no value at all, is put down as the empty list a scene
+    // is made with.
     for (const key of [
       FRONTMATTER_KEYS.sceneTime,
       FRONTMATTER_KEYS.sceneLocation,
     ]) {
-      if (typeof record.frontmatter[key] !== "string") patch[key] = "";
+      const stored = record.frontmatter[key];
+      if (!Array.isArray(stored) && typeof stored !== "string") patch[key] = [];
     }
     // The conflict property is never backfilled onto a note that lacks it:
     // absence is what marks the legacy section as the live copy, and writing
@@ -10637,6 +10647,31 @@ function readWikiLinkList(value: unknown): string[] {
     .map((item) => fromWikiLink(item))
     .filter((item): item is string => item !== null && item.length > 0);
   return [...new Set(paths)];
+}
+
+/**
+ * A stored link in the form the plugin writes one, showing the name it
+ * already shows. A link that shows none is given its file's name.
+ */
+function relinked(stored: string, target: string): string {
+  const shown = wikiLinkAlias(stored)?.trim() ?? "";
+  return toWikiLink(target, shown.length > 0 ? shown : fileStem(target));
+}
+
+/**
+ * A stored list of links, each in that form, one for every note named. A
+ * note named twice keeps the first of its links.
+ */
+function relinkedList(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  const links = new Map<string, string>();
+  for (const item of values) {
+    const stored = asOptionalString(item);
+    const target = fromWikiLink(stored);
+    if (stored === null || target === null || target.length === 0) continue;
+    if (!links.has(target)) links.set(target, relinked(stored, target));
+  }
+  return [...links.values()];
 }
 
 export function createStableId(prefix: string): string {
