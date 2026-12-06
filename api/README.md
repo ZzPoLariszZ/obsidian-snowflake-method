@@ -123,7 +123,7 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 **Mentions set aside.** A rule the author made about a mention has no id of its own, so `listMentionIgnores` tells each by an id worked out from what it says. `addMentionIgnore` takes the words letter for letter as `listNoteMentions` tells them.
 
-**Deleting.** A deleted note goes where the author's Obsidian sends deleted files. A deleted task, thread or revision cannot be brought back. A character, a scene or a worldbuilding note that other notes name is refused with what names it, unless the call says `force=true`. A project is never deleted here. `archiveProject` puts it away and `restoreProject` brings it back.
+**Deleting.** A deleted note goes where the author's Obsidian sends deleted files. A deleted task, thread or revision cannot be brought back. A character, a scene or a worldbuilding note that other notes name is refused with what names it, unless the call says `force=true`. A note that loses an entry that way is left whole, and its `etag` holds until it is next changed. A project is never deleted here. `archiveProject` puts it away and `restoreProject` brings it back.
 
 **Reads that write.** A read changes nothing the author wrote. The plugin may still put three things right as it reads, as it does whenever it opens a project. A moved project has its link to the first manuscript note pointed at where that note stands. A record file that can no longer be read is set aside under a new name. Statistics and mentions are kept in a cache file of this device's own. `inspectImport` may put the plugin's record of earlier imports right where the two projects show it to be out of date.
 

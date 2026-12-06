@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { readMarkedSection } from '../../src/templates';
 import { createGolden, faults, vaultState, type Golden } from './helpers/golden-project';
 
 type Body = Record<string, unknown>;
@@ -735,8 +736,7 @@ describe('a note that names a note which is gone', () => {
 		const P = { projectId: golden.project.id };
 		await golden.call('deleteCharacter', { ...P, characterId: ada.characterId, force: true }, { ifMatch: ada.revision });
 		const params = { ...P, sceneId: stops.sceneId };
-		// The delete took her off the cast, and the scene's overview of itself still lists her until a write brings it level.
-		expect((await golden.call('updateScene', params, { body: {}, ifMatch: '*' })).status).toBe(200);
+		// The delete took her off the cast and brought the scene's overview of itself level, so the scene is whole as it stands.
 		const read = await sentBackWhole(golden, 'getScene', 'updateScene', params);
 		expect(read['pov']).toEqual({ mode: 'character', character: goneRef('Ada') });
 		expect(fileOf(golden, stops.path)).toContain(linkTo(ada, 'Ada'));
@@ -747,6 +747,24 @@ describe('a note that names a note which is gone', () => {
 		expect([changed.status, faults(changed)]).toEqual([200, []]);
 		expect(bodyOf(changed.body)).toMatchObject({ pov: read['pov'], characters: [], conflict: 'Nobody is left to argue.' });
 		expect(fileOf(golden, stops.path)).toContain(linkTo(ada, 'Ada'));
+	});
+
+	it('is whole once a delete has taken a time or a place off its lists, its overview level with them', async () => {
+		for (const name of ['midnight', 'tower'] as const) {
+			const golden = await fresh();
+			const { stops } = golden.members;
+			const P = { projectId: golden.project.id };
+			const gone = golden.members[name];
+			const overview = (): string => readMarkedSection(fileOf(golden, stops.path), 'scene-fields') ?? '';
+			expect(overview(), name).toContain(gone.name);
+			const current = bodyOf((await golden.call('getEntity', { ...P, entityId: gone.entityId })).body);
+			const deleted = await golden.call('deleteEntity', { ...P, entityId: gone.entityId, force: true }, { ifMatch: String(current['etag']) });
+			expect([deleted.status, faults(deleted)], name).toEqual([200, []]);
+			expect((bodyOf(deleted.body)['detached'] as Body[]).map((entry) => entry['id']), name).toEqual([stops.sceneId]);
+			// What the scene shows of its own properties has lost the note with them, so the next write has nothing to bring level.
+			expect(overview(), name).not.toContain(gone.name);
+			await sentBackWhole(golden, 'getScene', 'updateScene', { ...P, sceneId: stops.sceneId });
+		}
 	});
 
 	it('keeps the end of a period and the when of a line, where that time is deleted', async () => {

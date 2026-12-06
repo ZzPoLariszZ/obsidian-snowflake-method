@@ -9591,7 +9591,7 @@ components:
           description: Where the note stood before it went to the trash.
         detached:
           type: array
-          description: The notes that listed it and no longer do.
+          description: The notes that listed it and no longer do. Each is left whole, so the `etag` a read gives of it afterwards holds until the note is next changed.
           items:
             $ref: "#/components/schemas/MemberRef"
         dangling:
@@ -9656,7 +9656,7 @@ components:
           description: How many notes went with the folder.
         detached:
           type: array
-          description: The notes that listed one of them and no longer do.
+          description: The notes that listed one of them and no longer do. Each is left whole, as a note is that lost an entry to `deleteEntity`.
           items:
             $ref: "#/components/schemas/MemberRef"
         dangling:

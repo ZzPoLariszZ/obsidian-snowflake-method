@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { SnowflakeProjectService, galleryFolderPath } from '../../src/services';
+import { SnowflakeProjectService, galleryFolderPath, toWikiLink } from '../../src/services';
+import { readMarkedSection } from '../../src/templates';
 import { createFakeEnvironment, type FakeFileManager, type FakeVault } from '../helpers/fake-vault';
 
 const picture = (name: string): { kind: 'data'; name: string; read: () => Promise<ArrayBuffer> } => ({
@@ -55,6 +56,47 @@ describe('trashing a member', () => {
 		expect(after?.characters).toEqual([]);
 		// What is left of the link, now that the note it led to is gone.
 		expect(after?.povPath).toBe(ada.path.replace(/\.md$/u, ''));
+	});
+
+	it('brings the overview of a scene level with each list it shortened', async () => {
+		const project = await service.createProject({ name: 'Overview' });
+		const ada = await service.createCharacter(project, { name: 'Ada' });
+		const ben = await service.createCharacter(project, { name: 'Ben' });
+		const dusk = await service.createEntity(project, { kind: 'time', name: 'Dusk' });
+		const mill = await service.createEntity(project, { kind: 'location', name: 'Mill' });
+		const scene = await service.createScene(project, {
+			title: 'Together',
+			characters: [ada.path, ben.path],
+			times: [toWikiLink(dusk.path, 'Dusk')],
+			locations: [toWikiLink(mill.path, 'Mill')],
+		});
+		const overview = (): string => readMarkedSection(fakeVault.contents.get(scene.path) ?? '', 'scene-fields') ?? '';
+
+		for (const gone of [ben, dusk, mill]) {
+			expect(overview(), gone.name).toContain(gone.name);
+			await service.trashMember(await service.loadProject(project.projectFile), { path: gone.path, gallery: [] });
+			// The overview says what the properties now say, and nothing is left for a later write to bring level.
+			expect(overview(), gone.name).not.toContain(gone.name);
+			expect(await service.reconcileMemberFieldsBlock(await service.loadProject(project.projectFile), scene.path), gone.name).toBe(false);
+		}
+		expect(overview()).toContain('Ada');
+	});
+
+	it('takes a note off a list though the overview of the scene that kept it is damaged', async () => {
+		const project = await service.createProject({ name: 'Damaged' });
+		const ada = await service.createCharacter(project, { name: 'Ada' });
+		const scene = await service.createScene(project, { title: 'Alone', characters: [ada.path] });
+		const end = '<!-- snowflake:section:scene-fields:end -->';
+		const broken = (fakeVault.contents.get(scene.path) ?? '').replace(`${end}\n`, '');
+		expect(broken).not.toContain(end);
+		fakeVault.contents.set(scene.path, broken);
+
+		await service.trashMember(await service.loadProject(project.projectFile), { path: ada.path, gallery: [] });
+
+		// The list is a property and loses her. The overview is left for the author to mend, as any save leaves it.
+		const after = (await service.loadProject(project.projectFile)).scenes.find((entry) => entry.sceneId === scene.sceneId);
+		expect(after?.characters).toEqual([]);
+		expect(fakeVault.contents.get(scene.path) ?? '').not.toContain(end);
 	});
 
 	it('takes the pictures only that note showed, and leaves one another note shows too', async () => {

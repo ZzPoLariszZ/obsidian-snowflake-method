@@ -7048,6 +7048,32 @@ describe("SnowflakeProjectService", () => {
       expect(character?.relationships).toHaveLength(1);
     });
 
+    it("brings a scene's overview level when a kind's notes leave its lists", async () => {
+      const project = await service.createProject({ name: "Kind Overview" });
+      await service.createWorldbuildingKind(project, "Faction");
+      const hall = await service.createEntity(project.projectFile, {
+        kind: "Faction",
+        name: "The Hall",
+      });
+      // A link written with its folders says which note it means wherever it
+      // stands, so the sweep takes it off a list of places as well.
+      const scene = await service.createScene(project.projectFile, {
+        title: "Meeting",
+        locations: [`[[${linkTarget(hall.path)}|The Hall]]`, "the back room"],
+      });
+      const overview = (): string =>
+        readMarkedSection(fakeVault.contents.get(scene.path) ?? "", "scene-fields") ?? "";
+      expect(overview()).toContain("The Hall");
+
+      await service.deleteWorldbuildingKind(project.projectFile, "Faction");
+
+      const after = await service.loadProject(project.projectFile);
+      expect(after.scenes[0]?.locations).toEqual(["the back room"]);
+      expect(overview()).not.toContain("The Hall");
+      expect(overview()).toContain("the back room");
+      expect(await service.reconcileMemberFieldsBlock(after, scene.path)).toBe(false);
+    });
+
     it("refuses a kind wearing the base machinery's own ids", async () => {
       const project = await service.createProject({ name: "Kind Reserved" });
       expect(

@@ -2893,6 +2893,7 @@ export class SnowflakeProjectService {
     }));
     const goneSet = new Set(gone.map((member) => member.path));
     const records = await this.memberRecords(project);
+    const touched: string[] = [];
     for (const record of records) {
       if (record.readOnly || goneSet.has(record.path)) continue;
       const patch: ManagedFrontmatter = {};
@@ -2921,6 +2922,22 @@ export class SnowflakeProjectService {
       }
       if (Object.keys(patch).length === 0) continue;
       await this.repository.updateFrontmatter(record.path, patch);
+      touched.push(record.path);
+    }
+    if (touched.length === 0) return;
+
+    // The overview re-emits these very lists. Left to the watcher, a note
+    // would go on showing the entry it just lost until an event arrived, and
+    // the version a caller read meanwhile would be left behind by a write
+    // that changes nothing the note says. A damaged overview is the author's
+    // to mend: the list is shortened all the same.
+    const refreshed = await this.loadProject(project.projectFile);
+    for (const path of touched) {
+      try {
+        await this.reconcileMemberFieldsBlock(refreshed, path);
+      } catch (error) {
+        if (!(error instanceof UnsafeSectionError)) throw error;
+      }
     }
   }
 
