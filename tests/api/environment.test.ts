@@ -318,6 +318,9 @@ describe('the mentions the author set aside', () => {
 		expect(JSON.stringify((await add({ scope: 'manuscript', words: 'Ada' })).body)).toContain('/member');
 		const nobody = await add({ scope: 'manuscript', words: 'Ada', member: { id: 'character-gone' } });
 		expect([refusal(nobody), pointerOf(nobody)]).toEqual([[422, 'invalid-reference'], '/member']);
+		// The reference a read gives for a note that is gone has no id, and names nothing a rule could be about.
+		const gone = await add({ scope: 'manuscript', words: 'Ada', member: { kind: null, id: null, name: 'Ada', path: null, resolved: false } });
+		expect([refusal(gone), pointerOf(gone)]).toEqual([[422, 'invalid-reference'], '/member']);
 		expect(JSON.stringify((await add({ scope: 'note', words: 'Ada', member: { id: ada.characterId } })).body)).toContain('/note');
 		expect(refusal(await add({ scope: 'note', words: 'Ada', member: { id: ada.characterId }, note: '50_Manuscript/Nowhere.md' }))).toEqual([400, 'invalid-request']);
 		expect(JSON.stringify((await add({ scope: 'occurrence', words: 'Ada', note: SECOND })).body)).toContain('/ordinal');

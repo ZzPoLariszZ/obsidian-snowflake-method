@@ -2,7 +2,7 @@ import { normalizePath } from 'obsidian';
 
 import { entitiesOf, toWikiLink, type ProjectSnapshot, type WorldbuildingRecord } from '../../src/services';
 import { characterOf, entityOf, hasTimeFields, sceneOf } from '../dto/member';
-import { MemberDraft, characterChanges, entityChanges, sceneChanges } from '../dto/member-input';
+import { MemberDraft, characterChanges, entityChanges, sceneChanges, type StandingNote } from '../dto/member-input';
 import { ApiError, changedSince } from '../errors';
 import type { JsonObject } from '../json';
 import {
@@ -22,8 +22,18 @@ type Sent = Readonly<Record<string, unknown>>;
 const gone = (what: string): ApiError =>
 	new ApiError('not-found', `There is no ${what} with that id in the project. It may have been deleted. List them again.`);
 
-/** What a body's ids and vocabulary words are held against, for a note of one kind. */
-async function draftFor(context: ApiContext, project: ProjectSnapshot, kind: string, body: Sent): Promise<MemberDraft> {
+/**
+ * What a body's ids and vocabulary words are held against, for a note of
+ * one kind. A change is held against the note as it stands as well, for the
+ * references it keeps to notes that are gone. A new note stands nowhere yet.
+ */
+async function draftFor(
+	context: ApiContext,
+	project: ProjectSnapshot,
+	kind: string,
+	body: Sent,
+	standing: StandingNote | null = null,
+): Promise<MemberDraft> {
 	const service = context.host.projects;
 	return new MemberDraft(
 		project,
@@ -35,6 +45,7 @@ async function draftFor(context: ApiContext, project: ProjectSnapshot, kind: str
 		},
 		kind,
 		body['createMissingVocabulary'] === true,
+		standing,
 	);
 }
 
@@ -202,7 +213,7 @@ export const memberWriteOperations: OperationGroup = {
 		const character = project.characters.find((entry) => entry.characterId === id);
 		if (character === undefined) throw gone('character');
 		const body = bodyOf(call);
-		const changes = characterChanges(await draftFor(context, project, 'character', body), body, character);
+		const changes = characterChanges(await draftFor(context, project, 'character', body, character), body, character);
 		const saved = await context.host.projects.updateCharacterIn(
 			project,
 			id,
@@ -247,7 +258,7 @@ export const memberWriteOperations: OperationGroup = {
 		const scene = project.scenes.find((entry) => entry.sceneId === id);
 		if (scene === undefined) throw gone('scene');
 		const body = bodyOf(call);
-		const draft = await draftFor(context, project, 'scene', body);
+		const draft = await draftFor(context, project, 'scene', body, scene);
 		const changes = sceneChanges(draft, body, scene, await manuscriptLinks(context, project, body));
 		const saved = await context.host.projects.updateSceneIn(
 			project,
@@ -301,7 +312,7 @@ export const memberWriteOperations: OperationGroup = {
 		if (found === null) throw gone('worldbuilding note');
 		const { entity } = found;
 		const body = bodyOf(call);
-		const draft = await draftFor(context, project, entity.kind, body);
+		const draft = await draftFor(context, project, entity.kind, body, entity);
 		const changes = entityChanges(draft, body, entity, hasTimeFields(entity.kind));
 		const saved = await context.host.projects.updateEntityIn(
 			project,

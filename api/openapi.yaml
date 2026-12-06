@@ -8936,13 +8936,25 @@ components:
 
     MemberRefInput:
       type: object
-      description: A note of the project, named by its id. A reference as it was read is taken, and only its `id` is looked at.
+      description: |
+        A note of the project, named by its id. A reference as it was read
+        is taken, and only its `id` is looked at.
+
+        A read tells a note that is gone by its name alone, with a null
+        `id`. Such a reference is taken as it was read where the note being
+        changed still holds it in the same place: the same list, a scene's
+        point of view, the same end of a period, or a clause of the same
+        kind in the same section. It is found there by its `name`, and the
+        link the note keeps is left exactly as it is. A null `id` anywhere
+        else is refused as `invalid-reference`. A note being made holds
+        nothing yet, so every null `id` is refused there.
       required: [id]
       additionalProperties: false
       properties:
         id:
-          type: string
+          type: [string, "null"]
           minLength: 1
+          description: Null only in a reference a read gave for a note that is gone.
         kind:
           type: [string, "null"]
         name:

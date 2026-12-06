@@ -2308,6 +2308,43 @@ describe("SnowflakeProjectService", () => {
     ]);
   });
 
+  it("keeps a scene's link to a character who is gone as the scene holds it, when the scene is changed", async () => {
+    const project = await service.createProject({ name: "Gone names" });
+    const ada = await service.createCharacter(project, { name: "Ada: Reborn", type: "major" });
+    const ben = await service.createCharacter(project, { name: "Ben", type: "minor" });
+    const made = await service.createScene(project, {
+      title: "Arrival",
+      povPath: ada.path,
+      characters: [ada.path, ben.path],
+    });
+    const shown = `[[${linkTarget(ada.path)}|Ada: Reborn]]`;
+    // Deleted in Obsidian's own file explorer. The scene still names her, and
+    // its link is all that says what she was called: her file's name could
+    // not spell it.
+    fakeVault.delete(ada.path);
+    const scene = (await service.listScenes(project)).find(
+      (candidate) => candidate.sceneId === made.sceneId,
+    )!;
+    expect(scene.povPath).toBe(linkTarget(ada.path));
+    expect(scene.characters).toEqual([linkTarget(ada.path), ben.path]);
+
+    const updated = await service.updateScene(project, scene.sceneId, {
+      expectedRevision: scene.revision,
+      conflict: "Nobody meets the train.",
+      povPath: scene.povPath,
+      characters: [ben.path, linkTarget(ada.path)],
+    });
+
+    expect(updated.conflict).toBe("Nobody meets the train.");
+    expect(updated.povPath).toBe(linkTarget(ada.path));
+    const frontmatter = await service.readManagedFrontmatter(scene.path);
+    expect(frontmatter[FRONTMATTER_KEYS.pov]).toBe(shown);
+    expect(frontmatter[FRONTMATTER_KEYS.sceneCharacters]).toEqual([
+      `[[${linkTarget(ben.path)}|Ben]]`,
+      shown,
+    ]);
+  });
+
   it("reads a legacy scene conflict from its section until the property exists", async () => {
     const project = await service.createProject({ name: "Legacy conflict" });
     const created = await service.createScene(project, {

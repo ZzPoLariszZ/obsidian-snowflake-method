@@ -3077,6 +3077,27 @@ export class SnowflakeProjectService {
   }
 
   /**
+   * The links a scene holds, as whose eyes it is seen through and in its
+   * cast, to notes that are no character of its project: each by the path the
+   * scene is read as naming, and exactly as stored.
+   */
+  private heldCastLinks(
+    record: ManagedFileRecord,
+    root: string,
+    characters: ReadonlyMap<string, string>,
+  ): Map<string, string> {
+    const held = new Map<string, string>();
+    const stored = [record.frontmatter[FRONTMATTER_KEYS.pov], ...this.storedCast(record)];
+    for (const value of stored) {
+      const link = asOptionalString(value);
+      if (link === null || !isWikiLink(link)) continue;
+      const path = this.projectLinkedPath(link, record.path, root);
+      if (path !== null && !characters.has(path) && !held.has(path)) held.set(path, link);
+    }
+    return held;
+  }
+
+  /**
    * How a stored link stands to the project it was written in. Three things can
    * be wrong with one, and each wants a different answer:
    *
@@ -3644,8 +3665,20 @@ export class SnowflakeProjectService {
     const characterNames = new Map(
       project.characters.map((character) => [character.path, character.name]),
     );
-    const characterLink = (path: string): string =>
-      toWikiLink(path, characterNames.get(path) ?? fileStem(path));
+    // A link to a note that is no character of the project is kept as the
+    // scene holds it. The character is gone, and the link is all that still
+    // says what they were called: a file's name cannot always spell a name,
+    // so a link written anew from the path alone could lose it.
+    const heldLinks = this.heldCastLinks(
+      await this.repository.readManaged(scene.path),
+      project.rootPath,
+      characterNames,
+    );
+    const characterLink = (path: string): string => {
+      const name = characterNames.get(path);
+      if (name !== undefined) return toWikiLink(path, name);
+      return heldLinks.get(path) ?? toWikiLink(path, fileStem(path));
+    };
 
     const frontmatterPatch: ManagedFrontmatter = {};
     copyDefined(frontmatterPatch, FRONTMATTER_KEYS.sceneTitle, patch.title?.trim());

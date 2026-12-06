@@ -669,3 +669,182 @@ describe('a worldbuilding note, made and changed', () => {
 		expect((bodyOf(reply.body)['dangling'] as Body[]).map((entry) => entry['id'])).toEqual([winter.entityId, ada.characterId]);
 	});
 });
+
+describe('a note that names a note which is gone', () => {
+	/** How a read tells a note that is gone: by its name, and by nothing else. */
+	const goneRef = (name: string): Body => ({ kind: null, id: null, name, path: null, resolved: false });
+	const fileOf = (golden: Golden, path: string): string => golden.host.environment.fakeVault.contents.get(path) ?? '';
+	const linesWith = (golden: Golden, path: string, words: string): string[] =>
+		fileOf(golden, path)
+			.split('\n')
+			.filter((line) => line.includes(words));
+	/** A link as a note keeps one to a member, by the name it shows. */
+	const linkTo = (member: { path: string }, name: string): string => `[[${member.path.replace(/\.md$/u, '')}|${name}]]`;
+
+	/** A note read and sent back whole is taken and comes back as it was read, its version standing, and no file is written. */
+	async function sentBackWhole(golden: Golden, read: string, write: string, params: Body): Promise<Body> {
+		const was = bodyOf((await golden.call(read, params)).body);
+		const before = vaultState(golden.host);
+		const reply = await golden.call(write, params, { body: structuredClone(was), ifMatch: String(was['etag']) });
+		expect([reply.status, faults(reply)], write).toEqual([200, []]);
+		expect(reply.body, write).toEqual(was);
+		expect(vaultState(golden.host), write).toEqual(before);
+		return was;
+	}
+
+	it('is taken back whole as it was read, a character whose line is about someone deleted', async () => {
+		const golden = await fresh();
+		const { ada, ben } = golden.members;
+		const P = { projectId: golden.project.id };
+		await golden.call('deleteCharacter', { ...P, characterId: ada.characterId, force: true }, { ifMatch: ada.revision });
+		const read = await sentBackWhole(golden, 'getCharacter', 'updateCharacter', { ...P, characterId: ben.characterId });
+		expect(read['relationships']).toMatchObject([{ label: 'Family/Sibling', text: 'the younger', clauses: [{ kind: 'target', term: goneRef('Ada') }] }]);
+	});
+
+	it('has a line added beside the one about someone deleted, which stays as the author wrote it', async () => {
+		const golden = await fresh();
+		const { ada, ben, tower } = golden.members;
+		const P = { projectId: golden.project.id };
+		await golden.call('deleteCharacter', { ...P, characterId: ada.characterId, force: true }, { ifMatch: ada.revision });
+		const params = { ...P, characterId: ben.characterId };
+		const read = bodyOf((await golden.call('getCharacter', params)).body);
+		const written = linesWith(golden, ben.path, linkTo(ada, 'Ada'));
+		expect(written).toHaveLength(1);
+		const old = (read['relationships'] as Body[])[0];
+		const added = { label: 'Family/Sibling', text: 'the one who stayed', clauses: [{ kind: 'at', term: { id: tower.entityId } }] };
+		const after = await golden.call('updateCharacter', params, { body: { relationships: [old, added] }, ifMatch: String(read['etag']) });
+		expect([after.status, faults(after)]).toEqual([200, []]);
+		expect(bodyOf(after.body)['relationships']).toMatchObject([old, { text: 'the one who stayed' }]);
+		expect(linesWith(golden, ben.path, linkTo(ada, 'Ada'))).toEqual(written);
+		// In the other order, each is still what the note had.
+		const turned = await golden.call('updateCharacter', params, {
+			body: { relationships: [...(bodyOf(after.body)['relationships'] as Body[])].reverse() },
+			ifMatch: String(bodyOf(after.body)['etag']),
+		});
+		expect([turned.status, faults(turned)]).toEqual([200, []]);
+		expect(bodyOf(turned.body)['relationships']).toMatchObject([{ text: 'the one who stayed' }, old]);
+		expect(linesWith(golden, ben.path, linkTo(ada, 'Ada'))).toEqual(written);
+	});
+
+	it('keeps whose eyes a scene is seen through when that character is deleted, whatever else of the scene changes', async () => {
+		const golden = await fresh();
+		const { ada, stops } = golden.members;
+		const P = { projectId: golden.project.id };
+		await golden.call('deleteCharacter', { ...P, characterId: ada.characterId, force: true }, { ifMatch: ada.revision });
+		const params = { ...P, sceneId: stops.sceneId };
+		// The delete took her off the cast, and the scene's overview of itself still lists her until a write brings it level.
+		expect((await golden.call('updateScene', params, { body: {}, ifMatch: '*' })).status).toBe(200);
+		const read = await sentBackWhole(golden, 'getScene', 'updateScene', params);
+		expect(read['pov']).toEqual({ mode: 'character', character: goneRef('Ada') });
+		expect(fileOf(golden, stops.path)).toContain(linkTo(ada, 'Ada'));
+		const changed = await golden.call('updateScene', params, {
+			body: { pov: read['pov'], characters: [], conflict: 'Nobody is left to argue.' },
+			ifMatch: String(read['etag']),
+		});
+		expect([changed.status, faults(changed)]).toEqual([200, []]);
+		expect(bodyOf(changed.body)).toMatchObject({ pov: read['pov'], characters: [], conflict: 'Nobody is left to argue.' });
+		expect(fileOf(golden, stops.path)).toContain(linkTo(ada, 'Ada'));
+	});
+
+	it('keeps the end of a period and the when of a line, where that time is deleted', async () => {
+		const golden = await fresh();
+		const { ada, midnight, winter } = golden.members;
+		const P = { projectId: golden.project.id };
+		const current = bodyOf((await golden.call('getEntity', { ...P, entityId: midnight.entityId })).body);
+		const deleted = await golden.call('deleteEntity', { ...P, entityId: midnight.entityId, force: true }, { ifMatch: String(current['etag']) });
+		expect(deleted.status).toBe(200);
+		const period = await sentBackWhole(golden, 'getEntity', 'updateEntity', { ...P, entityId: winter.entityId });
+		expect(period['time']).toEqual({ kind: 'period', start: goneRef('Midnight'), end: { text: 'the first thaw' } });
+		const hers = await sentBackWhole(golden, 'getCharacter', 'updateCharacter', { ...P, characterId: ada.characterId });
+		const clauses = bodyOf((hers['worldStatus'] as Body[])[0])['clauses'] as Body[];
+		expect(clauses.map((clause) => [clause['kind'], bodyOf(clause['term'])['resolved']])).toEqual([
+			['at', true],
+			['when', false],
+		]);
+		// One end is changed against the other as it was read.
+		const moved = await golden.call(
+			'updateEntity',
+			{ ...P, entityId: winter.entityId },
+			{ body: { time: { kind: 'period', start: bodyOf(period['time'])['start'], end: { text: 'the second thaw' } } }, ifMatch: String(period['etag']) },
+		);
+		expect([moved.status, faults(moved)]).toEqual([200, []]);
+		expect(bodyOf(moved.body)['time']).toEqual({ kind: 'period', start: goneRef('Midnight'), end: { text: 'the second thaw' } });
+		expect(fileOf(golden, winter.path)).toContain(linkTo(midnight, 'Midnight'));
+	});
+
+	it('keeps an entry of a list that names a note deleted outside the plugin', async () => {
+		const golden = await fresh();
+		const { ben, tower, midnight, stops } = golden.members;
+		const P = { projectId: golden.project.id };
+		// Deleted in Obsidian's own file explorer, so nothing of the plugin's took them off the scene's lists.
+		for (const member of [ben, tower, midnight]) golden.host.environment.fakeVault.delete(member.path);
+		const params = { ...P, sceneId: stops.sceneId };
+		const read = await sentBackWhole(golden, 'getScene', 'updateScene', params);
+		expect((read['characters'] as Body[]).map((entry) => [entry['name'], entry['resolved']])).toEqual([
+			['Ada', true],
+			['Ben', false],
+		]);
+		expect(read['times']).toEqual([goneRef('Midnight'), { text: 'one winter evening' }]);
+		expect(read['locations']).toEqual([goneRef('Clocktower')]);
+		// The lists turned round and cut down, the entries that name nothing still among them.
+		const turned = await golden.call('updateScene', params, {
+			body: {
+				characters: [(read['characters'] as Body[])[1]],
+				times: [{ text: 'later' }, (read['times'] as Body[])[0]],
+				locations: read['locations'],
+			},
+			ifMatch: String(read['etag']),
+		});
+		expect([turned.status, faults(turned)]).toEqual([200, []]);
+		expect(bodyOf(turned.body)).toMatchObject({
+			characters: [goneRef('Ben')],
+			times: [{ text: 'later' }, goneRef('Midnight')],
+			locations: [goneRef('Clocktower')],
+		});
+		const kept = fileOf(golden, stops.path);
+		for (const link of [linkTo(ben, 'Ben'), linkTo(midnight, 'Midnight'), linkTo(tower, 'Clocktower')]) expect(kept).toContain(link);
+	});
+
+	it('is refused a reference with no id that it does not hold in that place, and nothing is written', async () => {
+		const golden = await fresh();
+		const { ada, ben, morning, stops } = golden.members;
+		const P = { projectId: golden.project.id };
+		await golden.call('deleteCharacter', { ...P, characterId: ada.characterId, force: true }, { ifMatch: ada.revision });
+		const before = vaultState(golden.host);
+		const line = (kind: string, name: string): Body => ({ label: 'Family/Sibling', text: '', clauses: [{ kind, term: goneRef(name) }] });
+		const refused = async (operation: string, params: Body, body: Body, pointer: string, name: string): Promise<void> => {
+			const reply = await golden.call(operation, params, { body, ifMatch: '*' });
+			expect([refusal(reply), faults(reply)], `${operation} ${pointer}`).toEqual([[422, 'invalid-reference'], []]);
+			expect(bodyOf(reply.body), `${operation} ${pointer}`).toMatchObject({ pointer, id: null, name });
+		};
+		const his = { ...P, characterId: ben.characterId };
+		// A name the note holds no such reference by.
+		await refused('updateCharacter', his, { relationships: [line('target', 'Nobody')] }, '/relationships/0/clauses/0/term', 'Nobody');
+		// The one it holds, under another kind of clause, and in the other section.
+		await refused('updateCharacter', his, { relationships: [line('with', 'Ada')] }, '/relationships/0/clauses/0/term', 'Ada');
+		await refused('updateCharacter', his, { worldStatus: [{ ...line('target', 'Ada'), label: 'Mood/Calm' }] }, '/worldStatus/0/clauses/0/term', 'Ada');
+		// A scene that never named her, and the list of the one that did, which lost her when she was deleted.
+		await refused('updateScene', { ...P, sceneId: morning.sceneId }, { pov: { mode: 'character', character: goneRef('Ada') } }, '/pov/character/0', 'Ada');
+		await refused('updateScene', { ...P, sceneId: stops.sceneId }, { characters: [goneRef('Ada')] }, '/characters/0', 'Ada');
+		// A note that is only now being made holds nothing.
+		await refused('createCharacter', P, { name: 'Cy', relationships: [line('target', 'Ada')] }, '/relationships/0/clauses/0/term', 'Ada');
+		await refused('createScene', P, { title: 'Noon', times: [goneRef('Midnight')] }, '/times/0', 'Midnight');
+		expect(vaultState(golden.host)).toEqual(before);
+	});
+
+	it('is refused a reference with no id wherever nothing is kept by a link: a task, a thread, a timeline', async () => {
+		const golden = await fresh();
+		const P = { projectId: golden.project.id };
+		const before = vaultState(golden.host);
+		for (const [operation, body, said] of [
+			['createTask', { title: 'Ask her', related: [goneRef('Ada')] }, { pointer: '/related/0', id: null }],
+			['createForeshadowing', { name: 'The bell', related: [goneRef('Ada')] }, { pointer: '/related/0', id: null }],
+			['createTimeline', { name: 'Hers', binding: goneRef('Ada') }, { pointer: '/binding' }],
+		] as const) {
+			const reply = await golden.call(operation, P, { body });
+			expect([refusal(reply), faults(reply)], operation).toEqual([[422, 'invalid-reference'], []]);
+			expect(bodyOf(reply.body), operation).toMatchObject(said);
+		}
+		expect(vaultState(golden.host)).toEqual(before);
+	});
+});

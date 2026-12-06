@@ -62,10 +62,15 @@ function relatedOf(index: MemberIndex, sent: unknown, kept: readonly EntityRef[]
 		}
 		const member = index.byId(id);
 		if (member === null) {
-			throw new ApiError('invalid-reference', 'The project has no note with that id. listMembers gives the ids there are.', {
-				pointer: `/related/${String(at)}`,
-				id,
-			});
+			// A reference with no id is the one a read gives for a note that is gone. A record names a note by its id alone, so it holds none to keep.
+			const nameless = isSent(entry) && entry['id'] === null;
+			throw new ApiError(
+				'invalid-reference',
+				nameless
+					? 'A reference with no id is one a read gave for a note that is gone, and a record names a note by its id alone. Name a note of the project by its id, or leave the reference out.'
+					: 'The project has no note with that id. listMembers gives the ids there are.',
+				{ pointer: `/related/${String(at)}`, id: nameless ? null : id },
+			);
 		}
 		refs.push({ kind: member.kind, id: member.id, name: member.name });
 	});

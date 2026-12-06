@@ -505,6 +505,34 @@ describe('the relationship graph, set as its own panel sets it', () => {
 	});
 });
 
+describe('a board named a note that is gone', () => {
+	it('is refused the reference with no id that a read gives for one, wherever a board takes a note by its id', async () => {
+		const { golden, boards, P } = await ground();
+		const { midnight } = golden.members;
+		// What a character, a scene or a worldbuilding note reads for a note that was deleted. A board keeps a note by its id alone.
+		const gone = { kind: null, id: null, name: 'Ada', path: null, resolved: false };
+		const timeline = { ...P, timelineId: boards.timeline };
+		const before = vaultState(golden.host);
+		const calls: [string, Body, Body, string][] = [
+			['addTimelineRow', timeline, { time: gone, text: 'x' }, '/time'],
+			['addTimelineRow', timeline, { time: { id: midnight.entityId }, scenes: [gone] }, '/scenes/0'],
+			['updateTimelineRow', { ...timeline, rowId: 'row-quiet' }, { time: gone }, '/time'],
+			['addBeatRow', { ...P, beatSheetId: boards.sheet }, { beat: 'beat-hook', scenes: [gone] }, '/scenes/0'],
+			[
+				'applyFreeformSteps',
+				{ ...P, freeformViewId: boards.canvas },
+				{ steps: [{ do: 'add', placements: [{ resource: { type: 'entity', member: gone }, x: 0, y: 0 }] }] },
+				'/steps/0/placements/0/resource/member',
+			],
+		];
+		for (const [operation, params, body, pointer] of calls) {
+			const reply = await golden.call(operation, params, { body });
+			expect([refusal(reply), pointerOf(reply), faults(reply)], `${operation} ${pointer}`).toEqual([[422, 'invalid-reference'], pointer, []]);
+		}
+		expect(vaultState(golden.host)).toEqual(before);
+	});
+});
+
 describe('a freeform view, made and changed', () => {
 	const steps = (golden: Golden, P: Body, freeformViewId: string, list: Body[]) => golden.call('applyFreeformSteps', { ...P, freeformViewId }, { body: { steps: list } });
 
