@@ -3,6 +3,7 @@ import {
 	checkDefinitionPath,
 	definitionRootPath,
 	nodeSelfPath,
+	shownCastName,
 	toWikiLink,
 	type CharacterInput,
 	type DefinitionForest,
@@ -45,6 +46,8 @@ export interface StandingNote {
 	readonly relationships: readonly RecordLine[];
 	readonly povPath?: string | null;
 	readonly characters?: readonly string[];
+	/** The name each of those links shows, by where the link leads. */
+	readonly castNames?: Readonly<Record<string, string>>;
 	readonly times?: readonly string[];
 	readonly locations?: readonly string[];
 	readonly timeStart?: string;
@@ -112,11 +115,12 @@ export class MemberDraft {
 		});
 	}
 
-	/** The same among the characters a scene names, each held by where its link leads. */
+	/** The same among the characters a scene names, each held by where its link leads and told by the name a read gives it. */
 	private heldPaths(paths: readonly string[]): Held<string>[] {
+		const standing = this.standing;
 		return paths.flatMap((path) => {
 			if (path === SCENE_POV_OMNISCIENT || path === SCENE_POV_MULTIPLE) return [];
-			const told = this.index.refAt(path);
+			const told = this.index.refAt(path, standing === null ? undefined : shownCastName(standing, path));
 			return told['id'] === null && typeof told['name'] === 'string' ? [{ name: told['name'], kept: path }] : [];
 		});
 	}

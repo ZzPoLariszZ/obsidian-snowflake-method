@@ -501,6 +501,21 @@ export function entitiesOf(
   return project.worldbuilding[kind] ?? [];
 }
 
+/**
+ * The name a scene's own link shows for the note at a path, where it shows
+ * one. Asked of the scene's own names alone, so a path that happens to spell
+ * a word every object answers to is no name.
+ */
+export function shownCastName(
+  scene: Pick<SceneRecord, "castNames">,
+  path: string,
+): string | undefined {
+  const names = scene.castNames;
+  return names !== undefined && Object.prototype.hasOwnProperty.call(names, path)
+    ? names[path]
+    : undefined;
+}
+
 export interface ProjectSnapshot extends ProjectRef {
   steps: StepStatusMap;
   links: ProjectLinks;
@@ -977,6 +992,13 @@ export interface SceneRecord {
   /** Places the scene happens in, as stored links or plain words. */
   locations: string[];
   characters: string[];
+  /**
+   * The name each link of the point of view and the cast shows, by the path
+   * the scene is read as naming. Once a character's note is gone, it is all
+   * that still says what they were called, since a file's name cannot always
+   * spell a name. Absent while no link shows one.
+   */
+  castNames?: Readonly<Record<string, string>>;
   conflict: string;
   /** Null while the note wears no colour, or names one this build does not know. */
   color: MacaronColor | null;

@@ -2345,6 +2345,69 @@ describe("SnowflakeProjectService", () => {
     ]);
   });
 
+  it("shows a character who is gone by the name the scene's link shows, in the scene's own overview", async () => {
+    const project = await service.createProject({ name: "Gone overview" });
+    const ada = await service.createCharacter(project, { name: "Ada: Reborn", type: "major" });
+    const ben = await service.createCharacter(project, { name: "Ben", type: "minor" });
+    const made = await service.createScene(project, {
+      title: "Arrival",
+      povPath: ada.path,
+      characters: [ada.path, ben.path],
+    });
+    const shown = `[[${linkTarget(ada.path)}|Ada: Reborn]]`;
+    const overview = (): string =>
+      readMarkedSection(fakeVault.contents.get(made.path) ?? "", "scene-fields") ?? "";
+    expect(overview().split(shown)).toHaveLength(3);
+    fakeVault.delete(ada.path);
+
+    const loaded = await service.loadProject(project.projectFile);
+    const scene = loaded.scenes.find((candidate) => candidate.sceneId === made.sceneId)!;
+    // The record keeps the name each link shows, by the path the scene is
+    // read as naming: the note's own while it stands, the link's once it is
+    // gone.
+    expect(scene.castNames).toEqual({
+      [linkTarget(ada.path)]: "Ada: Reborn",
+      [ben.path]: "Ben",
+    });
+    // The overview already says what the links say, so nothing is brought level.
+    expect(await service.reconcileMemberFieldsBlock(loaded, scene.path)).toBe(false);
+
+    await service.updateScene(project, scene.sceneId, {
+      expectedRevision: scene.revision,
+      conflict: "Nobody meets the train.",
+    });
+    expect(overview()).toContain("Nobody meets the train.");
+    expect(overview().split(shown)).toHaveLength(3);
+    expect(overview()).not.toContain("|Ada- Reborn]]");
+  });
+
+  it("names a character who is gone by the file where the scene's link shows no name", async () => {
+    const project = await service.createProject({ name: "Bare links" });
+    const made = await service.createScene(project, { title: "Arrival" });
+    const raw = fakeVault.contents.get(made.path) ?? "";
+    const bare = `[[${project.rootPath}/20_Character/Ghost]]`;
+    // Typed by hand: one link with no name of its own, and one with only spaces for a name.
+    const edited = raw
+      .replace('"snowflake-pov": "omniscient"', `"snowflake-pov": "${bare}"`)
+      .replace(
+        '"snowflake-scene-characters": []',
+        `"snowflake-scene-characters": ["${bare}", "[[${project.rootPath}/20_Character/Shade|  ]]"]`,
+      );
+    expect(edited).not.toBe(raw);
+    fakeVault.contents.set(made.path, edited);
+
+    const scene = (await service.loadProject(project.projectFile)).scenes[0]!;
+    expect(scene.povPath).toBe(`${project.rootPath}/20_Character/Ghost`);
+    expect(scene.castNames).toBeUndefined();
+    await service.updateScene(project, scene.sceneId, {
+      expectedRevision: scene.revision,
+      conflict: "Who is there?",
+    });
+    const overview = readMarkedSection(fakeVault.contents.get(made.path) ?? "", "scene-fields");
+    expect(overview).toContain(`[[${project.rootPath}/20_Character/Ghost|Ghost]]`);
+    expect(overview).toContain(`[[${project.rootPath}/20_Character/Shade|Shade]]`);
+  });
+
   it("reads a legacy scene conflict from its section until the property exists", async () => {
     const project = await service.createProject({ name: "Legacy conflict" });
     const created = await service.createScene(project, {

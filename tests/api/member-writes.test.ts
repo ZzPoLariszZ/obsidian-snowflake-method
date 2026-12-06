@@ -749,6 +749,60 @@ describe('a note that names a note which is gone', () => {
 		expect(fileOf(golden, stops.path)).toContain(linkTo(ada, 'Ada'));
 	});
 
+	it('tells a character who is gone by the name the scene’s link shows, where a file could not spell it', async () => {
+		const golden = await fresh();
+		const P = { projectId: golden.project.id };
+		// A file's name cannot hold a colon, so the note is filed under another spelling of the name.
+		const made = bodyOf((await golden.call('createCharacter', P, { body: { name: 'Ada: Reborn' } })).body);
+		expect(made['path']).toBe('Snowflake Projects/North Wind/20_Character/Ada- Reborn.md');
+		const her = { id: made['id'] };
+		const scene = bodyOf(
+			(await golden.call('createScene', P, { body: { title: 'Noon', pov: { mode: 'character', character: her }, characters: [her, { id: golden.members.ben.characterId }] } })).body,
+		);
+		const path = String(scene['path']);
+		const link = linkTo({ path: String(made['path']) }, 'Ada: Reborn');
+		// Twice among the note's properties, and twice in what it shows of them.
+		const links = (): number => fileOf(golden, path).split(link).length - 1;
+		expect(links()).toBe(4);
+		// Deleted in Obsidian's own file explorer, so the scene keeps both links.
+		golden.host.environment.fakeVault.delete(String(made['path']));
+		const params = { ...P, sceneId: scene['id'] };
+		const read = await sentBackWhole(golden, 'getScene', 'updateScene', params);
+		expect(read['pov']).toEqual({ mode: 'character', character: goneRef('Ada: Reborn') });
+		expect((read['characters'] as Body[])[0]).toEqual(goneRef('Ada: Reborn'));
+		// Sent back under that name beside a change, each link stands as the note had it.
+		const changed = await golden.call('updateScene', params, {
+			body: { pov: read['pov'], characters: [...(read['characters'] as Body[])].reverse(), conflict: 'Nobody answers the door.' },
+			ifMatch: String(read['etag']),
+		});
+		expect([changed.status, faults(changed)]).toEqual([200, []]);
+		expect(bodyOf(changed.body)).toMatchObject({ pov: read['pov'], conflict: 'Nobody answers the door.' });
+		expect((bodyOf(changed.body)['characters'] as Body[])[1]).toEqual(goneRef('Ada: Reborn'));
+		expect(links()).toBe(4);
+		expect(fileOf(golden, path)).not.toContain('|Ada- Reborn]]');
+		// The file's name is no name the scene holds her by.
+		const stale = await golden.call('updateScene', params, { body: { characters: [goneRef('Ada- Reborn')] }, ifMatch: '*' });
+		expect([refusal(stale), faults(stale)]).toEqual([[422, 'invalid-reference'], []]);
+		expect(bodyOf(stale.body)).toMatchObject({ pointer: '/characters/0', id: null, name: 'Ada- Reborn' });
+	});
+
+	it('goes on showing whose eyes a scene is seen through by her name, once a delete has taken her note', async () => {
+		const golden = await fresh();
+		const P = { projectId: golden.project.id };
+		const made = bodyOf((await golden.call('createCharacter', P, { body: { name: 'Ada: Reborn' } })).body);
+		const her = { id: made['id'] };
+		const scene = bodyOf((await golden.call('createScene', P, { body: { title: 'Noon', pov: { mode: 'character', character: her }, characters: [her] } })).body);
+		const link = linkTo({ path: String(made['path']) }, 'Ada: Reborn');
+		const deleted = await golden.call('deleteCharacter', { ...P, characterId: made['id'], force: true }, { ifMatch: String(made['etag']) });
+		expect([deleted.status, faults(deleted)]).toEqual([200, []]);
+		// The cast is a list and has lost her. Whose eyes the scene is seen through still says her name, among its properties and in what it shows of them.
+		const kept = fileOf(golden, String(scene['path']));
+		expect(kept.split(link)).toHaveLength(3);
+		expect(kept).not.toContain('|Ada- Reborn]]');
+		const read = await sentBackWhole(golden, 'getScene', 'updateScene', { ...P, sceneId: scene['id'] });
+		expect(read).toMatchObject({ pov: { mode: 'character', character: goneRef('Ada: Reborn') }, characters: [] });
+	});
+
 	it('is whole once a delete has taken a time or a place off its lists, its overview level with them', async () => {
 		for (const name of ['midnight', 'tower'] as const) {
 			const golden = await fresh();

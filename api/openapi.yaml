@@ -5965,6 +5965,7 @@ components:
           type: [string, "null"]
         name:
           type: string
+          description: What the note is called. For a note that is gone, the name the link to it shows, or the last part of that link's path where it shows none. A task or a foreshadowing thread gives the name it last knew.
         path:
           type: [string, "null"]
           description: The note, as a path in the vault.

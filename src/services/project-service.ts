@@ -202,6 +202,7 @@ import {
   getProjectMetadataRelativePath,
   getProjectPathLayout,
   projectArchiveRoot,
+  shownCastName,
   worldbuildingKindFolder,
   type KindScope,
   type ArtifactSnapshot,
@@ -3115,6 +3116,29 @@ export class SnowflakeProjectService {
   }
 
   /**
+   * The name each link a scene holds, as whose eyes it is seen through and in
+   * its cast, shows of the note it names: by the path the scene is read as
+   * naming, and null where no link shows a name. Where two links lead to one
+   * note the first is the one read, as the first is the one kept.
+   */
+  private shownCastNames(
+    record: ManagedFileRecord,
+    root: string,
+  ): Record<string, string> | null {
+    const names = new Map<string, string>();
+    const stored = [record.frontmatter[FRONTMATTER_KEYS.pov], ...this.storedCast(record)];
+    for (const value of stored) {
+      const link = asOptionalString(value);
+      if (link === null) continue;
+      const shown = wikiLinkAlias(link)?.trim() ?? "";
+      if (shown.length === 0) continue;
+      const path = this.projectLinkedPath(link, record.path, root);
+      if (path !== null && !names.has(path)) names.set(path, shown);
+    }
+    return names.size === 0 ? null : Object.fromEntries(names);
+  }
+
+  /**
    * How a stored link stands to the project it was written in. Three things can
    * be wrong with one, and each wants a different answer:
    *
@@ -3686,8 +3710,9 @@ export class SnowflakeProjectService {
     // scene holds it. The character is gone, and the link is all that still
     // says what they were called: a file's name cannot always spell a name,
     // so a link written anew from the path alone could lose it.
+    const standing = await this.repository.readManaged(scene.path);
     const heldLinks = this.heldCastLinks(
-      await this.repository.readManaged(scene.path),
+      standing,
       project.rootPath,
       characterNames,
     );
@@ -3771,6 +3796,9 @@ export class SnowflakeProjectService {
       locations: patch.locations ?? scene.locations,
       conflict: patch.conflict ?? scene.conflict,
       characters: patch.characters ?? scene.characters,
+      // What the kept links show, so the overview names a character who is
+      // gone as the property beside it does.
+      castNames: this.shownCastNames(standing, project.rootPath) ?? undefined,
     };
     const nextRecords = {
       worldStatus: patch.worldStatus ?? scene.worldStatus,
@@ -8664,6 +8692,7 @@ export class SnowflakeProjectService {
     );
     const progressStatusValue = record.frontmatter[FRONTMATTER_KEYS.progressStatus];
     const storedColor = record.frontmatter[FRONTMATTER_KEYS.sceneColor];
+    const castNames = this.shownCastNames(record, root);
     return {
       id: sceneId,
       sceneId,
@@ -8690,6 +8719,7 @@ export class SnowflakeProjectService {
       ).map(
         (target) => this.projectLinkedPath(target, record.path, root) ?? target,
       ),
+      ...(castNames === null ? {} : { castNames }),
       color: isMacaronColor(storedColor) ? storedColor : null,
       ...galleryOf(record.frontmatter),
       // Kept as written, links and all: a heading or an alias in one of them
@@ -10455,12 +10485,18 @@ interface SceneFieldsSource {
   locations: readonly string[];
   conflict: string;
   characters: readonly string[];
+  /** The names the scene's own links show, for those the project has no character at. */
+  castNames?: Readonly<Record<string, string>>;
 }
 
 /**
  * The scene's generated fields block, with the point of view and the cast
  * resolved to names the way the dashboard shows them. Only the display is
  * localized; the stored properties keep their language-neutral values.
+ *
+ * A character who is gone is shown by the name the scene's own link shows,
+ * so the block goes on saying what the property beside it says. The file's
+ * name stands in only where the link shows none.
  */
 function sceneFieldsBlock(
   locale: ProjectLanguage,
@@ -10468,7 +10504,7 @@ function sceneFieldsBlock(
   characterNames: ReadonlyMap<string, string>,
 ): string {
   const memberName = (path: string): string =>
-    characterNames.get(path) ?? fileStem(path);
+    characterNames.get(path) ?? shownCastName(fields, path) ?? fileStem(path);
   const pov: ScenePovField =
     fields.povPath === null || fields.povPath === ""
       ? null

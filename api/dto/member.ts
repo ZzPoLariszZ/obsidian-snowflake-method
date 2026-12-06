@@ -13,6 +13,7 @@ import {
 	definitionRootPath,
 	entitiesOf,
 	entityKindFolder,
+	shownCastName,
 	taxonomyPathFromValue,
 	type CharacterRecord,
 	type ProjectSnapshot,
@@ -107,12 +108,16 @@ export class MemberIndex {
 		return { kind: member.kind, id: member.id, name: member.name, path: member.path, resolved: true };
 	}
 
-	/** A note the services already found, by where it stands. */
-	refAt(path: string): JsonObject {
+	/**
+	 * A note the services already found, by where it stands. `shown` is the
+	 * name the link that led there shows, where the note that holds the link
+	 * knows it.
+	 */
+	refAt(path: string, shown?: string): JsonObject {
 		const member = this.byPath.get(path);
 		if (member !== undefined) return this.refOf(member);
-		// The note is gone. Its name is all that is left to tell.
-		return { kind: null, id: null, name: fileStem(path), path: null, resolved: false };
+		// The note is gone. Its name is all that is left to tell: the one the link shows, since a file's name cannot always spell a name.
+		return { kind: null, id: null, name: shown ?? fileStem(path), path: null, resolved: false };
 	}
 
 	/**
@@ -231,7 +236,7 @@ function povOf(index: MemberIndex, scene: SceneRecord): JsonValue {
 	if (scene.povPath === null) return null;
 	if (scene.povPath === SCENE_POV_OMNISCIENT) return { mode: 'omniscient' };
 	if (scene.povPath === SCENE_POV_MULTIPLE) return { mode: 'multiple' };
-	return { mode: 'character', character: index.refAt(scene.povPath) };
+	return { mode: 'character', character: index.refAt(scene.povPath, shownCastName(scene, scene.povPath)) };
 }
 
 export function sceneOf(index: MemberIndex, scene: SceneRecord, place: number, full: boolean): JsonObject {
@@ -246,7 +251,7 @@ export function sceneOf(index: MemberIndex, scene: SceneRecord, place: number, f
 	if (!full) return told;
 	return {
 		...told,
-		characters: scene.characters.map((path) => index.refAt(path)),
+		characters: scene.characters.map((path) => index.refAt(path, shownCastName(scene, path))),
 		times: scene.times.flatMap((stored) => index.storedTermOf(stored, scene.path) ?? []),
 		locations: scene.locations.flatMap((stored) => index.storedTermOf(stored, scene.path) ?? []),
 		events: scene.events,
