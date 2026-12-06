@@ -2501,7 +2501,7 @@ describe("SnowflakeProjectService", () => {
     expect(before.scenes[0]!.unmigrated).toBe(true);
 
     const result = await service.migrateMemberNotes(project.projectFile);
-    expect(result).toEqual({ migrated: 2, skipped: 0 });
+    expect(result).toEqual({ migrated: 2, skipped: 0, created: [] });
 
     const characterContent = fakeVault.contents.get(ada.path) ?? "";
     expect(
@@ -2529,6 +2529,7 @@ describe("SnowflakeProjectService", () => {
     expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
       migrated: 0,
       skipped: 0,
+      created: [],
     });
   });
 
@@ -2545,7 +2546,7 @@ describe("SnowflakeProjectService", () => {
     );
 
     const result = await service.migrateMemberNotes(project.projectFile);
-    expect(result).toEqual({ migrated: 1, skipped: 1 });
+    expect(result).toEqual({ migrated: 1, skipped: 1, created: [] });
     expect(
       readMarkedSection(
         fakeVault.contents.get(ada.path) ?? "",
@@ -5761,6 +5762,7 @@ describe("SnowflakeProjectService", () => {
     expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
       migrated: 0,
       skipped: 0,
+      created: [],
     });
   });
 
@@ -6194,6 +6196,16 @@ describe("SnowflakeProjectService", () => {
     expect(keys[keys.length - 1]).toBe("reading-list");
   });
 
+  /** Gives a note the version an older release stamped it with. */
+  const writtenByAnOlderVersion = async (path: string): Promise<void> => {
+    await fakeFileManager.processFrontMatter(
+      fakeVault.getFileByPath(path)!,
+      (frontmatter) => {
+        frontmatter[FRONTMATTER_KEYS.schema] = 1;
+      },
+    );
+  };
+
   it("gives a scene's written time and place notes of their own", async () => {
     const project = await service.createProject({ name: "Adopted fields" });
     // What a scene held before either field named a note.
@@ -6207,8 +6219,9 @@ describe("SnowflakeProjectService", () => {
       times: ["The first winter"],
       locations: [],
     });
+    for (const scene of [dawn, dusk]) await writtenByAnOlderVersion(scene.path);
 
-    await service.migrateMemberNotes(project.projectFile);
+    const pass = await service.migrateMemberNotes(project.projectFile);
 
     const times = await service.listEntities(project.projectFile, "time");
     const locations = await service.listEntities(project.projectFile, "location");
@@ -6216,6 +6229,13 @@ describe("SnowflakeProjectService", () => {
     expect(times.map((entity) => entity.name)).toEqual(["The first winter"]);
     expect(times[0]!.timeKind).toBe("point");
     expect(locations.map((entity) => entity.name)).toEqual(["The old mill"]);
+    // The two scenes are the notes that were out of date, and the notes made
+    // for their words are told beside the count, never inside it.
+    expect(pass).toEqual({
+      migrated: 2,
+      skipped: 0,
+      created: [times[0]!.path, locations[0]!.path],
+    });
 
     const scenes = await service.listScenes(
       await service.loadProject(project.projectFile),
@@ -6263,6 +6283,7 @@ describe("SnowflakeProjectService", () => {
       title: "Arrival",
       times: [`[[${linkTarget(point.path)}]]`],
     });
+    await writtenByAnOlderVersion(scene.path);
     // The shape an older release wrote: a link with nothing but its path.
     const bare = (fakeVault.contents.get(ada.path) ?? "").replace(
       `[[${linkTarget(point.path)}|Year 1023]]`,
@@ -6287,6 +6308,111 @@ describe("SnowflakeProjectService", () => {
     expect(fakeVault.contents.get(scene.path)).toContain(
       `[[${linkTarget(point.path)}|Year 1023]]`,
     );
+  });
+
+  it("leaves the time and place a scene of today says in plain words", async () => {
+    const project = await service.createProject({ name: "Words kept" });
+    const midnight = await service.createEntity(project, {
+      kind: "time",
+      name: "Midnight",
+      timeKind: "point",
+    });
+    // The two fields still take plain words, and these are words their author
+    // chose today. One of them is a note's name in another case, which a
+    // migration once took for that note.
+    const scene = await service.createScene(project, {
+      title: "Later",
+      times: [`[[${linkTarget(midnight.path)}|Midnight]]`, "long after", "midnight"],
+      locations: ["the far shore"],
+    });
+    const before = await service.loadProject(project.projectFile);
+    expect(before.scenes[0]!.unmigrated).toBe(false);
+    const held = new Map(fakeVault.contents);
+
+    const pass = await service.migrateMemberNotes(project.projectFile);
+
+    // Nothing was out of date, so nothing in the vault moved: no note was
+    // made, and the scene is the file it was.
+    expect(new Map(fakeVault.contents)).toEqual(held);
+    expect(pass).toEqual({ migrated: 0, skipped: 0, created: [] });
+    const after = (await service.listScenes(project.projectFile)).find(
+      (entry) => entry.sceneId === scene.sceneId,
+    )!;
+    expect(after.times).toEqual([
+      `[[${linkTarget(midnight.path)}|Midnight]]`,
+      "long after",
+      "midnight",
+    ]);
+    expect(after.locations).toEqual(["the far shore"]);
+    expect(
+      (await service.listEntities(project.projectFile, "time")).map(
+        (entity) => entity.name,
+      ),
+    ).toEqual(["Midnight"]);
+    expect(await service.listEntities(project.projectFile, "location")).toEqual([]);
+  });
+
+  it("gives only the older scenes of a project notes for their words", async () => {
+    const project = await service.createProject({ name: "Words by age" });
+    const old = await service.createScene(project, {
+      title: "Then",
+      times: ["one winter evening"],
+      locations: ["the old mill"],
+    });
+    const fresh = await service.createScene(project, {
+      title: "Now",
+      times: ["One Winter Evening", "long after"],
+      locations: ["the far shore"],
+    });
+    await writtenByAnOlderVersion(old.path);
+    const freshFile = fakeVault.contents.get(fresh.path);
+
+    const pass = await service.migrateMemberNotes(project.projectFile);
+
+    // The scene of today says the same evening in its own words, and keeps
+    // them: the note beside it was made for another scene.
+    expect(fakeVault.contents.get(fresh.path)).toBe(freshFile);
+    const times = await service.listEntities(project.projectFile, "time");
+    const locations = await service.listEntities(project.projectFile, "location");
+    expect(times.map((entity) => entity.name)).toEqual(["one winter evening"]);
+    expect(locations.map((entity) => entity.name)).toEqual(["the old mill"]);
+    expect(pass).toEqual({
+      migrated: 1,
+      skipped: 0,
+      created: [times[0]!.path, locations[0]!.path],
+    });
+    const scenes = await service.listScenes(project.projectFile);
+    expect(scenes.find((entry) => entry.sceneId === old.sceneId)!.times).toEqual([
+      `[[${linkTarget(times[0]!.path)}|one winter evening]]`,
+    ]);
+    expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
+      migrated: 0,
+      skipped: 0,
+      created: [],
+    });
+  });
+
+  it("counts the notes waiting as the members and every other note behind", async () => {
+    const project = await service.createProject({ name: "Waiting count" });
+    const ada = await service.createCharacter(project, { name: "Ada", type: "major" });
+    const scene = await service.createScene(project, { title: "Arrival" });
+    const relic = await service.createEntity(project, { kind: "item", name: "Relic" });
+    expect(await service.countNotesWaiting(project.projectFile)).toBe(0);
+
+    for (const path of [ada.path, scene.path, relic.path, project.links.draft ?? ""]) {
+      await writtenByAnOlderVersion(path);
+    }
+
+    // The members read as waiting through their own flag, and the draft is a
+    // note of the project that only its version says is behind.
+    expect(await service.countOutdatedNotes(project.projectFile)).toBe(1);
+    expect(await service.countNotesWaiting(project.projectFile)).toBe(4);
+    expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
+      migrated: 4,
+      skipped: 0,
+      created: [],
+    });
+    expect(await service.countNotesWaiting(project.projectFile)).toBe(0);
   });
 
   it("refreshes worldbuilding overviews in the same pass as members", async () => {
@@ -6420,7 +6546,7 @@ describe("SnowflakeProjectService", () => {
 
       expect(await service.countOutdatedNotes(project.projectFile)).toBe(3);
       const pass = await service.migrateMemberNotes(project.projectFile);
-      expect(pass).toEqual({ migrated: 3, skipped: 0 });
+      expect(pass).toEqual({ migrated: 3, skipped: 0, created: [] });
       expect(schemaOf(draftPath)).toBe(SCHEMA_VERSION);
       expect(schemaOf(summaryPath)).toBe(SCHEMA_VERSION);
       expect(schemaOf(materialPath)).toBe(SCHEMA_VERSION);
@@ -6428,6 +6554,7 @@ describe("SnowflakeProjectService", () => {
       expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
         migrated: 0,
         skipped: 0,
+        created: [],
       });
     });
 
@@ -6471,7 +6598,7 @@ describe("SnowflakeProjectService", () => {
       // A member: monitored through its own flag, not the non-member count.
       expect(await service.countOutdatedNotes(project.projectFile)).toBe(0);
       const pass = await service.migrateMemberNotes(project.projectFile);
-      expect(pass).toEqual({ migrated: 1, skipped: 0 });
+      expect(pass).toEqual({ migrated: 1, skipped: 0, created: [] });
       expect(schemaOf(relic.path)).toBe(SCHEMA_VERSION);
       const after = await service.loadProject(project.projectFile);
       expect(
@@ -6481,6 +6608,7 @@ describe("SnowflakeProjectService", () => {
       expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
         migrated: 0,
         skipped: 0,
+        created: [],
       });
     });
 
@@ -7437,6 +7565,7 @@ describe("SnowflakeProjectService", () => {
       expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
         migrated: 1,
         skipped: 0,
+        created: [],
       });
       const { frontmatter } = parseMarkdownFrontmatter(
         fakeVault.contents.get(path) ?? "",

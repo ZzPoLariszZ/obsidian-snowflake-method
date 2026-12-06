@@ -45,7 +45,7 @@ export const projectOperations: OperationGroup = {
 
 	getProjectHealth: async (call, context) => {
 		const { project } = await context.loadProject(textParam(call, 'projectId'));
-		const outdated = await context.host.projects.countOutdatedNotes(project);
+		const outdated = await context.host.projects.countNotesWaiting(project);
 		return { status: 200, body: healthOf(project, outdated) };
 	},
 
@@ -119,7 +119,7 @@ export const projectOperations: OperationGroup = {
 			if (!refused) throw error;
 			throw unmendable('The plugin found no safe way to mend this as the project stands. getProjectHealth says how it stands now.');
 		}
-		return { status: 200, body: healthOf(mended, await context.host.projects.countOutdatedNotes(mended)) };
+		return { status: 200, body: healthOf(mended, await context.host.projects.countNotesWaiting(mended)) };
 	},
 
 	migrateProjectNotes: async (call, context) => {
@@ -132,7 +132,8 @@ export const projectOperations: OperationGroup = {
 			body: {
 				migrated: done.migrated,
 				skipped: done.skipped,
-				health: healthOf(after, await context.host.projects.countOutdatedNotes(after)),
+				created: [...done.created],
+				health: healthOf(after, await context.host.projects.countNotesWaiting(after)),
 			},
 		};
 	},
@@ -149,7 +150,7 @@ export const projectOperations: OperationGroup = {
 				repaired: [...result.repaired],
 				unchanged: [...result.unchanged],
 				conflicts: [...conflicts],
-				health: healthOf(result.project, await context.host.projects.countOutdatedNotes(result.project)),
+				health: healthOf(result.project, await context.host.projects.countNotesWaiting(result.project)),
 			},
 		};
 	},

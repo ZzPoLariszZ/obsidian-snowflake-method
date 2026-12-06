@@ -472,11 +472,24 @@ describe('one thing the health check found, repaired', () => {
 });
 
 describe('a project’s notes brought up to date', () => {
+	const sceneOf = async (golden: Golden): Promise<Body> =>
+		bodyOf((await golden.call('getScene', { projectId: golden.project.id, sceneId: golden.members.stops.sceneId })).body);
+	const waiting = async (golden: Golden): Promise<unknown> =>
+		bodyOf((await golden.call('getProjectHealth', { projectId: golden.project.id })).body)['outdatedNotes'];
+
 	it('rewrites what an older version wrote, with the plugin’s own tidying held off, and changes none of the author’s words', async () => {
 		const golden = await fresh();
 		const P = { projectId: golden.project.id };
+		// One of the scene's times is only words, and the scene is one this version wrote.
+		const scene = await sceneOf(golden);
+		expect([scene['needsMigration'], (scene['times'] as Body[])[1]]).toEqual([false, { text: 'one winter evening' }]);
+		const held = vaultState(golden.host);
 		const nothing = await golden.call('migrateProjectNotes', P);
-		expect([nothing.status, faults(nothing), bodyOf(nothing.body)['migrated'], bodyOf(nothing.body)['skipped']]).toEqual([200, [], 0, 0]);
+		expect([nothing.status, faults(nothing)]).toEqual([200, []]);
+		// Nothing was out of date, so no file is another file: no note was made of the words, and the scene still says them.
+		expect(vaultState(golden.host)).toEqual(held);
+		expect(bodyOf(nothing.body)).toMatchObject({ migrated: 0, skipped: 0, created: [], health: { outdatedNotes: 0 } });
+		expect(await sceneOf(golden)).toEqual(scene);
 		await stamped(golden, golden.manuscript.first, 1);
 		expect(bodyOf((await golden.call('getProjectHealth', P)).body)['outdatedNotes']).toBe(1);
 		const reply = await golden.call('migrateProjectNotes', P);
@@ -485,5 +498,49 @@ describe('a project’s notes brought up to date', () => {
 		expect((await read(golden, FIRST))['body']).toBe(CHAPTER_ONE);
 		expect(golden.host.batches).toBe(2);
 		expect(golden.host.origins.filter((userInput) => userInput)).toEqual([]);
+	});
+
+	it('gives the plain words of an older scene a note of their own, and names each note it made', async () => {
+		const golden = await fresh();
+		const P = { projectId: golden.project.id };
+		const { stops, midnight } = golden.members;
+		await stamped(golden, stops.path, 1);
+		// The scene reads as waiting, and the count of the notes waiting holds it.
+		expect([(await sceneOf(golden))['needsMigration'], await waiting(golden)]).toEqual([true, 1]);
+
+		const reply = await golden.call('migrateProjectNotes', P);
+		expect([reply.status, faults(reply)]).toEqual([200, []]);
+		const done = bodyOf(reply.body);
+		// The scene is the one note that was brought up to date. The note made for its words is told beside the count.
+		expect(done).toMatchObject({ migrated: 1, skipped: 0, health: { outdatedNotes: 0 } });
+		const made = done['created'] as string[];
+		expect(made).toEqual([expect.stringMatching(/\/one winter evening\.md$/u)]);
+		const after = await sceneOf(golden);
+		expect(after['needsMigration']).toBe(false);
+		expect(after['times']).toEqual([
+			{ kind: 'time', id: midnight.entityId, name: 'Midnight', path: midnight.path, resolved: true },
+			{ kind: 'time', id: expect.any(String) as unknown, name: 'one winter evening', path: made[0], resolved: true },
+		]);
+		const again = await golden.call('migrateProjectNotes', P);
+		expect(bodyOf(again.body)).toMatchObject({ migrated: 0, skipped: 0, created: [] });
+	});
+
+	it('counts the characters, scenes and worldbuilding notes that are waiting beside every other note that is', async () => {
+		const golden = await fresh();
+		const P = { projectId: golden.project.id };
+		const { ada, morning, tower } = golden.members;
+		expect(await waiting(golden)).toBe(0);
+		for (const path of [ada.path, morning.path, tower.path, golden.manuscript.first]) await stamped(golden, path, 1);
+		const read = async (operationId: string, params: Body): Promise<unknown> => bodyOf((await golden.call(operationId, { ...P, ...params })).body)['needsMigration'];
+		expect([
+			await read('getCharacter', { characterId: ada.characterId }),
+			await read('getScene', { sceneId: morning.sceneId }),
+			await read('getEntity', { entityId: tower.entityId }),
+		]).toEqual([true, true, true]);
+		// Three notes that say so themselves, and a manuscript note that only its version says is behind.
+		expect(await waiting(golden)).toBe(4);
+		const reply = await golden.call('migrateProjectNotes', P);
+		expect([reply.status, faults(reply)]).toEqual([200, []]);
+		expect(bodyOf(reply.body)).toMatchObject({ migrated: 4, skipped: 0, created: [], health: { outdatedNotes: 0 } });
 	});
 });

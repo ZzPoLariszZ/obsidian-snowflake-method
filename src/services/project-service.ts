@@ -3844,10 +3844,14 @@ export class SnowflakeProjectService {
    * overview is regenerated in the current shape, and the notes and project
    * file are stamped with the schema they now follow. Damaged notes are
    * skipped and counted, never forced.
+   *
+   * `migrated` counts the notes an older version wrote that were brought up
+   * to date, and `created` names the notes made on the way: the time and
+   * place notes an older scene's words were given.
    */
   async migrateMemberNotes(
     projectLocator: ProjectLocator,
-  ): Promise<{ migrated: number; skipped: number }> {
+  ): Promise<{ migrated: number; skipped: number; created: string[] }> {
     const loaded = await this.loadProject(projectLocator);
     this.assertProjectWritable(loaded);
     await this.ensureWorldbuildingTree(loaded);
@@ -3856,10 +3860,9 @@ export class SnowflakeProjectService {
     // Notes made here join the project, so everything after this reads a
     // project that has them: the callouts refreshed below are refreshed with
     // the links, not with the words they replaced.
+    const adopted = await this.adoptSceneNoteFields(loaded);
     const project =
-      (await this.adoptSceneNoteFields(loaded)) > 0
-        ? await this.loadProject(projectLocator)
-        : loaded;
+      adopted.changed > 0 ? await this.loadProject(projectLocator) : loaded;
     // The plugin's own files come along first, silently: they are generated,
     // so bringing them current is bookkeeping, not migration.
     await this.settleSystemFiles(project);
@@ -4072,7 +4075,7 @@ export class SnowflakeProjectService {
       migrated += 1;
     }
 
-    return { migrated, skipped };
+    return { migrated, skipped, created: adopted.created };
   }
 
   /**
@@ -4159,10 +4162,31 @@ export class SnowflakeProjectService {
     return outdated;
   }
 
-  /** How many such notes are waiting, for the dashboard's callout to say. */
+  /** How many such notes are waiting. The members are counted beside them in `countNotesWaiting`. */
   async countOutdatedNotes(projectLocator: ProjectLocator): Promise<number> {
     const project = await this.loadProject(projectLocator);
     return (await this.listOutdatedStamps(project)).length;
+  }
+
+  /**
+   * How many notes of a project an older version wrote and nothing has
+   * brought up to date since: the characters, scenes and worldbuilding notes
+   * that read as waiting, and every other note whose stamp is behind. It is
+   * the number the dashboard's callout says and the one the local API
+   * answers, so the two cannot differ. A note this version may only read is
+   * not waiting for it.
+   */
+  async countNotesWaiting(projectLocator: ProjectLocator): Promise<number> {
+    const project = await this.loadProject(projectLocator);
+    const members = [
+      ...project.characters,
+      ...project.scenes,
+      ...project.worldbuildingKinds.flatMap((kind) => entitiesOf(project, kind.id)),
+    ];
+    return (
+      members.filter((member) => member.unmigrated && !member.readOnly).length +
+      (await this.listOutdatedStamps(project)).length
+    );
   }
 
   /**
@@ -4304,8 +4328,8 @@ export class SnowflakeProjectService {
   }
 
   /**
-   * Gives a scene's time and place the notes they were always naming, and
-   * every link that names a note the name it is read out by.
+   * Gives an older scene's time and place the notes they were always naming,
+   * and every link that names a note the name it is read out by.
    *
    * Before either field named a note a scene wrote it as a line of words, and
    * those words are the name of the note the author would have made: so one
@@ -4314,10 +4338,18 @@ export class SnowflakeProjectService {
    * gives the ones written before display names a name to show. A period's
    * two ends are re-emitted for the same reason.
    *
+   * Only a note an older version wrote is brought over, one that reads as
+   * waiting to be migrated. The fields still take plain words, and words a
+   * scene of today holds are what its author meant to say there: a migration
+   * that made notes of them changed a scene nothing had called out of date,
+   * and counted none of it.
+   *
    * Reports how many notes changed, so the caller knows whether the project
-   * it holds is still the project on disk.
+   * it holds is still the project on disk, and the notes it made.
    */
-  private async adoptSceneNoteFields(project: ProjectSnapshot): Promise<number> {
+  private async adoptSceneNoteFields(
+    project: ProjectSnapshot,
+  ): Promise<{ changed: number; created: string[] }> {
     const fields = [
       {
         key: FRONTMATTER_KEYS.sceneTime,
@@ -4343,8 +4375,9 @@ export class SnowflakeProjectService {
       ranks.set(kind, last === undefined ? 0 : last.rank);
     }
     let changed = 0;
+    const created: string[] = [];
     for (const scene of project.scenes) {
-      if (scene.readOnly) continue;
+      if (scene.readOnly || !scene.unmigrated) continue;
       const patch: ManagedFrontmatter = {};
       for (const field of fields) {
         const stored = field.stored(scene);
@@ -4373,6 +4406,7 @@ export class SnowflakeProjectService {
               term.text,
               rank,
             );
+            created.push(path);
             ranks.set(field.kind, rank);
             known.set(key, path);
           }
@@ -4388,7 +4422,7 @@ export class SnowflakeProjectService {
     // A period's ends are links too, and were written before links carried the
     // name they are read out by.
     for (const entity of entitiesOf(project, "time")) {
-      if (entity.readOnly) continue;
+      if (entity.readOnly || !entity.unmigrated) continue;
       const patch: ManagedFrontmatter = {};
       const spans = [
         { key: FRONTMATTER_KEYS.timeStart, stored: entity.timeStart },
@@ -4406,7 +4440,7 @@ export class SnowflakeProjectService {
       await this.repository.updateFrontmatter(entity.path, patch);
       changed += 1;
     }
-    return changed;
+    return { changed, created };
   }
 
   /**

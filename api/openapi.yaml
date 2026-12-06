@@ -3951,16 +3951,35 @@ paths:
       summary: Bring a project's notes up to date
       description: |
         Rewrites the notes an older version of the plugin wrote into the
-        shape this one writes. The health check says how many there are, in
-        `outdatedNotes`. Nothing the author wrote is changed. A note whose
-        section markers are damaged is passed over and counted in `skipped`.
+        shape this one writes. They are the characters, scenes and
+        worldbuilding notes that read `needsMigration`, and every other
+        note whose version is behind. The health check says how many there
+        are, in `outdatedNotes`, and `migrated` says how many of them this
+        call brought up to date. A note whose section markers are damaged
+        is passed over and counted in `skipped`.
+
+        A scene from before its time and its place named notes says them in
+        plain words. In a scene that reads `needsMigration`, those words
+        are taken for the name of the note the author would have made. The
+        scene is pointed at the time or the place note that already goes by
+        them, whatever their case, and one is made where there is none, a
+        single note however many scenes say the same words. `created` lists
+        the notes made. A scene that is up to date keeps the plain words it
+        holds, and no note is made of them.
+
+        Nothing else the author wrote is changed. What the plugin itself
+        writes is brought level in every note, one that is up to date among
+        them: the overview a note carries of its own properties, the form
+        of its record lines and its category links, and the order of its
+        properties. The plugin's own files are brought current as well.
+        None of that is counted.
       x-snowflake-access: write
       x-snowflake-availability: { status: available, round: 2 }
       x-snowflake-tier: advanced
       x-snowflake-errors: [not-found, ambiguous-project, invalid-managed-document, read-only, project-archived]
       responses:
         "200":
-          description: How many notes were brought up to date, and the health after.
+          description: How many notes were brought up to date, the notes that were made, and the health after.
           content:
             application/json:
               schema:
@@ -5855,7 +5874,12 @@ components:
           type: boolean
         outdatedNotes:
           type: integer
-          description: How many notes were written by an older version of the plugin and not brought up to date since.
+          description: |
+            How many notes were written by an older version of the plugin
+            and not brought up to date since: the characters, scenes and
+            worldbuilding notes that read `needsMigration`, and every other
+            note whose version is behind. `migrateProjectNotes` brings them
+            up to date.
         issues:
           type: array
           items:
@@ -6284,6 +6308,7 @@ components:
           type: boolean
         needsMigration:
           type: boolean
+          description: True where an older version of the plugin wrote the note and it was not brought up to date since.
         progressStatus:
           oneOf:
             - $ref: "#/components/schemas/ProgressStatus"
@@ -6445,6 +6470,7 @@ components:
           type: boolean
         needsMigration:
           type: boolean
+          description: True where an older version of the plugin wrote the note and it was not brought up to date since.
         progressStatus:
           oneOf:
             - $ref: "#/components/schemas/ProgressStatus"
@@ -10344,14 +10370,20 @@ components:
 
     ProjectMigration:
       type: object
-      required: [migrated, skipped, health]
+      required: [migrated, skipped, created, health]
       additionalProperties: false
       properties:
         migrated:
           type: integer
+          description: Notes an older version wrote that this call brought up to date.
         skipped:
           type: integer
           description: Notes passed over because their section markers are damaged. `repairProject` mends those first.
+        created:
+          type: array
+          description: The time and place notes made for the plain words of older scenes, each as a path in the vault.
+          items:
+            type: string
         health:
           $ref: "#/components/schemas/ProjectHealth"
 

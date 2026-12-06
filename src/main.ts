@@ -3207,15 +3207,7 @@ export default class SnowflakeMethodPlugin
 					),
 				]),
 			),
-			outdatedNotes:
-				characters.filter(
-					(character) => character.unmigrated && !character.readOnly,
-				).length +
-				scenes.filter((scene) => scene.unmigrated && !scene.readOnly).length +
-				project.worldbuildingKinds.flatMap((kind) =>
-					entitiesOf(project, kind.id),
-				).filter((entity) => entity.unmigrated && !entity.readOnly).length +
-				(await this.projects.countOutdatedNotes(project)),
+			outdatedNotes: await this.projects.countNotesWaiting(project),
 			structureIssues: project.structureIssues.map((issue) => ({
 				path: issue.path,
 				sectionId: null,
