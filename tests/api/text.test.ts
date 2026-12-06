@@ -543,4 +543,39 @@ describe('a project’s notes brought up to date', () => {
 		expect([reply.status, faults(reply)]).toEqual([200, []]);
 		expect(bodyOf(reply.body)).toMatchObject({ migrated: 4, skipped: 0, created: [], health: { outdatedNotes: 0 } });
 	});
+
+	it('passes over a note whose sections are damaged and leaves it as it was, still waiting', async () => {
+		const golden = await fresh();
+		const P = { projectId: golden.project.id };
+		const { ben, morning } = golden.members;
+		/** One section's end put past the start of the next, so the two run into each other. */
+		const crossed = (path: string, first: string, second: string): Promise<unknown> =>
+			golden.host.projects.repository.updatePlainFile(path, (text) => {
+				const end = `<!-- snowflake:section:${first}:end -->`;
+				const start = `<!-- snowflake:section:${second}:start -->`;
+				return text.replace(`${end}\n`, '').replace(start, `${start}\n${end}`);
+			});
+		// Each is behind by its version alone: what it shows of its own properties is whole.
+		for (const [path, first, second] of [
+			[ben.path, 'character-synopsis', 'character-profile'],
+			[morning.path, 'scene-events', 'scene-planning'],
+		] as const) {
+			await stamped(golden, path, 1);
+			await crossed(path, first, second);
+		}
+		const said = async (): Promise<unknown[]> => {
+			const his = bodyOf((await golden.call('getCharacter', { ...P, characterId: ben.characterId })).body);
+			const hers = bodyOf((await golden.call('getScene', { ...P, sceneId: morning.sceneId })).body);
+			return [his['damaged'], his['needsMigration'], hers['damaged'], hers['needsMigration']];
+		};
+		expect([await said(), await waiting(golden)]).toEqual([[true, true, true, true], 2]);
+		const held = vaultState(golden.host);
+		const reply = await golden.call('migrateProjectNotes', P);
+		expect([reply.status, faults(reply)]).toEqual([200, []]);
+		expect(bodyOf(reply.body)).toMatchObject({ migrated: 0, skipped: 2, created: [], health: { outdatedNotes: 2 } });
+		// Neither was written, so each goes on saying it is waiting and is counted the next time.
+		expect(vaultState(golden.host)).toEqual(held);
+		expect([await said(), await waiting(golden)]).toEqual([[true, true, true, true], 2]);
+		expect(bodyOf((await golden.call('migrateProjectNotes', P)).body)).toMatchObject({ migrated: 0, skipped: 2, created: [] });
+	});
 });

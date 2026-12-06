@@ -89,7 +89,7 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 **Repairing.** `repairProject` puts back what a project is missing and changes nothing a note says. A scene keeps its times and places as it names them, notes and plain words alike. A note that was in order is told in `unchanged`.
 
-**Older notes.** `getProjectHealth` counts the notes an older version wrote in `outdatedNotes`, the characters, scenes and worldbuilding notes that read `needsMigration` among them. `migrateProjectNotes` brings them up to date and says how many in `migrated`. A scene that reads `needsMigration` may say its time and place in plain words, and each wording is given a note, listed in `created`. A scene that is up to date keeps its words.
+**Older notes.** `getProjectHealth` counts the notes an older version wrote in `outdatedNotes`, the characters, scenes and worldbuilding notes that read `needsMigration` among them. `migrateProjectNotes` brings them up to date and says how many in `migrated`. A note whose section markers are damaged is passed over, counted in `skipped`, and still reads `needsMigration`. A scene that reads `needsMigration` may say its time and place in plain words, and each wording is given a note, listed in `created`. A scene that is up to date keeps its words.
 
 **Proposing, not changing.** `createRevision` proposes a change to a passage without making it. The author sees it as a card beside the text and decides. It is the gentle way to suggest prose. `acceptRevision` makes the change a revision proposes, as the card's own button does.
 

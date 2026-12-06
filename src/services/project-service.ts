@@ -109,6 +109,7 @@ import {
   schemaVersionOf,
   type ManagedFileRecord,
   type ManagedFrontmatter,
+  type SectionReshape,
 } from "../repository";
 import {
   BASE_EXCLUDED_COLUMN_KEYS,
@@ -3966,10 +3967,7 @@ export class SnowflakeProjectService {
           frontmatterPatch[FRONTMATTER_KEYS.category] = [...migratedCategories];
           frontmatterPatch[FRONTMATTER_KEYS.characterType] = undefined;
         }
-        if (Object.keys(frontmatterPatch).length > 0) {
-          await this.repository.updateFrontmatter(character.path, frontmatterPatch);
-        }
-        await this.repository.reshapeSections(character.path, {
+        const reshape: SectionReshape = {
           values: {
             "character-fields": renderCharacterFieldsBlock(
               project.locale,
@@ -3981,7 +3979,16 @@ export class SnowflakeProjectService {
           },
           layout: characterUpdateLayout(character.name, project.locale),
           userInput: false,
-        });
+        };
+        // Asked before the properties are written: a note the reshape would
+        // refuse is passed over whole. Its stamp raised and its role moved,
+        // it would stop being counted as waiting with nothing brought up to
+        // date.
+        await this.repository.assertReshapeCanFinish(character.path, reshape);
+        if (Object.keys(frontmatterPatch).length > 0) {
+          await this.repository.updateFrontmatter(character.path, frontmatterPatch);
+        }
+        await this.repository.reshapeSections(character.path, reshape);
         migrated += 1;
       } catch (error) {
         if (!(error instanceof UnsafeSectionError)) throw error;
@@ -4003,10 +4010,7 @@ export class SnowflakeProjectService {
         if (!hasOwn(record.frontmatter, FRONTMATTER_KEYS.conflict)) {
           frontmatterPatch[FRONTMATTER_KEYS.conflict] = scene.conflict;
         }
-        if (Object.keys(frontmatterPatch).length > 0) {
-          await this.repository.updateFrontmatter(scene.path, frontmatterPatch);
-        }
-        await this.repository.reshapeSections(scene.path, {
+        const reshape: SectionReshape = {
           values: {
             "scene-fields": sceneFieldsBlock(
               project.locale,
@@ -4017,7 +4021,16 @@ export class SnowflakeProjectService {
           layout: sceneUpdateLayout(scene.title, project.locale),
           remove: [{ sectionId: "scene-conflict", headings: legacyHeadings }],
           userInput: false,
-        });
+        };
+        // Asked before the properties are written, as for a character. A
+        // conflict read from a damaged section is empty, and written as the
+        // property it would be the one read from then on: the section's own
+        // words would go with the section once the author mended it.
+        await this.repository.assertReshapeCanFinish(scene.path, reshape);
+        if (Object.keys(frontmatterPatch).length > 0) {
+          await this.repository.updateFrontmatter(scene.path, frontmatterPatch);
+        }
+        await this.repository.reshapeSections(scene.path, reshape);
         migrated += 1;
       } catch (error) {
         if (!(error instanceof UnsafeSectionError)) throw error;

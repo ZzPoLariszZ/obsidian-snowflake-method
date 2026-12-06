@@ -3956,7 +3956,9 @@ paths:
         note whose version is behind. The health check says how many there
         are, in `outdatedNotes`, and `migrated` says how many of them this
         call brought up to date. A note whose section markers are damaged
-        is passed over and counted in `skipped`.
+        is passed over and counted in `skipped`. It keeps the version it
+        had, so it still reads `needsMigration` and is counted again the
+        next time.
 
         A scene from before its time and its place named notes says them in
         plain words. In a scene that reads `needsMigration`, those words
@@ -10387,7 +10389,7 @@ components:
           description: Notes an older version wrote that this call brought up to date.
         skipped:
           type: integer
-          description: Notes passed over because their section markers are damaged. `repairProject` mends those first.
+          description: Notes passed over because their section markers are damaged. `repairProject` mends those first. Until then each still reads `needsMigration`.
         created:
           type: array
           description: The time and place notes made for the plain words of older scenes, each as a path in the vault.

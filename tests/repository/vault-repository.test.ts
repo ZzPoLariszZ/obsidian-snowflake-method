@@ -756,6 +756,76 @@ describe("VaultRepository", () => {
     expect(fakeVault.contents.get(created.path)).toContain("External line.");
   });
 
+  it("says ahead of a reshape whether it would be refused, and writes nothing either way", async () => {
+    const layout = [
+      { id: "scene-fields", heading: "" },
+      { id: "scene-events", heading: "## Events" },
+    ];
+    const frontmatter = {
+      "snowflake-document": "scene",
+      "snowflake-project-id": "project-1",
+    };
+    const whole = await repository.createManagedFile({
+      userInput: false,
+      path: "Whole.md",
+      template: {
+        body: `# Arrival\n\n## Events\n\n${renderMarkedSection("scene-events", "The gate closes.")}\n`,
+        sections: [],
+      },
+      frontmatter,
+    });
+    const damaged = await repository.createManagedFile({
+      userInput: false,
+      path: "Damaged.md",
+      template: {
+        body: [
+          "# Arrival",
+          "<!-- snowflake:section:scene-conflict:start -->",
+          "The gate is shut.",
+          "",
+          "## Events",
+          "",
+          renderMarkedSection("scene-events", "The gate closes."),
+          "",
+        ].join("\n"),
+        sections: [],
+      },
+      frontmatter,
+    });
+    const reshape = {
+      values: { "scene-fields": "> [!info] Scene overview" },
+      layout,
+      remove: [{ sectionId: "scene-conflict", headings: [] }],
+      userInput: false,
+    };
+    const before = [whole.path, damaged.path].map((path) => fakeVault.contents.get(path));
+    let written = 0;
+    repository.onBodyWrite = () => {
+      written += 1;
+    };
+
+    await expect(repository.assertReshapeCanFinish(whole.path, reshape)).resolves.toBeUndefined();
+    await expect(repository.assertReshapeCanFinish(damaged.path, reshape)).rejects.toMatchObject({
+      code: "unsafe-section",
+      sectionId: "scene-conflict",
+    });
+    await expect(
+      repository.assertReshapeCanFinish(whole.path, { ...reshape, values: { "scene-fields": "<!-- snowflake:section:x:start -->" } }),
+    ).rejects.toMatchObject({ code: "unsafe-section" });
+    await expect(repository.assertReshapeCanFinish("Nowhere.md", reshape)).rejects.toBeInstanceOf(ManagedFileNotFoundError);
+    expect([whole.path, damaged.path].map((path) => fakeVault.contents.get(path))).toEqual(before);
+    expect(written).toBe(0);
+
+    // The reshape itself answers each the same way.
+    await expect(repository.reshapeSections(damaged.path, reshape)).rejects.toMatchObject({
+      code: "unsafe-section",
+      sectionId: "scene-conflict",
+    });
+    await repository.reshapeSections(whole.path, reshape);
+    expect(fakeVault.contents.get(whole.path)).toContain("> [!info] Scene overview");
+    expect(written).toBe(1);
+  });
+
   it("forgets a path's record, and a folder's records with it", async () => {
     const managed = (name: string) => ({
       userInput: false,

@@ -6702,6 +6702,126 @@ describe("SnowflakeProjectService", () => {
         (await service.migrateMemberNotes(project.projectFile)).skipped,
       ).toBe(1);
     });
+
+    /** Moves one section's end marker past the start of the next, so the two overlap. */
+    const overlap = (path: string, first: string, second: string): void => {
+      const raw = fakeVault.contents.get(path) ?? "";
+      const end = `<!-- snowflake:section:${first}:end -->`;
+      const start = `<!-- snowflake:section:${second}:start -->`;
+      if (!raw.includes(`${end}\n`) || !raw.includes(start)) {
+        throw new Error(`No markers to cross in ${path}`);
+      }
+      fakeVault.contents.set(
+        path,
+        raw.replace(`${end}\n`, "").replace(start, `${start}\n${end}`),
+      );
+    };
+
+    it("passes over a character whose sections are damaged without raising its stamp", async () => {
+      const project = await service.createProject({ name: "Stamp Damaged" });
+      const bea = await service.createCharacter(project, { name: "Bea", type: "minor" });
+      flip(bea.path);
+      overlap(bea.path, "character-synopsis", "character-profile");
+      const before = fakeVault.contents.get(bea.path) ?? "";
+      // The overview is whole, so the stamp alone says the note is waiting.
+      expect(readMarkedSection(before, "character-fields")).not.toBeNull();
+
+      const pass = await service.migrateMemberNotes(project.projectFile);
+      expect(pass).toEqual({ migrated: 0, skipped: 1, created: [] });
+      // Passed over whole: it keeps the stamp it had, reads as waiting, and
+      // is counted again the next time.
+      expect(fakeVault.contents.get(bea.path)).toBe(before);
+      expect(schemaOf(bea.path)).toBe(1);
+      const after = await service.loadProject(project.projectFile);
+      expect(
+        after.characters.find((character) => character.name === "Bea")?.unmigrated,
+      ).toBe(true);
+      expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
+        migrated: 0,
+        skipped: 1,
+        created: [],
+      });
+    });
+
+    it("leaves the older role of a character it has to pass over where it was", async () => {
+      const project = await service.createProject({ name: "Role Damaged" });
+      const ben = await service.createCharacter(project, { name: "Ben" });
+      await fakeFileManager.processFrontMatter(
+        fakeVault.getFileByPath(ben.path)!,
+        (frontmatter) => {
+          frontmatter[FRONTMATTER_KEYS.characterType] = "minor";
+        },
+      );
+      overlap(ben.path, "character-synopsis", "character-profile");
+      const before = fakeVault.contents.get(ben.path) ?? "";
+
+      const pass = await service.migrateMemberNotes(project.projectFile);
+      expect(pass).toEqual({ migrated: 0, skipped: 1, created: [] });
+      // The role is not half moved: the key an older version wrote still
+      // holds it, and no category was written in its place.
+      expect(fakeVault.contents.get(ben.path)).toBe(before);
+      const frontmatter = await service.readManagedFrontmatter(ben.path);
+      expect(frontmatter[FRONTMATTER_KEYS.characterType]).toBe("minor");
+      expect(frontmatter[FRONTMATTER_KEYS.category]).toEqual([]);
+    });
+
+    it("passes over a scene whose sections are damaged without raising its stamp", async () => {
+      const project = await service.createProject({ name: "Stamp Damaged Scene" });
+      const scene = await service.createScene(project, {
+        title: "Arrival",
+        conflict: "The gate is shut.",
+      });
+      flip(scene.path);
+      overlap(scene.path, "scene-events", "scene-planning");
+      const before = fakeVault.contents.get(scene.path) ?? "";
+      expect(readMarkedSection(before, "scene-fields")).not.toBeNull();
+
+      const pass = await service.migrateMemberNotes(project.projectFile);
+      expect(pass).toEqual({ migrated: 0, skipped: 1, created: [] });
+      expect(fakeVault.contents.get(scene.path)).toBe(before);
+      expect(schemaOf(scene.path)).toBe(1);
+      expect(
+        (await service.loadProject(project.projectFile)).scenes[0]?.unmigrated,
+      ).toBe(true);
+      expect(
+        (await service.migrateMemberNotes(project.projectFile)).skipped,
+      ).toBe(1);
+    });
+
+    it("keeps an older scene's conflict when its section is damaged, and moves it once the section is mended", async () => {
+      const project = await service.createProject({ name: "Conflict Damaged" });
+      const scene = await service.createScene(project, { title: "Arrival" });
+      reshapeToLegacyScene(fakeVault, scene.path, "The gate is shut.");
+      const whole = fakeVault.contents.get(scene.path) ?? "";
+      const end = "<!-- snowflake:section:scene-conflict:end -->";
+      const damaged = whole.replace(`${end}\n`, "");
+      expect(damaged).not.toBe(whole);
+      fakeVault.contents.set(scene.path, damaged);
+
+      const pass = await service.migrateMemberNotes(project.projectFile);
+      expect(pass).toEqual({ migrated: 0, skipped: 1, created: [] });
+      // Nothing was written, an empty conflict least of all: once the
+      // property stands it is the one read, and the section's words would go
+      // with the section.
+      expect(fakeVault.contents.get(scene.path)).toBe(damaged);
+      expect(await service.readManagedFrontmatter(scene.path)).not.toHaveProperty(
+        FRONTMATTER_KEYS.conflict,
+      );
+
+      // The author puts the marker back.
+      fakeVault.contents.set(scene.path, whole);
+      expect(await service.migrateMemberNotes(project.projectFile)).toEqual({
+        migrated: 1,
+        skipped: 0,
+        created: [],
+      });
+      const after = (await service.loadProject(project.projectFile)).scenes[0]!;
+      expect(after.unmigrated).toBe(false);
+      expect(after.conflict).toBe("The gate is shut.");
+      expect(
+        (await service.readManagedFrontmatter(scene.path))[FRONTMATTER_KEYS.conflict],
+      ).toBe("The gate is shut.");
+    });
   });
 
   describe("custom worldbuilding kinds", () => {

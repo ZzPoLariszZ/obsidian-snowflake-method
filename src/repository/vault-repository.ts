@@ -909,101 +909,32 @@ export class VaultRepository {
    * Vault.process so a note is either reshaped whole or left alone. Damage to
    * any involved section refuses the write, exactly as updateSections would.
    */
-  async reshapeSections(
+  async reshapeSections(path: string, options: SectionReshape): Promise<void> {
+    const normalized = this.normalize(path);
+    const file = this.getFile(normalized);
+    if (!file) throw new ManagedFileNotFoundError(normalized);
+    await this.processMarked(
+      file,
+      normalized,
+      (current) => reshapedContent(normalized, current, options),
+      options.userInput,
+    );
+  }
+
+  /**
+   * Refuses where `reshapeSections` would refuse the note as it stands, and
+   * writes nothing. It is the reshape's own reckoning run ahead of it, for a
+   * caller with other writes to make first: a note that would be refused is
+   * then left whole, not half changed.
+   */
+  async assertReshapeCanFinish(
     path: string,
-    options: {
-      values: Readonly<Record<string, string>>;
-      layout: readonly SectionLayoutEntry[];
-      remove?: readonly { sectionId: string; headings: readonly string[] }[];
-      expectedRevision?: string;
-      userInput: boolean;
-    },
+    options: SectionReshape,
   ): Promise<void> {
     const normalized = this.normalize(path);
     const file = this.getFile(normalized);
     if (!file) throw new ManagedFileNotFoundError(normalized);
-    const removals = options.remove ?? [];
-
-    await this.processMarked(file, normalized, (current) => {
-      const parsed = parseMarkdownFrontmatter(current);
-      assertWritableSchema(normalized, parsed.frontmatter);
-      const actualRevision = fingerprint(current);
-      if (
-        options.expectedRevision !== undefined &&
-        options.expectedRevision !== actualRevision
-      ) {
-        throw new ConcurrentChangeError(
-          normalized,
-          options.expectedRevision,
-          actualRevision,
-        );
-      }
-      const requested = Object.keys(options.values);
-      const involved = [
-        ...requested,
-        ...removals.map((removal) => removal.sectionId),
-      ];
-      for (const [sectionId, value] of Object.entries(options.values)) {
-        if (value.includes(`<!-- ${SECTION_MARKER_PREFIX}:`)) {
-          throw new UnsafeSectionError(
-            normalized,
-            sectionId,
-            "Managed section markers cannot be entered as field content.",
-          );
-        }
-      }
-      const layoutIssue = findSectionLayoutIssue(current, involved);
-      if (layoutIssue) {
-        throw new UnsafeSectionError(
-          normalized,
-          layoutIssue.sectionId ?? involved[0] ?? "unknown",
-          layoutIssue.reason,
-        );
-      }
-
-      let next = current;
-      for (const removal of removals) {
-        next = removeMarkedSection(next, removal.sectionId, removal.headings);
-      }
-      const order = new Map(
-        options.layout.map((entry, index) => [entry.id, index]),
-      );
-      const sorted = [...requested].sort(
-        (left, right) => (order.get(left) ?? 0) - (order.get(right) ?? 0),
-      );
-      const bodyStart = next.length - parseMarkdownFrontmatter(next).body.length;
-      for (const sectionId of sorted) {
-        const value = options.values[sectionId] ?? "";
-        const inspection = inspectMarkedSection(next, sectionId);
-        if (inspection.status === "invalid") {
-          throw new UnsafeSectionError(normalized, sectionId, inspection.reason);
-        }
-        if (inspection.status === "present") {
-          const result = replaceMarkedSection(next, sectionId, value);
-          if (!result.ok) {
-            throw new UnsafeSectionError(normalized, sectionId, result.reason);
-          }
-          next = result.content;
-        } else {
-          next = insertMarkedSection(
-            next,
-            options.layout,
-            sectionId,
-            value,
-            bodyStart,
-          );
-        }
-      }
-      const nextLayoutIssue = findSectionLayoutIssue(next, requested);
-      if (nextLayoutIssue) {
-        throw new UnsafeSectionError(
-          normalized,
-          nextLayoutIssue.sectionId ?? requested[0] ?? "unknown",
-          nextLayoutIssue.reason,
-        );
-      }
-      return next;
-    }, options.userInput);
+    reshapedContent(normalized, await this.vault.read(file), options);
   }
 
   /**
@@ -1367,6 +1298,106 @@ function toEntry(record: ManagedFileRecord): ManagedEntryRecord {
     schemaVersion: record.schemaVersion,
     readOnly: record.readOnly,
   };
+}
+
+/** What `reshapeSections` is asked to do to a note. */
+export interface SectionReshape {
+  values: Readonly<Record<string, string>>;
+  layout: readonly SectionLayoutEntry[];
+  remove?: readonly { sectionId: string; headings: readonly string[] }[];
+  expectedRevision?: string;
+  userInput: boolean;
+}
+
+/**
+ * A note's content as a reshape leaves it. Throws where the reshape is
+ * refused: a version left behind, a marker typed into a value, or damage to
+ * a section it would touch.
+ */
+function reshapedContent(
+  normalized: string,
+  current: string,
+  options: SectionReshape,
+): string {
+  const removals = options.remove ?? [];
+  const parsed = parseMarkdownFrontmatter(current);
+  assertWritableSchema(normalized, parsed.frontmatter);
+  const actualRevision = fingerprint(current);
+  if (
+    options.expectedRevision !== undefined &&
+    options.expectedRevision !== actualRevision
+  ) {
+    throw new ConcurrentChangeError(
+      normalized,
+      options.expectedRevision,
+      actualRevision,
+    );
+  }
+  const requested = Object.keys(options.values);
+  const involved = [
+    ...requested,
+    ...removals.map((removal) => removal.sectionId),
+  ];
+  for (const [sectionId, value] of Object.entries(options.values)) {
+    if (value.includes(`<!-- ${SECTION_MARKER_PREFIX}:`)) {
+      throw new UnsafeSectionError(
+        normalized,
+        sectionId,
+        "Managed section markers cannot be entered as field content.",
+      );
+    }
+  }
+  const layoutIssue = findSectionLayoutIssue(current, involved);
+  if (layoutIssue) {
+    throw new UnsafeSectionError(
+      normalized,
+      layoutIssue.sectionId ?? involved[0] ?? "unknown",
+      layoutIssue.reason,
+    );
+  }
+
+  let next = current;
+  for (const removal of removals) {
+    next = removeMarkedSection(next, removal.sectionId, removal.headings);
+  }
+  const order = new Map(
+    options.layout.map((entry, index) => [entry.id, index]),
+  );
+  const sorted = [...requested].sort(
+    (left, right) => (order.get(left) ?? 0) - (order.get(right) ?? 0),
+  );
+  const bodyStart = next.length - parseMarkdownFrontmatter(next).body.length;
+  for (const sectionId of sorted) {
+    const value = options.values[sectionId] ?? "";
+    const inspection = inspectMarkedSection(next, sectionId);
+    if (inspection.status === "invalid") {
+      throw new UnsafeSectionError(normalized, sectionId, inspection.reason);
+    }
+    if (inspection.status === "present") {
+      const result = replaceMarkedSection(next, sectionId, value);
+      if (!result.ok) {
+        throw new UnsafeSectionError(normalized, sectionId, result.reason);
+      }
+      next = result.content;
+    } else {
+      next = insertMarkedSection(
+        next,
+        options.layout,
+        sectionId,
+        value,
+        bodyStart,
+      );
+    }
+  }
+  const nextLayoutIssue = findSectionLayoutIssue(next, requested);
+  if (nextLayoutIssue) {
+    throw new UnsafeSectionError(
+      normalized,
+      nextLayoutIssue.sectionId ?? requested[0] ?? "unknown",
+      nextLayoutIssue.reason,
+    );
+  }
+  return next;
 }
 
 function findSectionLayoutIssue(
