@@ -141,6 +141,63 @@ export function wikilinkSpans(body: string): WikilinkSpan[] {
 	return spans;
 }
 
+/** A heading as the grammar reads it: where it stands, and how deep. */
+export interface HeadingRange extends CountableRange {
+	/** One to six. */
+	level: number;
+}
+
+/**
+ * What the grammar says of the prose's shape, beyond what is writing and
+ * what is not: the stretches the page draws bold and the ones it leans,
+ * every paragraph, and every heading with its level. All in document order.
+ */
+export interface ProseShape {
+	bold: CountableRange[];
+	italic: CountableRange[];
+	paragraphs: CountableRange[];
+	headings: HeadingRange[];
+}
+
+const HEADING_LEVELS: ReadonlyMap<string, number> = new Map([
+	['ATXHeading1', 1],
+	['ATXHeading2', 2],
+	['ATXHeading3', 3],
+	['ATXHeading4', 4],
+	['ATXHeading5', 5],
+	['ATXHeading6', 6],
+	['SetextHeading1', 1],
+	['SetextHeading2', 2],
+]);
+
+/**
+ * The shape of a body, for a reading that dresses its words as the page
+ * does. Read with the same grammar and the same masking as the countable
+ * text, so a range here and a piece there never disagree about where an
+ * emphasis mark stands. Emphasis written inside a wikilink is left out, as
+ * the countable text leaves it: what a link shows is its text as typed.
+ */
+export function proseShape(body: string): ProseShape {
+	const shape: ProseShape = { bold: [], italic: [], paragraphs: [], headings: [] };
+	const links = wikilinkSpans(body);
+	const insideLink = (from: number, to: number): boolean =>
+		links.some((link) => from >= link.from && to <= link.to);
+	scanParser.parse(maskTildeFences(body)).iterate({
+		enter: (node) => {
+			if (insideLink(node.from, node.to)) return false;
+			if (CODE_NODES.has(node.name)) return false;
+			const range = { from: node.from, to: node.to };
+			const level = HEADING_LEVELS.get(node.name);
+			if (level !== undefined) shape.headings.push({ ...range, level });
+			else if (node.name === 'Paragraph') shape.paragraphs.push(range);
+			else if (node.name === 'StrongEmphasis') shape.bold.push(range);
+			else if (node.name === 'Emphasis') shape.italic.push(range);
+			return true;
+		},
+	});
+	return shape;
+}
+
 /**
  * Three or more tildes, which CommonMark reads as a code fence when they
  * open a line -- and an unclosed fence swallows the rest of the note. This

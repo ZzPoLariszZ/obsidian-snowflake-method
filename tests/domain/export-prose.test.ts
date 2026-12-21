@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	exportBlocks,
 	exportFileName,
+	exportLineText,
 	exportProse,
 	isExportFormat,
 	isExportLayout,
@@ -107,6 +109,125 @@ describe('export prose', () => {
 	it('never begins a file with a blank line', () => {
 		expect(exportProse('\n\n# Title\n\nOne.\n', [], { ...latin, indent: false })).toBe(
 			'Title\n\nOne.\n',
+		);
+	});
+});
+
+describe('export blocks', () => {
+	/** Each block as its kind and its lines' words, which is most of what a test asks. */
+	const outline = (body: string): string[] =>
+		exportBlocks(body, []).map(
+			(block) =>
+				`${block.kind === 'heading' ? `h${String(block.level)}` : 'p'}: ${block.lines
+					.map(exportLineText)
+					.join(' / ')}`,
+		);
+
+	it('parts a note into its headings, each with its level, and its paragraphs', () => {
+		const body = '# 第一章\n\n第一段。\n\n## 雪夜\n\n第二段。\n\nHer winter\n----------\n\nEnd.\n';
+		expect(outline(body)).toEqual([
+			'h1: 第一章',
+			'p: 第一段。',
+			'h2: 雪夜',
+			'p: 第二段。',
+			'h2: Her winter',
+			'p: End.',
+		]);
+	});
+
+	it('keeps the lines of one paragraph together, and says which a hard break began', () => {
+		const [block, next] = exportBlocks('line one\nline two\\\nline three\n\nAnother.\n', []);
+		expect(block?.lines.map(exportLineText)).toEqual(['line one', 'line two', 'line three']);
+		// The second line is the author's own, on a line of its own; the
+		// third is the one the backslash runs into.
+		expect(block?.lines.map((line) => line.broken)).toEqual([false, false, true]);
+		expect(next?.lines.map(exportLineText)).toEqual(['Another.']);
+	});
+
+	it('counts the blank lines above a block, the widest run of them, and none above the first', () => {
+		const body = '\n\nOne.\n\n\n\nTwo.\n\n```js\ncode\n```\n\nThree.\nFour.\n';
+		expect(exportBlocks(body, []).map((block) => block.gap)).toEqual([0, 3, 1]);
+		// A line set under another stands in the same paragraph, with no gap.
+		expect(outline(body)).toEqual(['p: One.', 'p: Two.', 'p: Three. / Four.']);
+	});
+
+	it('says which words stand bold and which lean, the marks gone', () => {
+		const [block] = exportBlocks('Plain **bold** and *lean* and ***both*** end.\n', []);
+		expect(block?.lines[0]?.runs).toEqual([
+			{ text: 'Plain ' },
+			{ text: 'bold', bold: true },
+			{ text: ' and ' },
+			{ text: 'lean', italic: true },
+			{ text: ' and ' },
+			{ text: 'both', bold: true, italic: true },
+			{ text: ' end.' },
+		]);
+	});
+
+	it('dresses a link by the emphasis around it, and leaves emphasis typed inside a link as typed', () => {
+		const [around] = exportBlocks('See *[[Character/Alice|Alice]] here*.\n', []);
+		expect(around?.lines[0]?.runs).toEqual([
+			{ text: 'See ' },
+			{ text: 'Alice here', italic: true },
+			{ text: '.' },
+		]);
+		const [inside] = exportBlocks('See [[Alice|*Alice*]].\n', []);
+		expect(inside?.lines[0]?.runs).toEqual([{ text: 'See *Alice*.' }]);
+	});
+
+	it('carries an emphasis over the line it runs on to', () => {
+		const [block] = exportBlocks('He said *one\ntwo* and left.\n', []);
+		expect(block?.lines.map((line) => line.runs)).toEqual([
+			[{ text: 'He said ' }, { text: 'one', italic: true }],
+			[{ text: 'two', italic: true }, { text: ' and left.' }],
+		]);
+	});
+
+	it('closes up the spaces a seam between two dresses would double', () => {
+		const [block] = exportBlocks('one **two **  three\n', []);
+		expect(block?.lines.map(exportLineText)).toEqual(['one **two ** three']);
+		const [seam] = exportBlocks('one  *two* \t three  \n', []);
+		expect(seam?.lines[0]?.runs).toEqual([
+			{ text: 'one ' },
+			{ text: 'two', italic: true },
+			{ text: ' three' },
+		]);
+	});
+
+	it('keeps the indent the author typed apart from the words', () => {
+		const [typed, bare] = exportBlocks('　　已缩进。\n\n未缩进。\n', []);
+		expect(typed?.lines[0]?.lead).toBe('　　');
+		expect(typed?.lines[0]?.runs).toEqual([{ text: '已缩进。' }]);
+		expect(bare?.lines[0]?.lead).toBe('');
+	});
+
+	it('reads a list and a quote as paragraphs of their words', () => {
+		expect(outline('- first\n- second\n\n> quoted line\n> and more\n')).toEqual([
+			'p: first',
+			'p: second',
+			'p: quoted line / and more',
+		]);
+	});
+
+	it('leaves out what the caller excluded and what the page hides', () => {
+		expect(outline('PLUGIN one two\n\n%% hidden %%\n\n![[Embed]]\n')).toEqual([
+			'p: PLUGIN one two',
+		]);
+		expect(
+			exportBlocks('PLUGIN one two\n', [{ from: 0, to: 7 }]).map((block) =>
+				block.lines.map(exportLineText),
+			),
+		).toEqual([['one two']]);
+		expect(exportBlocks('', [])).toEqual([]);
+		expect(exportBlocks('\n\n   \n', [])).toEqual([]);
+	});
+
+	it('says of every note what the plain text says, line for line', () => {
+		const body =
+			'# Title\n\n　　一段。\nsecond line\\\nthird\n\n\n- item **bold**\n\n> quote *lean*\n\nEnd &amp; done.\n';
+		const lines = exportBlocks(body, []).flatMap((block) => block.lines.map(exportLineText));
+		expect(lines.join('\n') + '\n').toBe(
+			exportProse(body, [], { indent: false, paragraphSpacing: false, script: 'latin' }),
 		);
 	});
 });

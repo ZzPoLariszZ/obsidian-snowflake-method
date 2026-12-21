@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	hiddenCommentRanges,
 	maskTildeFences,
+	proseShape,
 	tildeFenceRanges,
 	wikilinkSpans,
 } from '../../src/domain';
@@ -105,6 +106,45 @@ describe('markdown scan', () => {
 			expect(hiddenCommentRanges(body, inCode)).toEqual([
 				{ from: 10, to: body.length },
 			]);
+		});
+	});
+
+	describe('the shape of the prose', () => {
+		const said = (body: string, ranges: readonly { from: number; to: number }[]): string[] =>
+			ranges.map(({ from, to }) => body.slice(from, to));
+
+		it('finds what stands bold and what leans, marks and all', () => {
+			const body = 'Plain **bold** and _lean_ and ***both***.';
+			const shape = proseShape(body);
+			expect(said(body, shape.bold)).toEqual(['**bold**', '**both**']);
+			expect(said(body, shape.italic)).toEqual(['_lean_', '***both***']);
+		});
+
+		it('gives every heading its level, whichever way it is written', () => {
+			const body = '# One\n\n### Three\n\nTwo\n---\n\nOne again\n===\n';
+			expect(proseShape(body).headings.map(({ level }) => level)).toEqual([1, 3, 2, 1]);
+		});
+
+		it('bounds each paragraph, inside a list or a quote as outside', () => {
+			const body = 'First line\nsecond line\n\n- item\n\n> quoted\n> still\n';
+			expect(said(body, proseShape(body).paragraphs)).toEqual([
+				'First line\nsecond line',
+				'item',
+				'quoted\n> still',
+			]);
+		});
+
+		it('reads nothing inside code or inside a link', () => {
+			const body = '`**not bold**` and [[Alice|*Alice*]]\n\n```\n# no heading\n```\n';
+			const shape = proseShape(body);
+			expect(shape.bold).toEqual([]);
+			expect(shape.italic).toEqual([]);
+			expect(shape.headings).toEqual([]);
+		});
+
+		it('is not thrown by tildes a writer left on a line', () => {
+			const body = '~~~~\n\n**still bold** below\n';
+			expect(said(body, proseShape(body).bold)).toEqual(['**still bold**']);
 		});
 	});
 });

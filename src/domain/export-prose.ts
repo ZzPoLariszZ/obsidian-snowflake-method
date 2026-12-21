@@ -11,11 +11,17 @@
  * survive as their words alone, never indented, in both formats: the format
  * chooses the file's name and nothing about its text.
  *
+ * The same reading in blocks -- `exportBlocks` -- is what the formats that
+ * dress their text are made from: each paragraph and heading as the grammar
+ * parts them, each line in runs that say which words stand bold or lean. The
+ * plain text is written over those blocks, so no two formats can disagree
+ * about what a note says.
+ *
  * Kept free of Obsidian types and of the DOM.
  */
 
 import { countablePieces } from './countable-prose';
-import type { CountableRange } from './markdown-scan';
+import { proseShape, type CountableRange } from './markdown-scan';
 import { scriptSplit } from './text-length';
 import type { ProjectLanguage } from './types';
 
@@ -97,9 +103,120 @@ const INDENTS: Readonly<Record<ExportScript, string>> = {
 	latin: '\u2003\u2003',
 };
 
+/** A stretch of a line in one dress: its words, and whether they stand bold, lean, or both. */
+export interface ExportRun {
+	text: string;
+	bold?: true;
+	italic?: true;
+}
+
+/** One line of a block, as the author broke it. */
+export interface ExportLine {
+	/** The indent the author typed, as typed; empty where they typed none. */
+	lead: string;
+	/** What the line says past its indent. Never empty, and never ending in a space. */
+	runs: ExportRun[];
+	/**
+	 * Begun by a hard break in the line above -- the author's own break
+	 * inside a paragraph -- and not on a line of its own.
+	 */
+	broken: boolean;
+}
+
 /**
- * One note's body as plain text under the options, ending in one newline,
- * or the empty string for a note holding no writing.
+ * One block of a note's writing: a heading, or a paragraph as the grammar
+ * parts them, which is every line down to the next blank one. Whatever is
+ * neither -- a list's items, a quote, a table's rows -- comes as paragraphs,
+ * its marks gone and its words kept, as the plain text reads it.
+ */
+export interface ExportBlock {
+	kind: 'heading' | 'paragraph';
+	/** A heading's level, one to six; nought for a paragraph. */
+	level: number;
+	/**
+	 * How many blank lines the author left above it: the widest run of them
+	 * since the block before, and nought for the first block of a note.
+	 */
+	gap: number;
+	lines: ExportLine[];
+}
+
+const BOLD = 1;
+const ITALIC = 2;
+
+/** A stretch of one source line, with the dress its place in the body gives it. */
+interface LinePart {
+	text: string;
+	dress: number;
+}
+
+/** The range holding an offset, among ranges in document order that never overlap. */
+function rangeAt<T extends CountableRange>(ranges: readonly T[], offset: number): T | null {
+	let low = 0;
+	let high = ranges.length - 1;
+	while (low <= high) {
+		const mid = (low + high) >> 1;
+		const range = ranges[mid];
+		if (range === undefined) return null;
+		if (offset < range.from) high = mid - 1;
+		else if (offset >= range.to) low = mid + 1;
+		else return range;
+	}
+	return null;
+}
+
+/**
+ * One line's parts as it is written out: the indent the author typed, kept
+ * as typed, and the rest in runs. The indent is measured before anything
+ * collapses, so one typed in spaces keeps its width. Inner runs of ASCII
+ * spaces collapse as the page collapses them, across a seam between two
+ * dresses as within one; an ideographic space is a character of the writing
+ * and stays. Null for a line that says nothing once its syntax is out.
+ */
+function lineOfParts(parts: readonly LinePart[]): { lead: string; runs: ExportRun[] } | null {
+	let raw = '';
+	const dress: number[] = [];
+	for (const part of parts) {
+		raw += part.text;
+		for (let unit = 0; unit < part.text.length; unit += 1) dress.push(part.dress);
+	}
+	const lead = raw.length - raw.trimStart().length;
+	const end = raw.trimEnd().length;
+	if (end <= lead) return null;
+	const runs: ExportRun[] = [];
+	let text = '';
+	let worn = dress[lead] ?? 0;
+	const close = (): void => {
+		if (text.length === 0) return;
+		runs.push({
+			text,
+			...((worn & BOLD) === 0 ? {} : { bold: true as const }),
+			...((worn & ITALIC) === 0 ? {} : { italic: true as const }),
+		});
+		text = '';
+	};
+	const gapAt = (at: number): boolean => raw[at] === ' ' || raw[at] === '\t';
+	for (let at = lead; at < end; at += 1) {
+		const own = dress[at] ?? 0;
+		if (own !== worn) {
+			close();
+			worn = own;
+		}
+		if (gapAt(at) && gapAt(at + 1)) {
+			// Two or more in a row are one space, in the dress of the first.
+			text += ' ';
+			while (gapAt(at + 1)) at += 1;
+			continue;
+		}
+		text += raw[at] ?? '';
+	}
+	close();
+	return { lead: raw.slice(0, lead), runs };
+}
+
+/**
+ * One note's body as the blocks of writing it holds, in order, or none for
+ * a note holding no writing.
  *
  * Read line by line over the SOURCE, because the source is where a blank
  * line means something. Each source line is one of three things once the
@@ -110,22 +227,25 @@ const INDENTS: Readonly<Record<ExportScript, string>> = {
  * them, so a code block between two paragraphs leaves the one blank line the
  * author put on either side of it rather than the sum.
  *
- * Every line of words is a paragraph of its own, which is how the stream
- * reads the manuscript: a paragraph per line, with the blank lines between
- * them as spacing, whether the author puts one there or not. The one line
- * that is not a paragraph is the one a hard break runs into -- the author's
- * own break inside a paragraph -- which continues the line above it.
+ * Lines of words that stand in one paragraph of the grammar, or one
+ * heading, are one block. A line set under another with no blank line
+ * between them is the same paragraph on a new line, as the page shows it.
  */
-export function exportProse(
+export function exportBlocks(
 	body: string,
 	excluded: readonly CountableRange[],
-	options: ExportProseOptions,
-): string {
+): ExportBlock[] {
 	const pieces = countablePieces(body, excluded, {
 		headings: 'count',
 		hardBreak: 'newline',
 		entities: 'decode',
 	});
+	const shape = proseShape(body);
+	const dressAt = (offset: number): number =>
+		(rangeAt(shape.bold, offset) === null ? 0 : BOLD) |
+		// Emphasis nests, so the leaning ranges may hold one another: any
+		// that holds the offset leans it.
+		(shape.italic.some((range) => offset >= range.from && offset < range.to) ? ITALIC : 0);
 	// The source's lines, and what each still says once the syntax is out.
 	const lineStarts: number[] = [0];
 	for (let index = body.indexOf('\n'); index !== -1; index = body.indexOf('\n', index + 1)) {
@@ -141,7 +261,11 @@ export function exportProse(
 		}
 		return low;
 	};
-	const content: string[] = lineStarts.map(() => '');
+	const content: LinePart[][] = lineStarts.map(() => []);
+	// Where each line's first word stands in the body, which says the block
+	// it belongs to. The word, not the space before it: a quote's mark and
+	// the space after it stand outside the paragraph they open.
+	const anchor: (number | null)[] = lineStarts.map(() => null);
 	const headingLine: boolean[] = lineStarts.map(() => false);
 	// The lines a hard break runs into, which continue rather than begin.
 	const continued: boolean[] = lineStarts.map(() => false);
@@ -157,52 +281,100 @@ export function exportProse(
 		}
 		let offset = 0;
 		for (const part of piece.text.split('\n')) {
-			const line = lineOf((piece.from ?? piece.at) + offset);
+			const at = (piece.from ?? piece.at) + offset;
+			const line = lineOf(at);
 			if (part.length > 0) {
-				content[line] = (content[line] ?? '') + part;
+				content[line]?.push({ text: part, dress: dressAt(at) });
+				const word = part.length - part.trimStart().length;
+				if (anchor[line] === null && word < part.length) anchor[line] = at + word;
 				if (piece.heading === true) headingLine[line] = true;
 			}
 			offset += part.length + 1;
 		}
 	}
 
-	const indent = INDENTS[options.script];
-	const out: string[] = [];
+	const blocks: ExportBlock[] = [];
+	// What the last block stands in, so the next line can tell whether it
+	// stands there too.
+	let within: CountableRange | null = null;
 	let run = 0;
 	let gap = 0;
 	for (let index = 0; index < lineStarts.length; index += 1) {
 		const start = lineStarts[index] ?? 0;
 		const end = index + 1 < lineStarts.length ? (lineStarts[index + 1] ?? 0) - 1 : body.length;
-		const source = body.slice(start, end);
-		if (source.trim().length === 0) {
+		if (body.slice(start, end).trim().length === 0) {
 			run += 1;
 			gap = Math.max(gap, run);
 			continue;
 		}
-		// The indent is measured before anything collapses, so one the author
-		// typed in spaces keeps its width. Inner runs of ASCII spaces collapse
-		// as the page collapses them; an ideographic space is a character of
-		// the writing and stays.
-		const raw = content[index] ?? '';
-		const lead = raw.length - raw.trimStart().length;
-		const line =
-			raw.slice(0, lead) +
-			raw.slice(lead).replace(/[ \t]{2,}/gu, ' ').replace(/\s+$/u, '');
-		if (line.trim().length === 0) {
+		const written = lineOfParts(content[index] ?? []);
+		if (written === null) {
 			run = 0;
 			continue;
 		}
-		if (options.paragraphSpacing && out.length > 0) {
-			for (let blank = 0; blank < gap; blank += 1) out.push('');
-		}
+		const above = blocks.length > 0 ? gap : 0;
 		run = 0;
 		gap = 0;
+		const at = anchor[index] ?? start;
 		const heading = headingLine[index] === true;
-		let written: string;
-		if (heading || continued[index] === true || !options.indent) {
-			written = line.trimStart();
-		} else written = lead > 0 ? line : indent + line;
-		out.push(written);
+		const holder: CountableRange | null = heading
+			? rangeAt(shape.headings, at)
+			: rangeAt(shape.paragraphs, at);
+		const line: ExportLine = { ...written, broken: continued[index] === true };
+		const last = blocks[blocks.length - 1];
+		if (
+			last !== undefined &&
+			above === 0 &&
+			holder !== null &&
+			holder === within &&
+			(last.kind === 'heading') === heading
+		) {
+			last.lines.push(line);
+			continue;
+		}
+		within = holder;
+		blocks.push({
+			kind: heading ? 'heading' : 'paragraph',
+			level: heading ? (rangeAt(shape.headings, at)?.level ?? 1) : 0,
+			gap: above,
+			lines: [line],
+		});
+	}
+	return blocks;
+}
+
+/** A line's words past its indent, the dress of its runs set aside. */
+export function exportLineText(line: ExportLine): string {
+	return line.runs.map((run) => run.text).join('');
+}
+
+/**
+ * One note's body as plain text under the options, ending in one newline,
+ * or the empty string for a note holding no writing.
+ *
+ * Every line of words is a paragraph of its own here, with the blank lines
+ * between them as spacing, whether the author puts one there or not: plain
+ * text has no paragraph but the line. The one line that is not a paragraph
+ * is the one a hard break runs into -- the author's own break inside a
+ * paragraph -- which continues the line above it. Headings survive as their
+ * words alone, never indented.
+ */
+export function exportProse(
+	body: string,
+	excluded: readonly CountableRange[],
+	options: ExportProseOptions,
+): string {
+	const indent = INDENTS[options.script];
+	const out: string[] = [];
+	for (const block of exportBlocks(body, excluded)) {
+		if (options.paragraphSpacing) {
+			for (let blank = 0; blank < block.gap; blank += 1) out.push('');
+		}
+		for (const line of block.lines) {
+			const text = exportLineText(line);
+			if (block.kind === 'heading' || line.broken || !options.indent) out.push(text);
+			else out.push(line.lead.length > 0 ? line.lead + text : indent + text);
+		}
 	}
 	return out.length === 0 ? '' : `${out.join('\n')}\n`;
 }
