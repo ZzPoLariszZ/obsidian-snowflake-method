@@ -1067,6 +1067,15 @@ describe('export settings', () => {
 		expect(sanitizeSettings(undefined).explorerImmersive).toBe(false);
 		expect(sanitizeSettings({ explorerImmersive: true }).explorerImmersive).toBe(true);
 	});
+
+	it('lists a manuscript in reading order unless told otherwise, in a row right after immersive mode', () => {
+		expect(DEFAULT_SETTINGS.explorerReadingOrder).toBe(true);
+		expect(sanitizeSettings(undefined).explorerReadingOrder).toBe(true);
+		expect(sanitizeSettings({ explorerReadingOrder: false }).explorerReadingOrder).toBe(false);
+		expect(sanitizeSettings({ explorerReadingOrder: 'yes' }).explorerReadingOrder).toBe(true);
+		const names = settingNames(settingTabFor('en'));
+		expect(names[names.indexOf('Immersive mode') + 1]).toBe('Sort manuscript notes in reading order');
+	});
 });
 
 describe('the screen recording’s section of the settings', () => {

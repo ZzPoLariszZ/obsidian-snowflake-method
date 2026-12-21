@@ -6,6 +6,7 @@ import {
 	displayNameOf,
 	isExplorerScope,
 	isHiddenEntry,
+	isManuscriptPath,
 	type ExplorerEntry,
 	type ExplorerRules,
 } from "../../src/services";
@@ -125,6 +126,26 @@ describe("the built-in rules", () => {
 		expect(builtinRuleFor(entry(root, true), root)).toBeNull();
 		expect(builtinRuleFor(entry("Inbox/00_System/x.json"), null)).toBeNull();
 		expect(builtinRuleFor(entry("Other/00_System"), root)).toBeNull();
+	});
+});
+
+describe("a project's manuscript", () => {
+	it("is its manuscript folder and everything inside, in any layout's name", () => {
+		expect(isManuscriptPath("Novel/50_Manuscript", "Novel")).toBe(true);
+		expect(isManuscriptPath("Novel/50_Manuscript/Volume 1/Chapter 3.md", "Novel")).toBe(true);
+		expect(isManuscriptPath("小说/50_正文/第十章.md", "小说")).toBe(true);
+		expect(isManuscriptPath("Shelf/Roman/50_Manuskript/Kapitel 1.md", "Shelf/Roman")).toBe(true);
+		// A project opened under another language keeps the folders it was made with.
+		expect(isManuscriptPath("Novel/50_原稿/第一章.md", "Novel")).toBe(true);
+	});
+
+	it("is nothing else: the project itself, its other folders, a name that only begins alike, another project", () => {
+		expect(isManuscriptPath("Novel", "Novel")).toBe(false);
+		expect(isManuscriptPath("Novel/30_Synopsis/Synopsis.md", "Novel")).toBe(false);
+		expect(isManuscriptPath("Novel/50_Manuscript_old/Chapter 1.md", "Novel")).toBe(false);
+		expect(isManuscriptPath("Novel/80_Material/50_Manuscript/Chapter 1.md", "Novel")).toBe(false);
+		expect(isManuscriptPath("Other/50_Manuscript/Chapter 1.md", "Novel")).toBe(false);
+		expect(isManuscriptPath("Inbox/50_Manuscript/Chapter 1.md", null)).toBe(false);
 	});
 });
 

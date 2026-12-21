@@ -20,6 +20,8 @@ export interface FakeFileSpec {
 
 export class FakeFiles {
 	readonly byPath = new Map<string, TFile | TFolder>();
+	/** What Obsidian has parsed of each note's frontmatter, by path; a note not named here has none. */
+	readonly frontmatter = new Map<string, Record<string, unknown>>();
 	readonly root: TFolder;
 
 	constructor() {
@@ -330,6 +332,12 @@ export class FakeApp {
 		getFolderByPath(path: string): TFolder | null;
 		getRoot(): TFolder;
 	};
+	/** The index: each note's frontmatter as the files record it, and the event that says one was read again. */
+	readonly metadataCache: {
+		on(name: string, callback: Listener): { name: string; callback: Listener };
+		trigger(name: string, ...args: unknown[]): void;
+		getFileCache(file: TFile): { frontmatter?: Record<string, unknown> } | null;
+	};
 
 	constructor(readonly dom: CorkboardDom, readonly files: FakeFiles) {
 		const on = (prefix: string) => (name: string, callback: Listener) => {
@@ -355,6 +363,14 @@ export class FakeApp {
 				return entry instanceof TFolder ? entry : null;
 			},
 			getRoot: () => files.root,
+		};
+		this.metadataCache = {
+			on: on('metadata'),
+			trigger: trigger('metadata'),
+			getFileCache: (file) => {
+				const frontmatter = files.frontmatter.get(file.path);
+				return frontmatter === undefined ? {} : { frontmatter };
+			},
 		};
 	}
 }

@@ -110,6 +110,19 @@ export function builtinRuleFor(
 	return null;
 }
 
+/**
+ * Whether a path is a project's manuscript folder or anything inside it, at
+ * any depth. Every layout's folder name is read, as above: a project keeps
+ * the folders of the language it was made in whatever language reads it.
+ */
+export function isManuscriptPath(path: string, projectRoot: string | null): boolean {
+	if (projectRoot === null) return false;
+	const relative = relativeToRoot(path, projectRoot);
+	if (relative === null || relative.length === 0) return false;
+	const head = relative.split("/")[0] ?? "";
+	return LAYOUTS.some(([, layout]) => layout.directories.draft === head);
+}
+
 export interface HiddenPattern {
 	/** The line as the author wrote it. */
 	source: string;

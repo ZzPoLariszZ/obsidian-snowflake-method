@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	applyExplorerOrder,
+	applyReadingOrder,
 	deleteFromOrders,
 	forgetOrder,
 	moveBeside,
@@ -19,6 +20,47 @@ const named = (names: readonly string[]): { name: string }[] =>
 	names.map((name) => ({ name }));
 const namesOf = (items: readonly { name: string }[]): string[] =>
 	items.map((item) => item.name);
+
+describe('a manuscript folder in reading order', () => {
+	const placed = (entries: readonly [string, number | null][]): { name: string; place: number | null }[] =>
+		entries.map(([name, place]) => ({ name, place }));
+	const read = (items: { name: string; place: number | null }[]): { name: string; place: number | null }[] =>
+		applyReadingOrder(items, (item) => item.place, (item) => item.name);
+
+	it('lists the placed entries by place, folders and notes mixed, then the rest as handed in', () => {
+		const items = placed([
+			['Volume 2', 5120],
+			['Notes.md', null],
+			['第十章.md', 10240],
+			['第二章.md', 2048],
+			['Cover.png', null],
+			['楔子.md', 1024],
+		]);
+		expect(namesOf(read(items))).toEqual([
+			'楔子.md',
+			'第二章.md',
+			'Volume 2',
+			'第十章.md',
+			'Notes.md',
+			'Cover.png',
+		]);
+	});
+
+	it('answers the same list when nothing moves, nothing is placed, or there is one entry', () => {
+		const settled = placed([['a.md', 1], ['b.md', 2], ['c.md', null]]);
+		expect(read(settled)).toBe(settled);
+		const unplaced = placed([['b.md', null], ['a.md', null]]);
+		expect(read(unplaced)).toBe(unplaced);
+		const lone = placed([['a.md', 9]]);
+		expect(read(lone)).toBe(lone);
+	});
+
+	it('settles two entries on one place by name, as the manuscript settles two paths', () => {
+		const items = placed([['b.md', 7], ['a.md', 7], ['Z.md', 7], ['first.md', 3]]);
+		// Code units, not a locale's alphabet: the capital goes before the small letters.
+		expect(namesOf(read(items))).toEqual(['first.md', 'Z.md', 'a.md', 'b.md']);
+	});
+});
 
 describe('the explorer order record', () => {
 	it('keys the Vault root as the empty path and every folder by its path', () => {

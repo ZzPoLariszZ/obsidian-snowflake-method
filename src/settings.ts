@@ -425,6 +425,8 @@ export interface SnowflakeSettings {
 	explorerNoteCounts: boolean;
 	/** Whether a folder's row carries the sum of the notes beneath it. */
 	explorerFolderCounts: boolean;
+	/** Whether a manuscript folder lists its notes as the manuscript reads, not by name. */
+	explorerReadingOrder: boolean;
 	/** The tidy button's state, kept across restarts; no row shows it. */
 	explorerTidy: boolean;
 	/** The word count button's state, kept the same way. */
@@ -543,6 +545,7 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	explorerHiddenFolders: '',
 	explorerNoteCounts: true,
 	explorerFolderCounts: true,
+	explorerReadingOrder: true,
 	explorerTidy: true,
 	explorerCounts: true,
 	explorerImmersive: false,
@@ -650,6 +653,7 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'explorerHiddenFolders',
 	'explorerNoteCounts',
 	'explorerFolderCounts',
+	'explorerReadingOrder',
 	'explorerTidy',
 	'explorerCounts',
 	'explorerImmersive',
@@ -1096,6 +1100,10 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 			typeof raw.explorerFolderCounts === 'boolean'
 				? raw.explorerFolderCounts
 				: DEFAULT_SETTINGS.explorerFolderCounts,
+		explorerReadingOrder:
+			typeof raw.explorerReadingOrder === 'boolean'
+				? raw.explorerReadingOrder
+				: DEFAULT_SETTINGS.explorerReadingOrder,
 		// The two explorer buttons' states and the dragged orders: the
 		// explorer's own memory rather than anything the page offers a row for.
 		explorerTidy:
@@ -1715,6 +1723,16 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							type: 'toggle',
 							key: 'explorerImmersive',
 							defaultValue: DEFAULT_SETTINGS.explorerImmersive,
+						},
+					},
+					{
+						name: this.t('settings.explorerReadingOrder.name'),
+						desc: this.t('settings.explorerReadingOrder.desc'),
+						visible: explorerOn,
+						control: {
+							type: 'toggle',
+							key: 'explorerReadingOrder',
+							defaultValue: DEFAULT_SETTINGS.explorerReadingOrder,
 						},
 					},
 					{
@@ -4311,6 +4329,11 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			case 'explorerFolderCounts':
 				if (typeof value === 'boolean') {
 					this.owner.settings.explorerFolderCounts = value;
+				}
+				break;
+			case 'explorerReadingOrder':
+				if (typeof value === 'boolean') {
+					this.owner.settings.explorerReadingOrder = value;
 				}
 				break;
 			case 'explorerTidy':

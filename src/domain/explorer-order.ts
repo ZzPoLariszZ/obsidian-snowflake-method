@@ -104,6 +104,41 @@ export function applyExplorerOrder<T>(
 	return ordered.every((item, at) => item === items[at]) ? items : ordered;
 }
 
+/**
+ * A manuscript folder's entries as the manuscript reads: those with a place
+ * first, by place, then everything else in the order handed in, which is
+ * Obsidian's own. A note's place is the position it stores and a folder's is
+ * the earliest below it, so a volume stands where its first chapter does and
+ * folders and notes mix. Entries without one go last, as the manuscript puts
+ * a note it has no position for at its end.
+ *
+ * Two entries on one place fall back on their names, compared as the
+ * manuscript compares paths, so the two lists never disagree. The input
+ * comes back itself when nothing moves.
+ */
+export function applyReadingOrder<T>(
+	items: T[],
+	placeOf: (item: T) => number | null,
+	nameOf: (item: T) => string,
+): T[] {
+	if (items.length < 2) return items;
+	const placed: { item: T; place: number; name: string; at: number }[] = [];
+	const rest: T[] = [];
+	items.forEach((item, at) => {
+		const place = placeOf(item);
+		if (place === null) rest.push(item);
+		else placed.push({ item, place, name: nameOf(item), at });
+	});
+	if (placed.length === 0) return items;
+	placed.sort((left, right) => {
+		if (left.place !== right.place) return left.place - right.place;
+		if (left.name !== right.name) return left.name < right.name ? -1 : 1;
+		return left.at - right.at;
+	});
+	const ordered = [...placed.map((entry) => entry.item), ...rest];
+	return ordered.every((item, at) => item === items[at]) ? items : ordered;
+}
+
 /** The list with `name` set down beside `target`, or null when nothing moves. */
 export function moveBeside(
 	list: readonly string[],

@@ -94,6 +94,7 @@ function harness(options: HarnessOptions) {
 		explorerNoteCounts: true,
 		explorerFolderCounts: true,
 		explorerOrders: {},
+		explorerReadingOrder: true,
 		explorerImmersive: false,
 		explorerImmersiveFolds: [],
 		...options.settings,
@@ -717,7 +718,7 @@ describe('the explorer tools', () => {
 					explorerScope: 'projects', explorerTidy: true, explorerCounts: true, explorerHidePrefix: true,
 					explorerHideFiles: true, explorerHiddenFiles: '', explorerHideFolders: true, explorerHiddenFolders: '',
 					explorerNoteCounts: true, explorerFolderCounts: true, explorerOrders: {},
-					explorerImmersive: false, explorerImmersiveFolds: [],
+					explorerReadingOrder: true, explorerImmersive: false, explorerImmersiveFolds: [],
 				}),
 				saveOrders: () => undefined,
 				saveToggle: () => undefined,
@@ -740,5 +741,176 @@ describe('the explorer tools', () => {
 		} finally {
 			errors.mockRestore();
 		}
+	});
+});
+
+describe('the explorer’s reading order', () => {
+	const SEQUENCE = 'snowflake-manuscript-sequence';
+	const DRAFT = 'Novel/50_Manuscript';
+	const VOLUME = `${DRAFT}/卷二`;
+	const CHAPTERS = [
+		'楔子', '第一章', '第二章', '第三章', '第四章', '第五章', '第六章',
+		'第七章', '第八章', '第九章', '第十章', '第十一章', '第十二章',
+	];
+	/** The folder as it reads: the volume holds chapters four to six, and stands where the fourth does. */
+	const AS_READ = [
+		'楔子.md', '第一章.md', '第二章.md', '第三章.md', '卷二',
+		'第七章.md', '第八章.md', '第九章.md', '第十章.md', '第十一章.md', '第十二章.md',
+		'Cover.png', 'Notes.md',
+	];
+
+	/** A manuscript as an author keeps one: a prologue, twelve chapters, three of them in a volume, and two strays. */
+	function manuscript(settings?: Partial<ExplorerSettingsView>) {
+		const paths = CHAPTERS.map((name, at) => (at >= 4 && at <= 6 ? `${VOLUME}/${name}.md` : `${DRAFT}/${name}.md`));
+		const built = harness({
+			files: [
+				...paths,
+				`${DRAFT}/Notes.md`,
+				`${DRAFT}/Cover.png`,
+				'Novel/30_Synopsis/Synopsis.md',
+				'Novel/30_Synopsis/Outline.md',
+			],
+			settings,
+		});
+		paths.forEach((path, at) => built.files.frontmatter.set(path, { [SEQUENCE]: (at + 1) * 1024 }));
+		const listed = (folder = DRAFT): string[] =>
+			built.view.getSortedFolderItems(built.files.folder(folder)).map((item) => item.file.name);
+		const entry = (path: string) => {
+			const found = built.files.get(path);
+			if (found === null) throw new Error(`no entry ${path}`);
+			return found;
+		};
+		const menuOf = (path: string): CapturingMenu => {
+			const build = built.enhancer.arrangeMenu(entry(path));
+			if (build === null) throw new Error(`no menu for ${path}`);
+			const menu = new CapturingMenu();
+			build(menu as never, 'snowflake-method');
+			return menu;
+		};
+		return { ...built, paths, listed, entry, menuOf };
+	}
+
+	it('lists a manuscript as it reads, a volume standing where its first chapter does', () => {
+		const { enhancer, listed } = manuscript();
+		enhancer.start();
+		expect(listed()).toEqual(AS_READ);
+		expect(listed(VOLUME)).toEqual(['第四章.md', '第五章.md', '第六章.md']);
+	});
+
+	it('leaves Obsidian’s order while the setting is off, and follows the setting as it turns', () => {
+		const { enhancer, listed, settings } = manuscript({ explorerReadingOrder: false });
+		enhancer.start();
+		const own = listed();
+		// Folders first, then names by their characters, which is no order for numbers written in words.
+		expect(own[0]).toBe('卷二');
+		expect(own).not.toEqual(AS_READ);
+		settings.explorerReadingOrder = true;
+		enhancer.settingsChanged('explorerReadingOrder');
+		expect(listed()).toEqual(AS_READ);
+		settings.explorerReadingOrder = false;
+		enhancer.settingsChanged('explorerReadingOrder');
+		expect(listed()).toEqual(own);
+	});
+
+	it('keeps an order the author dragged, and returns to reading order when it is let go', () => {
+		const { enhancer, listed, settings, menuOf } = manuscript({
+			explorerOrders: { [DRAFT]: ['第三章.md', '楔子.md'] },
+		});
+		enhancer.start();
+		// The recorded names first, and what the record does not name falls in as it reads.
+		expect(listed()).toEqual(['第三章.md', '楔子.md', ...AS_READ.filter((name) => name !== '第三章.md' && name !== '楔子.md')]);
+		enhancer.toggleArrange();
+		const menu = menuOf(`${DRAFT}/第一章.md`);
+		expect(menu.items.map((item) => item.title)).not.toContain('explorer.resetOrder');
+		menu.press('explorer.resetReadingOrder');
+		expect(settings.explorerOrders).toEqual({});
+		expect(listed()).toEqual(AS_READ);
+		// Outside a manuscript the same item still speaks of Obsidian's order.
+		const elsewhere = menuOf('Novel/30_Synopsis/Synopsis.md').items.map((item) => item.title);
+		expect(elsewhere).toContain('explorer.resetOrder');
+		expect(elsewhere).not.toContain('explorer.resetReadingOrder');
+	});
+
+	it('writes a first move over the folder as it reads', async () => {
+		const { enhancer, listed, settings, menuOf, dom } = manuscript();
+		enhancer.start();
+		enhancer.toggleArrange();
+		menuOf(`${DRAFT}/第二章.md`).press('actions.moveUp');
+		await settle(dom);
+		const moved = ['楔子.md', '第二章.md', '第一章.md', ...AS_READ.slice(3)];
+		expect(settings.explorerOrders).toEqual({ [DRAFT]: moved });
+		expect(listed()).toEqual(moved);
+	});
+
+	it('sorts again when a note’s place moves, and not for a save that moves nothing', () => {
+		const { enhancer, listed, settings, files, view, app, entry } = manuscript();
+		enhancer.start();
+		const before = view.sorts;
+		const chapter = entry(`${DRAFT}/第二章.md`);
+		// A save of the note's words: Obsidian reads it again, and it stands where it stood.
+		app.metadataCache.trigger('changed', chapter);
+		expect(view.sorts).toBe(before);
+		// Moved to the end of the manuscript.
+		files.frontmatter.set(chapter.path, { [SEQUENCE]: 99 * 1024 });
+		app.metadataCache.trigger('changed', chapter);
+		expect(view.sorts).toBe(before + 1);
+		expect(listed()).toEqual([...AS_READ.filter((name) => name !== '第二章.md').slice(0, 10), '第二章.md', 'Cover.png', 'Notes.md']);
+		// A note outside the manuscript asks for nothing, and neither does any note while the setting is off.
+		const synopsis = entry('Novel/30_Synopsis/Synopsis.md');
+		files.frontmatter.set(synopsis.path, { [SEQUENCE]: 1 });
+		app.metadataCache.trigger('changed', synopsis);
+		expect(view.sorts).toBe(before + 1);
+		settings.explorerReadingOrder = false;
+		files.frontmatter.set(chapter.path, { [SEQUENCE]: 1 });
+		app.metadataCache.trigger('changed', chapter);
+		expect(view.sorts).toBe(before + 1);
+	});
+
+	it('moves a volume with its earliest note as notes come, are read and go', () => {
+		const { enhancer, listed, files, view, app } = manuscript();
+		enhancer.start();
+		// A new note in the volume, indexed before its frontmatter is: it has no place yet.
+		const early = files.file(`${VOLUME}/序.md`);
+		view.onCreate(early);
+		app.vault.trigger('create', early);
+		expect(listed()).toEqual(AS_READ);
+		expect(listed(VOLUME)).toEqual(['第四章.md', '第五章.md', '第六章.md', '序.md']);
+		// Its place arrives, ahead of the prologue, and the volume goes there with it.
+		files.frontmatter.set(early.path, { [SEQUENCE]: 512 });
+		app.metadataCache.trigger('changed', early);
+		expect(listed()).toEqual(['卷二', ...AS_READ.filter((name) => name !== '卷二')]);
+		expect(listed(VOLUME)).toEqual(['序.md', '第四章.md', '第五章.md', '第六章.md']);
+		// Gone again, the volume stands where its fourth chapter does.
+		files.remove(early);
+		view.onDelete(early);
+		app.vault.trigger('delete', early);
+		expect(listed()).toEqual(AS_READ);
+	});
+
+	it('reads a project in any language’s layout, and leaves every other folder to Obsidian', () => {
+		const { enhancer, view, files } = harness({
+			files: [
+				'小说/50_正文/第十章.md',
+				'小说/50_正文/第二章.md',
+				'小说/20_角色/a.md',
+				'小说/20_角色/b.md',
+				'Inbox/50_Manuscript/a.md',
+				'Inbox/50_Manuscript/b.md',
+			],
+			roots: ['小说'],
+		});
+		files.frontmatter.set('小说/50_正文/第二章.md', { [SEQUENCE]: 1024 });
+		files.frontmatter.set('小说/50_正文/第十章.md', { [SEQUENCE]: 2048 });
+		// Positions that would turn the two around, on notes that are in no manuscript.
+		for (const folder of ['小说/20_角色', 'Inbox/50_Manuscript']) {
+			files.frontmatter.set(`${folder}/a.md`, { [SEQUENCE]: 2 });
+			files.frontmatter.set(`${folder}/b.md`, { [SEQUENCE]: 1 });
+		}
+		enhancer.start();
+		const listed = (folder: string): string[] =>
+			view.getSortedFolderItems(files.folder(folder)).map((item) => item.file.name);
+		expect(listed('小说/50_正文')).toEqual(['第二章.md', '第十章.md']);
+		expect(listed('小说/20_角色')).toEqual(['a.md', 'b.md']);
+		expect(listed('Inbox/50_Manuscript')).toEqual(['a.md', 'b.md']);
 	});
 });

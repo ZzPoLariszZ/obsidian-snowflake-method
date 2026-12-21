@@ -31,12 +31,15 @@ import {
 
 import {
 	applyExplorerOrder,
+	applyReadingOrder,
 	deleteFromOrders,
 	forgetOrder,
+	FRONTMATTER_KEYS,
 	moveBeside,
 	moveToIndex,
 	orderKeyOf,
 	pruneOrders,
+	readStoredSequence,
 	recordOrder,
 	renameInOrders,
 	type ExplorerOrders,
@@ -48,6 +51,7 @@ import {
 	displayNameOf,
 	ExplorerCountService,
 	isHiddenEntry,
+	isManuscriptPath,
 	type ExplorerEntry,
 	type ExplorerRules,
 	type ExplorerScope,
@@ -117,6 +121,8 @@ export interface ExplorerSettingsView {
 	explorerNoteCounts: boolean;
 	explorerFolderCounts: boolean;
 	explorerOrders: ExplorerOrders;
+	/** Whether a manuscript folder lists its notes as the manuscript reads rather than by name. */
+	explorerReadingOrder: boolean;
 	/** Whether only the current project is shown, with every other row covered. */
 	explorerImmersive: boolean;
 	/** The folders that stood open when the cover went up, to open again when it comes down. */
@@ -189,6 +195,12 @@ export class ExplorerEnhancer {
 	private readonly reported = new Set<string>();
 	/** One pass's answers about what is hidden; cleared whenever the vault or the rules change. */
 	private readonly hiddenMemo = new Map<string, boolean>();
+	/**
+	 * Where each entry of a manuscript stands, as the last sort read it: a
+	 * note's stored position, a folder's earliest, null for neither. Kept so
+	 * a save that moves no note sorts nothing again.
+	 */
+	private readonly placeMemo = new Map<string, number | null>();
 	private rulesMemo: { files: string; folders: string; rules: ExplorerRules } | null = null;
 	private repaintTimer: number | null = null;
 	private hintShown = false;
@@ -228,6 +240,9 @@ export class ExplorerEnhancer {
 		plugin.registerEvent(
 			app.vault.on('rename', (file, oldPath) => this.vaultChanged('rename', file, oldPath)),
 		);
+		// A note's position is read from what Obsidian has parsed of it, which
+		// is a beat behind the file: the list is sorted again once it arrives.
+		plugin.registerEvent(app.metadataCache.on('changed', (file) => this.placeChanged(file)));
 		this.pruneOrders();
 		// A cover left up at the last close goes up again around the project
 		// in front, with the folds as they were captured then, once a view is
@@ -274,6 +289,7 @@ export class ExplorerEnhancer {
 		}
 		this.counts.clear();
 		this.hiddenMemo.clear();
+		this.placeMemo.clear();
 		this.rulesMemo = null;
 	}
 
@@ -508,6 +524,12 @@ export class ExplorerEnhancer {
 		if (index === -1 || !names.includes(file.name)) return null;
 		const parentPath = file.parent?.path ?? '/';
 		const { app, t } = this.deps;
+		// What letting go of the dragged order returns the folder to: the
+		// manuscript's own order where it lists by that, else Obsidian's.
+		const resetTitle =
+			settings.explorerReadingOrder && this.inManuscript(parentPath)
+				? t('explorer.resetReadingOrder')
+				: t('explorer.resetOrder');
 		return (menu, section) => {
 			addOrderMenuItems(
 				menu,
@@ -560,7 +582,7 @@ export class ExplorerEnhancer {
 			menu.addItem((entry) =>
 				entry
 					.setSection(section)
-					.setTitle(t('explorer.resetOrder'))
+					.setTitle(resetTitle)
 					.setIcon('rotate-ccw')
 					.onClick(() => {
 						const current = this.deps.settings().explorerOrders;
@@ -588,6 +610,7 @@ export class ExplorerEnhancer {
 	refresh(): void {
 		if (this.disposed) return;
 		this.hiddenMemo.clear();
+		this.placeMemo.clear();
 		this.rulesMemo = null;
 		for (const view of this.attached) {
 			const attachment = this.attachments.get(view);
@@ -923,7 +946,12 @@ export class ExplorerEnhancer {
 		this.capabilities.titles = true;
 	}
 
-	/** What the explorer lists for a folder: Obsidian's list, less what is hidden, in the author's order. */
+	/**
+	 * What the explorer lists for a folder: Obsidian's list, less what is
+	 * hidden, a manuscript's in reading order, and over both the order the
+	 * author dragged. Reading order goes first so that a dragged folder keeps
+	 * its record, and what the record does not name falls in as it reads.
+	 */
 	private sortedItems(view: unknown, folder: unknown, result: unknown): unknown {
 		if (!isExplorerView(view) || !Array.isArray(result)) return result;
 		const items = result as ExplorerItemShape[];
@@ -943,6 +971,13 @@ export class ExplorerEnhancer {
 		if (settings.explorerTidy && !this.listingAll) {
 			const renaming = view.fileBeingRenamed ?? null;
 			list = list.filter((item) => item.file === renaming || !this.isHidden(item.file, settings));
+		}
+		if (settings.explorerReadingOrder && this.inManuscript(folderPath)) {
+			list = applyReadingOrder(
+				list,
+				(item) => this.placeOf(item.file),
+				(item) => item.file.name,
+			);
 		}
 		if (this.arrangeable(folderPath, settings)) {
 			list = applyExplorerOrder(
@@ -1026,6 +1061,58 @@ export class ExplorerEnhancer {
 		const folders = this.deps.pluginFolders();
 		const key = folderPath.length === 0 ? '/' : folderPath;
 		return key === folders.root || key === folders.archive || key === folders.exports;
+	}
+
+	// -- Reading order ----------------------------------------------------------
+
+	/** Whether a path is a project's manuscript folder or lies inside one. */
+	private inManuscript(path: string): boolean {
+		return isManuscriptPath(path, this.deps.projectRootOf(path));
+	}
+
+	/**
+	 * Where an entry stands in its manuscript, or null when it has no place:
+	 * a note by the position it stores, as Obsidian has parsed it, and a
+	 * folder by the earliest note anywhere below it.
+	 */
+	private placeOf(file: TAbstractFile): number | null {
+		const kept = this.placeMemo.get(file.path);
+		if (kept !== undefined) return kept;
+		let place: number | null = null;
+		if (file instanceof TFolder) {
+			for (const child of file.children) {
+				const below = this.placeOf(child);
+				if (below !== null && (place === null || below < place)) place = below;
+			}
+		} else if (file instanceof TFile && file.extension === 'md') {
+			place = this.storedPlace(file);
+		}
+		this.placeMemo.set(file.path, place);
+		return place;
+	}
+
+	private storedPlace(file: TFile): number | null {
+		const frontmatter: Record<string, unknown> | undefined =
+			this.deps.app.metadataCache.getFileCache(file)?.frontmatter;
+		return readStoredSequence(frontmatter?.[FRONTMATTER_KEYS.manuscriptSequence]);
+	}
+
+	/**
+	 * Obsidian read a note again. Most of the time that is a save of its
+	 * words, which moves nothing; the lists are sorted again only when the
+	 * note's place is not the one the last sort went by.
+	 */
+	private placeChanged(file: TFile): void {
+		if (this.disposed || !this.deps.settings().explorerReadingOrder) return;
+		if (file.extension !== 'md' || !this.inManuscript(file.path)) return;
+		if (this.placeMemo.get(file.path) === this.storedPlace(file)) return;
+		this.resortManuscripts();
+	}
+
+	/** The places read afresh, and every explorer asked to sort by them. */
+	private resortManuscripts(): void {
+		this.placeMemo.clear();
+		for (const view of this.attached) this.requestSort(view);
 	}
 
 	private rules(settings: ExplorerSettingsView): ExplorerRules {
@@ -1233,6 +1320,16 @@ export class ExplorerEnhancer {
 		this.hiddenMemo.clear();
 		const children = file instanceof TFolder;
 		const settings = this.deps.settings();
+		// A note that came, went or moved takes its place with it, and a
+		// folder's place is its earliest note's: the manuscript's lists are
+		// read again. A save changes no path and is heard from the index.
+		if (
+			kind !== 'modify' &&
+			settings.explorerReadingOrder &&
+			(this.inManuscript(file.path) || (oldPath !== undefined && this.inManuscript(oldPath)))
+		) {
+			this.resortManuscripts();
+		}
 		if (kind === 'rename' && oldPath !== undefined) {
 			this.counts.invalidate(oldPath, { children });
 			this.counts.invalidate(file.path, { children });

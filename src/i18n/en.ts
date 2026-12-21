@@ -373,6 +373,9 @@ export const en = {
 	'settings.explorerScope.vault': 'Whole vault',
 	'settings.explorerImmersive.name': 'Immersive mode',
 	'settings.explorerImmersive.desc': 'Show only the current project. Every other row is covered.',
+	'settings.explorerReadingOrder.name': 'Sort manuscript notes in reading order',
+	'settings.explorerReadingOrder.desc':
+		'List manuscript notes as the manuscript orders them, not by name.',
 	'settings.explorerHidePrefix.name': 'Hide numbering prefixes',
 	'settings.explorerHidePrefix.desc':
 		'For example, display 50_Manuscript as Manuscript without renaming the file or folder.',
@@ -565,6 +568,7 @@ export const en = {
 	'explorer.arrangeBlocked': 'Turn immersive mode off first.',
 	'explorer.gripLabel': 'Move…',
 	'explorer.resetOrder': 'Use Obsidian’s order again',
+	'explorer.resetReadingOrder': 'Use reading order again',
 	'explorer.arrangeHint': 'Drag an entry to arrange it, or right-click it for the move actions.',
 	'explorer.outsideScope': 'Only the projects and what is inside them can be arranged.',
 	'actions.move': 'Move',
