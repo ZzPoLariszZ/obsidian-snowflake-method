@@ -1,5 +1,6 @@
 import {
 	App,
+	DropdownComponent,
 	Menu,
 	type Modal,
 	Notice,
@@ -3021,6 +3022,8 @@ export interface DefinitionDeletionCost {
  */
 export abstract class ConfirmModal extends SnowflakeModal {
 	private confirmed = false;
+	private yesEl: HTMLButtonElement | null = null;
+	private allowed = true;
 
 	protected constructor(
 		app: App,
@@ -3055,12 +3058,25 @@ export abstract class ConfirmModal extends SnowflakeModal {
 			attr: { type: 'button' },
 		});
 		yes.addEventListener('click', () => this.proceed());
+		yes.disabled = !this.allowed;
+		this.yesEl = yes;
 	}
 
-	/** Says yes, as the proceed button does. */
+	/** Says yes, as the proceed button does, and nothing while yes is not on offer. */
 	protected proceed(): void {
+		if (!this.allowed) return;
 		this.confirmed = true;
 		this.close();
+	}
+
+	/**
+	 * Whether yes is on offer. A dialog whose question changes with a choice
+	 * made inside it takes the button away while there is nothing to agree
+	 * to, and puts it back when there is.
+	 */
+	protected allowProceed(allowed: boolean): void {
+		this.allowed = allowed;
+		if (this.yesEl !== null) this.yesEl.disabled = !allowed;
 	}
 
 	/**
@@ -3074,6 +3090,7 @@ export abstract class ConfirmModal extends SnowflakeModal {
 
 	onClose(): void {
 		this.contentEl.empty();
+		this.yesEl = null;
 		this.onResolve(this.confirmed);
 	}
 }
@@ -5501,6 +5518,31 @@ export function toggleRow(
 }
 
 /**
+ * A choice a dialog asks on one line, laid out as the yes or no above is:
+ * what it decides on the left, the list at the right edge. Its own row and
+ * not a settings row, which the app dresses as a card under a rule and
+ * starts at its top.
+ */
+export function choiceRow<T extends string>(
+	container: HTMLElement,
+	text: string,
+	options: readonly { value: T; label: string }[],
+	value: T,
+	onChange: (value: T) => void,
+): void {
+	const row = container.createDiv({ cls: 'snowflake-method-choice-row' });
+	row.createSpan({ cls: 'snowflake-method-choice-label', text });
+	const dropdown = new DropdownComponent(row);
+	for (const option of options) dropdown.addOption(option.value, option.label);
+	dropdown.setValue(value).onChange((picked) => {
+		const known = options.find((option) => option.value === picked);
+		if (known !== undefined) onChange(known.value);
+	});
+	// The words beside the list are its name, for a reader that sees only the list.
+	dropdown.selectEl.setAttribute('aria-label', text);
+}
+
+/**
  * What the merge dialog opens with: the two names, and how many later notes
  * carry a number the note going would leave a gap in.
  */
@@ -6794,6 +6836,137 @@ export function confirmStreamReplaceMarked(
 ): Promise<boolean> {
 	return new Promise((resolve) => {
 		new ConfirmStreamReplaceMarkedModal(app, t, prompt, resolve).open();
+	});
+}
+
+// ---- Converting single line breaks --------------------------------------------
+
+/** Which notes a conversion of line breaks reaches. */
+export type LineBreakScope = 'note' | 'manuscript';
+
+/** What converting the single line breaks of one scope comes to. */
+export interface LineBreakScopePlan extends MarksLostPrompt {
+	/** The line breaks that would be doubled. */
+	count: number;
+	/** The notes they stand in. */
+	notes: number;
+	/** The note being written in: the only one written, one of several, or none of them. */
+	editing: 'only' | 'some' | 'none';
+}
+
+/** Both scopes counted before the dialog opens, so choosing between them is instant. */
+export interface LineBreakConversionPrompt {
+	/** The note at hand, or null when the stream stands on none. */
+	note: LineBreakScopePlan | null;
+	manuscript: LineBreakScopePlan;
+}
+
+/**
+ * Asked before the stream turns single line breaks into paragraph breaks:
+ * what that means, where, how many, the marks it breaks, and whether Undo
+ * reaches it, the last two as Replace all says them. The count follows the
+ * scope chosen, and a scope with nothing to convert cannot be agreed to.
+ */
+class ConfirmLineBreakConversionModal extends ConfirmModal {
+	private detailEl: HTMLElement | null = null;
+
+	constructor(
+		app: App,
+		t: Translate,
+		private readonly prompt: LineBreakConversionPrompt,
+		private readonly choice: { scope: LineBreakScope },
+		onResolve: (confirmed: boolean) => void,
+	) {
+		super(
+			app,
+			t,
+			{ label: t('manuscript.lineBreaks.convert'), style: 'mod-warning' },
+			onResolve,
+		);
+		this.setTitle(t('modal.lineBreaks.title'));
+		this.modalEl.addClass('snowflake-method-line-breaks-modal');
+	}
+
+	protected renderBody(body: HTMLElement): void {
+		body.createEl('p', { text: this.t('modal.lineBreaks.about') });
+		if (this.prompt.note !== null) {
+			choiceRow<LineBreakScope>(
+				body,
+				this.t('modal.lineBreaks.scope'),
+				[
+					{ value: 'note', label: this.t('modal.lineBreaks.scopeNote') },
+					{ value: 'manuscript', label: this.t('modal.lineBreaks.scopeManuscript') },
+				],
+				this.choice.scope,
+				(scope) => {
+					this.choice.scope = scope;
+					this.renderDetail();
+				},
+			);
+		}
+		this.detailEl = body.createDiv();
+		this.renderDetail();
+	}
+
+	private plan(): LineBreakScopePlan {
+		return this.choice.scope === 'note' && this.prompt.note !== null
+			? this.prompt.note
+			: this.prompt.manuscript;
+	}
+
+	private renderDetail(): void {
+		const detail = this.detailEl;
+		if (detail === null) return;
+		detail.empty();
+		const plan = this.plan();
+		const { count, notes, editing } = plan;
+		this.allowProceed(count > 0);
+		if (count === 0) {
+			detail.createEl('p', { text: this.t('manuscript.lineBreaks.none') });
+			return;
+		}
+		detail.createEl('p', {
+			text: this.t(
+				count === 1
+					? 'modal.lineBreaks.countOne'
+					: notes === 1
+						? 'modal.lineBreaks.countOneNote'
+						: 'modal.lineBreaks.count',
+				{ count, notes },
+			),
+		});
+		renderMarksLost(detail, this.t, this.t('modal.lineBreaks.marked'), plan);
+		detail.createEl('p', {
+			text: this.t(
+				editing === 'only'
+					? 'modal.streamReplace.undo'
+					: editing === 'some'
+						? 'modal.lineBreaks.undoEditing'
+						: notes === 1
+							? 'modal.streamReplace.noUndoOne'
+							: 'modal.streamReplaceAll.noUndo',
+			),
+		});
+	}
+}
+
+/**
+ * The scope the author agreed to convert, or null when they declined. The
+ * dialog opens on the note at hand where it has line breaks to convert, and
+ * on the whole manuscript otherwise.
+ */
+export function confirmLineBreakConversion(
+	app: App,
+	t: Translate,
+	prompt: LineBreakConversionPrompt,
+): Promise<LineBreakScope | null> {
+	return new Promise((resolve) => {
+		const choice: { scope: LineBreakScope } = {
+			scope: prompt.note !== null && prompt.note.count > 0 ? 'note' : 'manuscript',
+		};
+		new ConfirmLineBreakConversionModal(app, t, prompt, choice, (confirmed) => {
+			resolve(confirmed ? choice.scope : null);
+		}).open();
 	});
 }
 

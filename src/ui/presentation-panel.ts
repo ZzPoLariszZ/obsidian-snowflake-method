@@ -53,6 +53,13 @@ export interface PresentationPanelDeps {
 	 * Offered unless told otherwise.
 	 */
 	guides?: boolean;
+	/**
+	 * Turns a manuscript's single line breaks into paragraph breaks, after
+	 * asking. The stream offers it under the Enter row, which is the same
+	 * question asked of the text already written; a note of the app's own
+	 * hands nothing in, and the row is left out.
+	 */
+	convertLineBreaks?: () => void;
 	/** Told when the panel has gone, by whichever route it went. */
 	onClose: (how: PanelCloseReason) => void;
 }
@@ -259,6 +266,20 @@ export function openPresentationPanel(
 			},
 		},
 	);
+	const convert = deps.convertLineBreaks;
+	if (convert !== undefined) {
+		const breaks = row(t('manuscript.lineBreaks.name'));
+		breaks.settingEl.addClass('snowflake-method-presentation-row');
+		breaks.addButton((button) => {
+			button.setButtonText(t('manuscript.lineBreaks.convert')).onClick(() => {
+				// The question is asked in a dialog of its own, which takes the
+				// keyboard: the panel goes as a click elsewhere takes it, so no
+				// editor is handed the focus under the dialog.
+				close('pointer');
+				convert();
+			});
+		});
+	}
 	const tint = addTintSwatches(
 		row(
 			t(

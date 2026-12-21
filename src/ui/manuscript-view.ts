@@ -68,7 +68,9 @@ import {
 	type WritingCountMode,
 	revealSpan,
 } from '../domain';
+import { lineBreakReplacements } from '../editor';
 import type { RevisionOutcome } from '../services';
+import { pluginWrittenRanges } from '../templates';
 import {
 	activeSegmentAt,
 	carriedOffset,
@@ -116,11 +118,18 @@ import {
 	type RevisionRailModel,
 } from './revision-cards';
 import { projectedIndexAt } from './prose-projection';
-import { confirmStreamReplaceAll, confirmStreamReplaceMarked } from './modals';
+import {
+	confirmLineBreakConversion,
+	confirmStreamReplaceAll,
+	confirmStreamReplaceMarked,
+	type LineBreakScopePlan,
+} from './modals';
 import { addExportEntries, addSelectionMakers } from './selection-menu';
 import {
+	marksLost,
 	StreamSearch,
 	type MarkedPassage,
+	type MarksLost,
 	type ReplacePlanEntry,
 	type StreamSearchHost,
 } from './stream-search';
@@ -1693,6 +1702,16 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 			recentFonts: () => this.host.manuscriptWindowSettings().recentFonts,
 			enterParagraph: () => this.host.manuscriptWindowSettings().enterParagraph,
 			setEnterParagraph: (on) => this.host.setManuscriptEnterParagraph(on),
+			// A manuscript that may not be written has nothing to convert.
+			...(this.model?.readOnly === true
+				? {}
+				: {
+						convertLineBreaks: () => {
+							void this.convertLineBreaks().catch((error: unknown) => {
+								this.showError(error);
+							});
+						},
+					}),
 			onClose: (how) => {
 				this.presentationPanel = null;
 				// Back to the words, unless the author has clicked somewhere
@@ -2152,11 +2171,12 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	}
 
 	/**
-	 * Makes a find bar's replacements in one note. The note being written in
-	 * takes them in its editor, as one edit Undo takes back; any other note
-	 * is read afresh, written once, and put back on the page where it stands
-	 * there. Typing not yet saved is saved first, so no note is written from
-	 * behind what it holds.
+	 * Makes a set of replacements in one note: a find bar's, or the line
+	 * break conversion's. The note being written in takes them in its
+	 * editor, as one edit Undo takes back; any other note is read afresh,
+	 * written once, and put back on the page where it stands there. Typing
+	 * not yet saved is saved first, so no note is written from behind what
+	 * it holds.
 	 */
 	private async rewriteNote(
 		path: string,
@@ -2228,6 +2248,108 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 			revisions,
 			occurrences,
 		});
+	}
+
+	/**
+	 * Turns single line breaks into paragraph breaks, in the note at hand
+	 * or in the whole manuscript, as the author chooses in the dialog.
+	 *
+	 * Both scopes are counted first, from the text each note holds now, so
+	 * the dialog can say what either choice comes to and switch between
+	 * them at once. The notes are then written the way Replace all writes
+	 * them: the one being written in takes the change as an edit Undo takes
+	 * back, every other note is read afresh and saved once. A note that may
+	 * not be written is passed over, in the count as in the writing.
+	 */
+	private async convertLineBreaks(): Promise<void> {
+		const model = this.model;
+		if (model === null || model.readOnly) return;
+		await this.flushPendingSave();
+		const changesIn = (text: string): TextReplacement[] =>
+			lineBreakReplacements(text, pluginWrittenRanges(text, 'draft'));
+		const marked = new Map<string, MarkedPassage[]>();
+		for (const passage of await this.markedPassages().catch(() => [])) {
+			const kept = marked.get(passage.path);
+			if (kept === undefined) marked.set(passage.path, [passage]);
+			else kept.push(passage);
+		}
+		/** What converting one note comes to: its line breaks, and the marks they break. */
+		type Found = MarksLost & { count: number };
+		const found = new Map<string, Found>();
+		for (const segment of model.segments) {
+			const entry = this.mounted.get(segment.path);
+			if (segment.readOnly || entry?.text.readOnly === true) continue;
+			let text: string;
+			if (entry !== undefined) {
+				text = entry.editor?.read() ?? entry.pending ?? entry.text.body;
+			} else {
+				try {
+					const read = await this.host.readManuscriptSegment(segment.path);
+					if (read.readOnly) continue;
+					text = read.body;
+				} catch {
+					// A note that will not read is one this cannot convert.
+					continue;
+				}
+			}
+			const changes = changesIn(text);
+			if (changes.length === 0) continue;
+			found.set(segment.path, {
+				count: changes.length,
+				...marksLost(text, marked.get(segment.path) ?? [], changes),
+			});
+		}
+		if (found.size === 0) {
+			new Notice(this.t('manuscript.lineBreaks.none'));
+			return;
+		}
+		const editing = this.editingPath;
+		const planOf = (paths: readonly string[]): LineBreakScopePlan => {
+			const reached = paths.filter((path) => found.has(path));
+			const sum = (pick: (entry: Found) => number): number =>
+				reached.reduce((total, path) => {
+					const entry = found.get(path);
+					return entry === undefined ? total : total + pick(entry);
+				}, 0);
+			const written = editing !== null && reached.includes(editing);
+			return {
+				count: sum((entry) => entry.count),
+				notes: reached.length,
+				revisions: sum((entry) => entry.revisions),
+				occurrences: sum((entry) => entry.occurrences),
+				editing: !written ? 'none' : reached.length === 1 ? 'only' : 'some',
+			};
+		};
+		const here = editing ?? this.activePath;
+		const scope = await confirmLineBreakConversion(this.app, this.t, {
+			note: here === null ? null : planOf([here]),
+			manuscript: planOf([...found.keys()]),
+		});
+		if (scope === null) return;
+		const paths = scope === 'note' ? (here === null ? [] : [here]) : [...found.keys()];
+		let count = 0;
+		let notes = 0;
+		for (const path of paths) {
+			const done = await this.rewriteNote(path, changesIn);
+			if (done === null || done.count === 0) continue;
+			count += done.count;
+			notes += 1;
+		}
+		if (count === 0) return;
+		// An open find bar counts the manuscript as it now reads.
+		void this.search.reconcile().catch((error: unknown) => {
+			this.showError(error);
+		});
+		new Notice(
+			this.t(
+				count === 1
+					? 'manuscript.lineBreaks.convertedOne'
+					: notes === 1
+						? 'manuscript.lineBreaks.convertedOneNote'
+						: 'manuscript.lineBreaks.converted',
+				{ count, notes },
+			),
+		);
 	}
 
 	/**

@@ -142,7 +142,7 @@ function indexOfRange(ranges: readonly TextRange[], range: TextRange): number | 
 }
 
 /** The marks replacements in one text would break there, counted by kind. */
-function marksLost(
+export function marksLost(
 	text: string,
 	marked: readonly MarkedPassage[],
 	replacements: readonly TextReplacement[],

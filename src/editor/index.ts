@@ -2,6 +2,7 @@ export * from './auto-pair';
 export * from './caret-paragraph';
 export * from './format-commands';
 export * from './inline-format';
+export * from './line-break-conversion';
 export * from './managed-section-editor';
 export * from './managed-section-locale';
 export * from './managed-section-navigation';
