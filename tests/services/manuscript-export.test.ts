@@ -1,16 +1,30 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_MANUSCRIPT_PRESENTATION,
+  docxFile,
+  exportLineText,
+  resolveExportLook,
+  type ExportDocument,
+} from "../../src/domain";
+import {
+  ExportFormatUnavailableError,
   ExportIntoManuscriptError,
   ExportOverSourceError,
   SnowflakeProjectService,
+  plainExportOptions,
   projectExportRoot,
   type ManuscriptExportOptions,
+  type ManuscriptExportTarget,
   type ProjectSnapshot,
 } from "../../src/services";
 import { createFakeEnvironment, type FakeVault } from "../helpers/fake-vault";
 
 const DRAFT = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+
+/** A planned file's text, where it is a file of plain text. */
+const textOf = (target: ManuscriptExportTarget): string | null =>
+  "content" in target ? target.content : null;
 
 describe("ManuscriptExportService", () => {
   let fakeVault: FakeVault;
@@ -123,7 +137,7 @@ describe("ManuscriptExportService", () => {
       { kind: "segment", path: "Loose/Idea.md" },
       { ...options, paragraphSpacing: false },
     );
-    expect(plan.targets.map((target) => [target.path, target.content])).toEqual([
+    expect(plan.targets.map((target) => [target.path, textOf(target)])).toEqual([
       ["Out/Idea.txt", "Idea\n\u2003\u2003A plain thought.\n"],
     ]);
     expect(
@@ -160,7 +174,7 @@ describe("ManuscriptExportService", () => {
       { kind: "segment", path },
       { ...options, paragraphSpacing: false },
     );
-    expect(plan.targets.map((target) => [target.path, target.content])).toEqual([
+    expect(plan.targets.map((target) => [target.path, textOf(target)])).toEqual([
       ["Out/Novel/Alice.txt", "Alice\n\u2003\u2003She keeps the lighthouse.\n"],
     ]);
   });
@@ -189,7 +203,7 @@ describe("ManuscriptExportService", () => {
       { kind: "segment", path: "Loose/Broken.md" },
       { ...options, indent: false, paragraphSpacing: false },
     );
-    expect(plan.targets.map((target) => [target.path, target.content])).toEqual([
+    expect(plan.targets.map((target) => [target.path, textOf(target)])).toEqual([
       ["Out/Broken.txt", "The words stay.\n"],
     ]);
   });
@@ -269,5 +283,266 @@ describe("ManuscriptExportService", () => {
         paragraphSpacing: true,
       }),
     ).toBe("第一章\n\n　　第一段。\n");
+  });
+});
+
+describe("ManuscriptExportService, dressed formats", () => {
+  let fakeVault: FakeVault;
+  let service: SnowflakeProjectService;
+  let project: ProjectSnapshot;
+  /** Every document the port was asked to draw, in order. */
+  let drawn: ExportDocument[];
+  const options: ManuscriptExportOptions = {
+    folder: "Out",
+    format: "docx",
+    indent: true,
+    paragraphSpacing: true,
+    layout: "single",
+    separator: "page",
+  };
+  const bytes = (words: string): ArrayBuffer => new TextEncoder().encode(words).buffer;
+  const written = (path: string): string =>
+    new TextDecoder().decode(fakeVault.binaryContents.get(path) ?? new ArrayBuffer(0));
+  /** A block as the words it says, a line to a row. */
+  const said = (document: ExportDocument): string[][] =>
+    document.notes.map((note) =>
+      note.blocks.map((block) => block.lines.map(exportLineText).join(" / ")),
+    );
+
+  beforeEach(async () => {
+    const environment = createFakeEnvironment();
+    fakeVault = environment.fakeVault;
+    service = new SnowflakeProjectService(
+      environment.vault,
+      environment.fileManager,
+      environment.metadataCache,
+    );
+    project = await service.createProject({ title: "Novel", locale: "en" });
+    await service.manuscript.writeSegment(DRAFT, "# One\n\nFirst **bold** words.\nSame paragraph.\n");
+    const second = await service.manuscript.appendSegment(project, "Two");
+    await service.manuscript.writeSegment(
+      second,
+      "# Two\n\nSee [[Character/Alice|Alice]] %% hidden %% now.\n",
+    );
+    const empty = await service.manuscript.appendSegment(project, "Empty");
+    await service.manuscript.writeSegment(empty, "\n\n");
+    drawn = [];
+    service.exporter.rich = {
+      word: async (document) => {
+        drawn.push(document);
+        return bytes(`word ${String(drawn.length)}`);
+      },
+    };
+  });
+
+  it("refuses a dressed format while nothing can draw it", async () => {
+    service.exporter.rich = null;
+    const refused = service.exporter.plan(project, { kind: "manuscript" }, options);
+    await expect(refused).rejects.toBeInstanceOf(ExportFormatUnavailableError);
+    await expect(refused).rejects.toMatchObject({ format: "docx" });
+    // Plain text asks nothing of it.
+    expect(
+      (await service.exporter.plan(project, { kind: "manuscript" }, { ...options, format: "txt" }))
+        .targets,
+    ).toHaveLength(1);
+  });
+
+  it("plans the whole manuscript as one file of its notes, and draws nothing until it is written", async () => {
+    const plan = await service.exporter.plan(project, { kind: "manuscript" }, options);
+    expect(plan.targets.map((target) => [target.path, target.exists])).toEqual([
+      ["Out/Novel.docx", false],
+    ]);
+    expect(plan.targets.map(textOf)).toEqual([null]);
+    expect(drawn).toEqual([]);
+    expect(await service.exporter.write(plan)).toEqual(["Out/Novel.docx"]);
+    expect(written("Out/Novel.docx")).toBe("word 1");
+    expect(drawn).toHaveLength(1);
+    const document = drawn[0];
+    if (document === undefined) throw new Error("nothing was drawn");
+    // The note with nothing to say stands in no file. The others come in reading order.
+    expect(document.notes.map((note) => note.title)).toEqual(["Draft", "Two"]);
+    expect(said(document)).toEqual([
+      ["One", "First bold words. / Same paragraph."],
+      ["Two", "See Alice now."],
+    ]);
+    expect(document.notes[0]?.blocks.map((block) => [block.kind, block.level])).toEqual([
+      ["heading", 1],
+      ["paragraph", 0],
+    ]);
+    expect(document.notes[0]?.blocks[1]?.lines[0]?.runs).toEqual([
+      { text: "First " },
+      { text: "bold", bold: true },
+      { text: " words." },
+    ]);
+    expect([document.separator, document.language, document.script]).toEqual(["page", "en", "latin"]);
+  });
+
+  it("writes over a file that stands, and says so first", async () => {
+    await service.exporter.write(
+      await service.exporter.plan(project, { kind: "manuscript" }, options),
+    );
+    const again = await service.exporter.plan(project, { kind: "manuscript" }, options);
+    expect(again.targets[0]?.exists).toBe(true);
+    await service.exporter.write(again);
+    expect(written("Out/Novel.docx")).toBe("word 2");
+    // Made once and written over once: no second file beside the first.
+    expect(fakeVault.createBinaryCalls).toEqual(["Out/Novel.docx"]);
+  });
+
+  it("plans one numbered file per note, each a document of its own", async () => {
+    const plan = await service.exporter.plan(
+      project,
+      { kind: "manuscript" },
+      { ...options, layout: "folder" },
+    );
+    expect(plan.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/001 Draft.docx",
+      "Out/Novel/002 Two.docx",
+    ]);
+    await service.exporter.write(plan);
+    expect(written("Out/Novel/001 Draft.docx")).toBe("word 1");
+    expect(written("Out/Novel/002 Two.docx")).toBe("word 2");
+    expect(drawn.map((document) => document.notes.map((note) => note.title))).toEqual([
+      ["Draft"],
+      ["Two"],
+    ]);
+    // One note has nothing between notes to say.
+    expect(drawn.map((document) => document.separator)).toEqual(["blank", "blank"]);
+  });
+
+  it("plans one note on its own and a passage, under the project's name", async () => {
+    const note = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, options);
+    expect(note.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft.docx"]);
+    const passage = await service.exporter.plan(
+      project,
+      { kind: "passage", name: (number) => `Draft (excerpt ${String(number)})`, text: "Only *these* words.\n" },
+      options,
+    );
+    expect(passage.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft (excerpt 1).docx",
+    ]);
+    await service.exporter.write(note);
+    await service.exporter.write(passage);
+    expect(said(drawn[0] ?? { notes: [], separator: "blank", language: null, script: "latin" })).toEqual([
+      ["One", "First bold words. / Same paragraph."],
+    ]);
+    expect(drawn[1]?.notes[0]?.title).toBe("Draft (excerpt 1)");
+    expect(drawn[1]?.notes[0]?.blocks[0]?.lines[0]?.runs).toEqual([
+      { text: "Only " },
+      { text: "these", italic: true },
+      { text: " words." },
+    ]);
+    // A second passage from the same place takes the next number.
+    const next = await service.exporter.plan(
+      project,
+      { kind: "passage", name: (number) => `Draft (excerpt ${String(number)})`, text: "More.\n" },
+      options,
+    );
+    expect(next.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft (excerpt 2).docx"]);
+  });
+
+  it("makes no file of a note, a passage or a manuscript with nothing to say", async () => {
+    const empty = "Snowflake Projects/Novel/50_Manuscript/Empty.md";
+    expect(
+      (await service.exporter.plan(project, { kind: "segment", path: empty }, options)).targets,
+    ).toEqual([]);
+    expect(
+      (
+        await service.exporter.plan(
+          project,
+          { kind: "passage", name: () => "Nothing", text: "%% hidden %%\n" },
+          options,
+        )
+      ).targets,
+    ).toEqual([]);
+    // A manuscript whose one note has been emptied has nothing to put in a file.
+    const bare = await service.createProject({ title: "Bare", locale: "en" });
+    await service.manuscript.writeSegment("Snowflake Projects/Bare/50_Manuscript/Draft.md", "\n");
+    expect(
+      (await service.exporter.plan(bare, { kind: "manuscript" }, options)).targets,
+    ).toEqual([]);
+    expect(
+      (await service.exporter.plan(bare, { kind: "manuscript" }, { ...options, layout: "folder" }))
+        .targets,
+    ).toEqual([]);
+    expect(drawn).toEqual([]);
+  });
+
+  it("says how a note of no project is set from its own words, and a project's from its language", async () => {
+    await fakeVault.seedFile("Loose/随笔.md", "钟声响了三下。\n");
+    const loose = await service.exporter.plan(
+      null,
+      { kind: "segment", path: "Loose/随笔.md" },
+      options,
+    );
+    expect(loose.targets.map((target) => target.path)).toEqual(["Out/随笔.docx"]);
+    await service.exporter.write(loose);
+    expect([drawn[0]?.language, drawn[0]?.script]).toEqual([null, "cjk"]);
+    const zh = await service.createProject({ title: "小说", locale: "zh-CN" });
+    await service.manuscript.writeSegment(
+      "Snowflake Projects/小说/50_正文/初稿.md",
+      "# Chapter\n\nAll in English.\n",
+    );
+    await service.exporter.write(await service.exporter.plan(zh, { kind: "manuscript" }, options));
+    expect([drawn[1]?.language, drawn[1]?.script]).toEqual(["zh-CN", "cjk"]);
+  });
+
+  it("refuses a folder inside the project, as it does for plain text", async () => {
+    await expect(
+      service.exporter.plan(
+        project,
+        { kind: "manuscript" },
+        { ...options, folder: "Snowflake Projects/Novel/50_Manuscript" },
+      ),
+    ).rejects.toBeInstanceOf(ExportIntoManuscriptError);
+    expect(drawn).toEqual([]);
+  });
+
+  it("writes a real Word file through the port the plugin gives", async () => {
+    service.exporter.rich = {
+      word: async (document) =>
+        (await docxFile(document, resolveExportLook(DEFAULT_MANUSCRIPT_PRESENTATION, null), "a4")).buffer,
+    };
+    await service.exporter.write(
+      await service.exporter.plan(project, { kind: "manuscript" }, options),
+    );
+    const file = new Uint8Array(fakeVault.binaryContents.get("Out/Novel.docx") ?? new ArrayBuffer(0));
+    // A zip, whose first file is the list of what the rest are.
+    expect([...file.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const text = new TextDecoder().decode(file);
+    expect(text).toContain("[Content_Types].xml");
+    // Kept whole with nothing to squeeze it, so the words can be read where they stand.
+    expect(text).toContain("First </w:t>");
+    expect(text).toContain("<w:pageBreakBefore/>");
+  });
+});
+
+describe("the options a writer of plain files is told", () => {
+  const options: ManuscriptExportOptions = {
+    folder: "Out",
+    format: "docx",
+    indent: false,
+    paragraphSpacing: true,
+    layout: "folder",
+    separator: "page",
+  };
+
+  it("reads a dressed format as plain text and a new page as a blank line, and keeps the rest", () => {
+    expect(plainExportOptions(options)).toEqual({
+      folder: "Out",
+      format: "txt",
+      indent: false,
+      paragraphSpacing: true,
+      layout: "folder",
+      separator: "blank",
+    });
+    const plain: ManuscriptExportOptions = { ...options, format: "md", separator: "asterisks" };
+    expect(plainExportOptions(plain)).toEqual(plain);
+    // Markdown asked for a new page is told the blank line too.
+    expect(plainExportOptions({ ...options, format: "md" }).separator).toBe("blank");
+    expect(plainExportOptions({ ...options, separator: "rule" })).toMatchObject({
+      format: "txt",
+      separator: "rule",
+    });
   });
 });

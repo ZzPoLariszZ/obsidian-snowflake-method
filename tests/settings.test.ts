@@ -1031,16 +1031,143 @@ describe('export settings', () => {
 		expect(kept.exportChapterSeparator).toBe('asterisks');
 		const fallen = sanitizeSettings({
 			exportFolder: '/',
-			exportFormat: 'docx',
+			exportFormat: 'rtf',
+			exportPaperSize: 'legal',
 			exportManuscriptLayout: 'zip',
 			exportChapterSeparator: 'title',
 			exportIndent: 'yes',
 		});
 		expect(fallen.exportFolder).toBe('');
 		expect(fallen.exportFormat).toBe('txt');
+		expect(fallen.exportPaperSize).toBe('a4');
 		expect(fallen.exportManuscriptLayout).toBe('single');
 		expect(fallen.exportChapterSeparator).toBe('blank');
 		expect(fallen.exportIndent).toBe(true);
+	});
+
+	it('keeps a Word export with its paper, and a new page only beside a format that has pages', () => {
+		expect(DEFAULT_SETTINGS.exportPaperSize).toBe('a4');
+		const word = sanitizeSettings({
+			exportFormat: 'docx',
+			exportPaperSize: 'b5',
+			exportChapterSeparator: 'page',
+		});
+		expect(word.exportFormat).toBe('docx');
+		expect(word.exportPaperSize).toBe('b5');
+		expect(word.exportChapterSeparator).toBe('page');
+		// Stored beside plain text, a new page reads as the blank line it would set.
+		expect(
+			sanitizeSettings({ exportFormat: 'md', exportChapterSeparator: 'page' }).exportChapterSeparator,
+		).toBe('blank');
+	});
+
+	it('shows each format the rows it reads, and offers a new page only where there are pages', async () => {
+		type Row = {
+			name: string;
+			visible?: boolean | (() => boolean);
+			render?: (setting: unknown) => void;
+			control?: { key: string; options?: Record<string, string> };
+		};
+		const { tab, settings } = writableSettingTab();
+		const rows = (): Row[] => {
+			const groups = tab.getSettingDefinitions() as { heading?: string; items?: Row[] }[];
+			return groups.find((group) => group.heading === 'Export')?.items ?? [];
+		};
+		const shown = (): string[] =>
+			rows()
+				.filter((row) => row.name.length > 0)
+				.filter((row) => (typeof row.visible === 'function' ? row.visible() : row.visible !== false))
+				.map((row) => row.name);
+		/** What the hand-drawn separator row offers, and the answer it stands on. */
+		const separator = (): { options: string[]; value: string; choose: (value: string) => void } => {
+			const drawn = { options: [] as string[], value: '', choose: (_value: string): void => undefined };
+			const dropdown = {
+				addOption: (value: string) => {
+					drawn.options.push(value);
+					return dropdown;
+				},
+				setValue: (value: string) => {
+					drawn.value = value;
+					return dropdown;
+				},
+				onChange: (choose: (value: string) => void) => {
+					drawn.choose = choose;
+					return dropdown;
+				},
+			};
+			const setting = {
+				addDropdown: (build: (made: typeof dropdown) => unknown) => {
+					build(dropdown);
+					return setting;
+				},
+			};
+			rows()
+				.find((row) => row.name === 'Between notes')
+				?.render?.(setting);
+			return drawn;
+		};
+
+		expect(rows().find((row) => row.control?.key === 'exportFormat')?.control?.options).toEqual({
+			txt: 'Plain text (.txt)',
+			md: 'Markdown (.md)',
+			docx: 'Word (.docx)',
+		});
+		// Plain text chooses its own indent and blank lines, and has no paper.
+		expect(shown()).toEqual([
+			'Export folder',
+			'Export format',
+			'Preserve first-line indentation',
+			'Preserve extra paragraph spacing',
+			'Whole manuscript',
+			'Layout',
+			'Between notes',
+			'One note',
+			'Location',
+		]);
+		expect(separator().options).toEqual(['blank', 'rule', 'asterisks']);
+
+		await tab.setControlValue('exportFormat', 'docx');
+		expect(settings.exportFormat).toBe('docx');
+		// A dressed file takes both from the typography, which the page says, and chooses its paper.
+		expect(shown()).toEqual([
+			'Export folder',
+			'Export format',
+			'Typography',
+			'Paper size',
+			'Whole manuscript',
+			'Layout',
+			'Between notes',
+			'One note',
+			'Location',
+		]);
+		const typography = rows().find((row) => row.name === 'Typography');
+		expect([typography?.control, typography?.render]).toEqual([undefined, undefined]);
+		expect(rows().find((row) => row.control?.key === 'exportPaperSize')?.control?.options).toEqual({
+			a4: 'A4 (210 × 297 mm)',
+			letter: 'Letter (8.5 × 11 in)',
+			a5: 'A5 (148 × 210 mm)',
+			b5: 'B5 (182 × 257 mm)',
+		});
+		await tab.setControlValue('exportPaperSize', 'letter');
+		expect(settings.exportPaperSize).toBe('letter');
+		await tab.setControlValue('exportPaperSize', 'legal');
+		expect(settings.exportPaperSize).toBe('letter');
+
+		const paged = separator();
+		expect(paged.options).toEqual(['blank', 'rule', 'asterisks', 'page']);
+		paged.choose('page');
+		await Promise.resolve();
+		expect(settings.exportChapterSeparator).toBe('page');
+		expect(separator().value).toBe('page');
+
+		// Back to plain text, the new page goes with the pages.
+		await tab.setControlValue('exportFormat', 'txt');
+		expect(settings.exportChapterSeparator).toBe('blank');
+		expect(separator()).toMatchObject({ options: ['blank', 'rule', 'asterisks'], value: 'blank' });
+		// Any other separator is kept across a change of format.
+		await tab.setControlValue('exportChapterSeparator', 'rule');
+		await tab.setControlValue('exportFormat', 'docx');
+		expect(settings.exportChapterSeparator).toBe('rule');
 	});
 
 	it('groups the export rows by the export they shape: every one, the whole manuscript, one note', () => {
@@ -1049,6 +1176,8 @@ describe('export settings', () => {
 			'Export',
 			'Export folder',
 			'Export format',
+			'Typography',
+			'Paper size',
 			'Preserve first-line indentation',
 			'Preserve extra paragraph spacing',
 			'Whole manuscript',

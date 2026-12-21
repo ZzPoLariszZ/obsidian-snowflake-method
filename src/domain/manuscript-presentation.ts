@@ -466,6 +466,18 @@ export function fontFamilyValue(fontFamily: string): string {
 		.join(', ');
 }
 
+/**
+ * The faces a font list names, first choice first, with the generic
+ * keywords left out: what a program that is told one face at a time, and
+ * knows nothing of a list, can be given.
+ */
+export function namedFontFaces(fontFamily: string): string[] {
+	return sanitizeFontFamily(fontFamily)
+		.split(',')
+		.map((part) => part.trim())
+		.filter((part) => part.length > 0 && !GENERIC_FAMILIES.has(part.toLowerCase()));
+}
+
 /** The custom properties styles.css reads, by name. */
 export const PRESENTATION_PROPERTIES = {
 	font: '--snowflake-method-manuscript-font',

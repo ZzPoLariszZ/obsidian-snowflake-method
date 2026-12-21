@@ -1,17 +1,22 @@
 import { normalizePath } from "obsidian";
 
 import {
+  exportBlocks,
   exportFileName,
   exportProse,
   exportScriptOf,
   exportScriptOfLanguage,
   fileStem,
   isDocumentType,
+  isPlainExportFormat,
   joinChapters,
   safeFileName,
+  separatorFor,
   type DocumentType,
+  type ExportDocument,
   type ExportFormat,
   type ExportLayout,
+  type ExportNote,
   type ExportSeparator,
 } from "../domain";
 import {
@@ -21,7 +26,7 @@ import {
   type VaultRepository,
 } from "../repository";
 import { pluginWrittenRanges } from "../templates";
-import { createOrUpdatePlainFile } from "./json-store";
+import { createOrUpdateBinaryFile, createOrUpdatePlainFile } from "./json-store";
 import type { ManuscriptService } from "./manuscript-service";
 import type { ProjectRef } from "./types";
 
@@ -47,11 +52,56 @@ export type ManuscriptExportScope =
   | { kind: "segment"; path: string }
   | { kind: "passage"; name: (number: number) => string; text: string };
 
-/** One file an export will write: its path, whether it stands already, its text. */
-export interface ManuscriptExportTarget {
+/**
+ * The options as someone who writes plain files alone is told them: a
+ * dressed format reads as plain text, and a new page as the blank line
+ * plain text has in its place.
+ */
+export function plainExportOptions(
+  options: ManuscriptExportOptions,
+): ManuscriptExportOptions {
+  const format = isPlainExportFormat(options.format) ? options.format : "txt";
+  return { ...options, format, separator: separatorFor(format, options.separator) };
+}
+
+interface ExportTargetPlace {
   path: string;
+  /** Whether a file stands at the path already. */
   exists: boolean;
+}
+
+/** A file of plain text an export will write, with its text. */
+export interface PlainExportTarget extends ExportTargetPlace {
   content: string;
+}
+
+/**
+ * A dressed file an export will write. Its bytes are made when it is
+ * written and not before, so nothing is drawn while whoever asked is
+ * still deciding whether a file that stands may be written over.
+ */
+export interface DrawnExportTarget extends ExportTargetPlace {
+  render: () => Promise<ArrayBuffer>;
+}
+
+/** One file an export will write. */
+export type ManuscriptExportTarget = PlainExportTarget | DrawnExportTarget;
+
+/**
+ * What draws the files that are more than text. The service says what
+ * stands in each and where it goes, and never touches a window itself.
+ */
+export interface RichExportPort {
+  /** One document as a Word file. */
+  word(document: ExportDocument): Promise<ArrayBuffer>;
+}
+
+/** A format was asked for that nothing here can draw. */
+export class ExportFormatUnavailableError extends Error {
+  constructor(readonly format: ExportFormat) {
+    super(`Nothing here can export as "${format}".`);
+    this.name = "ExportFormatUnavailableError";
+  }
 }
 
 export interface ManuscriptExportPlan {
@@ -75,15 +125,23 @@ export class ExportOverSourceError extends Error {
 }
 
 /**
- * The manuscript as plain text files in the Vault: one note, the whole book
- * as one file, or the whole book as one file per note in a folder. The text
- * is the count's own reading of each note (`exportProse`), the same
- * extraction the word count and the analysis read through, laid out under
- * the reader's indent and spacing choices. Planning and writing are two
- * steps, so whoever asks can see which files already stand before anything
- * is written over.
+ * The manuscript as files in the Vault: one note, the whole book as one
+ * file, or the whole book as one file per note in a folder. The text is the
+ * count's own reading of each note, the same extraction the word count and
+ * the analysis read through. As plain text it is laid out under the
+ * reader's indent and spacing choices (`exportProse`). As a dressed file it
+ * is handed on in blocks (`exportBlocks`) to whoever draws that format.
+ * Planning and writing are two steps, so whoever asks can see which files
+ * already stand before anything is written over.
  */
 export class ManuscriptExportService {
+  /**
+   * Who draws the dressed formats. The plugin gives one once its windows
+   * are up, and until then, and for a format it cannot draw on this
+   * device, such an export is refused.
+   */
+  rich: RichExportPort | null = null;
+
   constructor(
     private readonly repository: VaultRepository,
     private readonly manuscript: ManuscriptService,
@@ -115,7 +173,7 @@ export class ManuscriptExportService {
     if (project !== null && this.insideProject(project, folder)) {
       throw new ExportIntoManuscriptError(folder);
     }
-    const target = (path: string, content: string): ManuscriptExportTarget => ({
+    const target = (path: string, content: string): PlainExportTarget => ({
       path,
       exists: this.repository.getFile(path) !== null,
       content,
@@ -126,6 +184,9 @@ export class ManuscriptExportService {
     const under = project === null ? "" : `${safeFileName(project.title)}/`;
     const pathFor = (name: string): string =>
       normalizePath(`${base}${under}${safeFileName(name)}.${options.format}`);
+    if (!isPlainExportFormat(options.format)) {
+      return this.planDressed(project, scope, options, base, pathFor);
+    }
     if (scope.kind === "segment") {
       const note = await this.noteText(project, scope.path, options);
       if (note.content.length === 0) return { targets: [] };
@@ -195,10 +256,116 @@ export class ManuscriptExportService {
     return { targets };
   }
 
-  /** Writes every file the plan holds, over any that stands, and answers their paths. */
+  /**
+   * The same plan for a dressed format: the same files under the same
+   * names, each holding its notes in blocks for whoever draws it. A note
+   * that says nothing makes no file and stands in none, and a note on its
+   * own or a passage has nothing between notes to say.
+   */
+  private async planDressed(
+    project: ProjectRef | null,
+    scope: ManuscriptExportScope,
+    options: ManuscriptExportOptions,
+    base: string,
+    pathFor: (name: string) => string,
+  ): Promise<ManuscriptExportPlan> {
+    const draw = this.drawer(options.format);
+    const target = (path: string, document: ExportDocument): DrawnExportTarget => ({
+      path,
+      exists: this.repository.getFile(path) !== null,
+      render: () => draw(document),
+    });
+    // The words say how they are set where no project's language does.
+    const documentOf = (
+      notes: ExportNote[],
+      words: string,
+      separator: ExportSeparator,
+    ): ExportDocument => ({
+      notes,
+      separator,
+      language: project?.locale ?? null,
+      script:
+        project === null ? exportScriptOf(words) : exportScriptOfLanguage(project.locale),
+    });
+    if (scope.kind === "segment") {
+      const { body, kind } = await this.noteBody(scope.path);
+      const blocks = exportBlocks(body, pluginWrittenRanges(body, kind));
+      if (blocks.length === 0) return { targets: [] };
+      const title = fileStem(normalizePath(scope.path));
+      const path = pathFor(this.noteFileName(project, scope.path, title));
+      return { targets: [target(path, documentOf([{ title, blocks }], body, "blank"))] };
+    }
+    if (scope.kind === "passage") {
+      const blocks = exportBlocks(scope.text, []);
+      if (blocks.length === 0) return { targets: [] };
+      let number = 1;
+      while (this.repository.getFile(pathFor(scope.name(number))) !== null) number += 1;
+      const title = scope.name(number);
+      return {
+        targets: [target(pathFor(title), documentOf([{ title, blocks }], scope.text, "blank"))],
+      };
+    }
+    if (project === null) return { targets: [] };
+    const title = safeFileName(project.title);
+    const notes: ExportNote[] = [];
+    for (const segment of await this.manuscript.listSegments(project)) {
+      const content = await this.manuscript.readSegment(segment.path);
+      notes.push({
+        title: segment.title,
+        blocks: exportBlocks(content.body, pluginWrittenRanges(content.body, "draft")),
+      });
+    }
+    if (options.layout === "single") {
+      const written = notes.filter((note) => note.blocks.length > 0);
+      if (written.length === 0) return { targets: [] };
+      return {
+        targets: [
+          target(
+            normalizePath(`${base}${title}.${options.format}`),
+            documentOf(written, "", options.separator),
+          ),
+        ],
+      };
+    }
+    const targets: DrawnExportTarget[] = [];
+    notes.forEach((note, index) => {
+      if (note.blocks.length === 0) return;
+      targets.push(
+        target(
+          normalizePath(
+            `${base}${title}/${exportFileName(
+              index,
+              notes.length,
+              safeFileName(note.title),
+              options.format,
+            )}`,
+          ),
+          documentOf([note], "", "blank"),
+        ),
+      );
+    });
+    return { targets };
+  }
+
+  /** What draws one document in the format, or a refusal where nothing here can. */
+  private drawer(format: ExportFormat): (document: ExportDocument) => Promise<ArrayBuffer> {
+    const port = this.rich;
+    if (port !== null && format === "docx") return (document) => port.word(document);
+    throw new ExportFormatUnavailableError(format);
+  }
+
+  /**
+   * Writes every file the plan holds, over any that stands, and answers
+   * their paths. A dressed file is drawn here, one at a time, and written
+   * before the next is drawn.
+   */
   async write(plan: ManuscriptExportPlan): Promise<string[]> {
     for (const target of plan.targets) {
-      await createOrUpdatePlainFile(this.repository, target.path, target.content);
+      if ("render" in target) {
+        await createOrUpdateBinaryFile(this.repository, target.path, await target.render());
+      } else {
+        await createOrUpdatePlainFile(this.repository, target.path, target.content);
+      }
     }
     return plan.targets.map((target) => target.path);
   }

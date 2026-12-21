@@ -133,6 +133,24 @@ describe('the manuscript written out to a file', () => {
 		expect(golden.host.editors.filter((line) => line.startsWith('release'))).toEqual([]);
 	});
 
+	it('writes plain text where the author exports as Word, a blank line where theirs is a new page', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		golden.host.state.exporting = { ...golden.host.state.exporting, format: 'docx', separator: 'page' };
+		// The contract names two formats and three separators, and the settings are told inside it.
+		const told = bodyOf((await ok(golden, 'getSettings', {}))['export']);
+		expect([told['format'], told['separator']]).toEqual(['txt', 'blank']);
+		expect(await ok(golden, 'exportManuscript', P, {})).toEqual({ written: [`${EXPORTS}/North Wind.txt`], unchanged: [] });
+		const whole = text(golden, `${EXPORTS}/North Wind.txt`);
+		expect([whole.includes('The clock stopped at midnight.'), whole.includes('Nobody asked why.')]).toEqual([true, true]);
+		// A caller that names a format of its own still gets it.
+		expect(await ok(golden, 'exportManuscript', P, { format: 'md', separator: 'rule' })).toEqual({
+			written: [`${EXPORTS}/North Wind.md`],
+			unchanged: [],
+		});
+		expect(text(golden, `${EXPORTS}/North Wind.md`)).toContain('----------');
+	});
+
 	it('writes one note, or a file a note, in a folder below the export folder', async () => {
 		const golden = await createGolden();
 		const P = { projectId: golden.project.id };

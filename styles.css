@@ -7268,6 +7268,25 @@ body {
 	);
 }
 
+/* The page a dressed export measures its look from: the stream's rendered
+   half stood up out of sight, so a Word file, a PDF and an image are told
+   the same sizes the stream shows. Laid out, since a size is only a number
+   once it is, and kept off the screen and out of everything's way. */
+.snowflake-method-export-probe {
+	position: fixed;
+	inset-block-start: 0;
+	inset-inline-start: -200vw;
+	visibility: hidden;
+	pointer-events: none;
+	contain: layout style;
+}
+
+/* As wide as the stream's text column is, whoever set it. */
+.snowflake-method-export-probe-column {
+	width: var(--snowflake-method-manuscript-width, var(--file-line-width));
+	height: 0;
+}
+
 /* Entity mentions, both halves in one dress: the editor's mark decorations
    and the rendered wrap write the same classes. Said by the letters
    themselves -- color and underline, nothing that measures -- because the

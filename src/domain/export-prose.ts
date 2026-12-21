@@ -8,8 +8,8 @@
  * never does: a hard break as the line it draws, and an entity as the
  * character it spells. Over that text, a line pass: paragraphs begin with the
  * manuscript's indent, or not; blank lines stay as written, or go. Headings
- * survive as their words alone, never indented, in both formats: the format
- * chooses the file's name and nothing about its text.
+ * survive as their words alone, never indented, in both plain formats: there
+ * the format chooses the file's name and nothing about its text.
  *
  * The same reading in blocks -- `exportBlocks` -- is what the formats that
  * dress their text are made from: each paragraph and heading as the grammar
@@ -25,10 +25,16 @@ import { proseShape, type CountableRange } from './markdown-scan';
 import { scriptSplit } from './text-length';
 import type { ProjectLanguage } from './types';
 
-export const EXPORT_FORMATS = ['md', 'txt'] as const;
+export const EXPORT_FORMATS = ['md', 'txt', 'docx'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export function isExportFormat(value: unknown): value is ExportFormat {
-	return value === 'md' || value === 'txt';
+	return (EXPORT_FORMATS as readonly unknown[]).includes(value);
+}
+
+/** The formats that are words alone, where the format is the file's ending and nothing else. */
+export type PlainExportFormat = 'md' | 'txt';
+export function isPlainExportFormat(format: ExportFormat): format is PlainExportFormat {
+	return format === 'md' || format === 'txt';
 }
 
 export const EXPORT_LAYOUTS = ['single', 'folder'] as const;
@@ -38,12 +44,26 @@ export function isExportLayout(value: unknown): value is ExportLayout {
 	return value === 'single' || value === 'folder';
 }
 
-export const EXPORT_SEPARATORS = ['blank', 'rule', 'asterisks'] as const;
-/** What stands between two notes in a single file. */
+export const EXPORT_SEPARATORS = ['blank', 'rule', 'asterisks', 'page'] as const;
+/**
+ * What stands between two notes in a single file. A new page is a choice
+ * only a format with pages can keep: plain text reads it as a blank line.
+ */
 export type ExportSeparator = (typeof EXPORT_SEPARATORS)[number];
 export function isExportSeparator(value: unknown): value is ExportSeparator {
-	return value === 'blank' || value === 'rule' || value === 'asterisks';
+	return (EXPORT_SEPARATORS as readonly unknown[]).includes(value);
 }
+
+/** The separator a format can keep: a new page asked of plain text is the blank line. */
+export function separatorFor(format: ExportFormat, separator: ExportSeparator): ExportSeparator {
+	return separator === 'page' && isPlainExportFormat(format) ? 'blank' : separator;
+}
+
+/** The line a separator writes between two notes, where it writes one. */
+export const SEPARATOR_LINES: Readonly<Record<'rule' | 'asterisks', string>> = {
+	rule: '----------',
+	asterisks: '* * *',
+};
 
 export interface ExportProseOptions {
 	/**
@@ -391,11 +411,9 @@ export function joinChapters(
 ): string {
 	const parts = chapters.filter((chapter) => chapter.length > 0);
 	const between =
-		separator === 'rule'
-			? '\n----------\n\n'
-			: separator === 'asterisks'
-				? '\n* * *\n\n'
-				: '\n';
+		separator === 'rule' || separator === 'asterisks'
+			? `\n${SEPARATOR_LINES[separator]}\n\n`
+			: '\n';
 	return parts.join(between);
 }
 

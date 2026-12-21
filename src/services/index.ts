@@ -19,6 +19,7 @@ export * from "./import-store";
 export * from "./json-document-store";
 export * from "./json-record-store";
 export * from "./margin-records";
+export * from "./deflate";
 export * from "./manuscript-export";
 export * from "./manuscript-service";
 export * from "./manuscript-analysis";

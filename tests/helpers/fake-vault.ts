@@ -213,6 +213,18 @@ export class FakeVault {
     return file;
   }
 
+  /** Writes a file of bytes over, as `Vault.modifyBinary` does: the bytes replace whatever stood there. */
+  async modifyBinary(file: TFile, data: ArrayBuffer): Promise<void> {
+    const held = this.nodes.get(file.path);
+    if (held === undefined || !("extension" in held)) throw new Error(`Missing file: ${file.path}`);
+    this.contents.delete(file.path);
+    this.binaryContents.set(file.path, data);
+    this.tick += 1;
+    held.stat.mtime = this.tick;
+    held.stat.size = data.byteLength;
+    this.fire("modify", held);
+  }
+
   async readBinary(file: TFile): Promise<ArrayBuffer> {
     const held = this.binaryContents.get(file.path);
     if (held !== undefined) return held;

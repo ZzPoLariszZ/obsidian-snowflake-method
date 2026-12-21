@@ -50,7 +50,10 @@ import {
 	isChapterNumberingStyle,
 	isExportFormat,
 	isExportLayout,
+	isExportPaper,
 	isExportSeparator,
+	isPlainExportFormat,
+	separatorFor,
 	isMentionHighlightMode,
 	isMilestoneInterval,
 	isMilestoneMode,
@@ -88,6 +91,7 @@ import {
 	type ChapterNumberRule,
 	type ExportFormat,
 	type ExportLayout,
+	type ExportPaper,
 	type ExportSeparator,
 	type ExplorerOrders,
 	type MentionHighlightMode,
@@ -261,6 +265,8 @@ export interface SnowflakeSettings {
 	/** The Vault folder exports go under; empty for the folder beside the projects. */
 	exportFolder: string;
 	exportFormat: ExportFormat;
+	/** The sheet a format with pages is set on. */
+	exportPaperSize: ExportPaper;
 	/** Begin every exported paragraph with the manuscript's indent. */
 	exportIndent: boolean;
 	/** Keep the blank lines between exported paragraphs as written. */
@@ -467,6 +473,7 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	manuscriptChapterNumberRules: [],
 	exportFolder: '',
 	exportFormat: 'txt',
+	exportPaperSize: 'a4',
 	exportIndent: true,
 	exportParagraphSpacing: false,
 	exportManuscriptLayout: 'single',
@@ -581,6 +588,7 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'manuscriptChapterNumberRules',
 	'exportFolder',
 	'exportFormat',
+	'exportPaperSize',
 	'exportIndent',
 	'exportParagraphSpacing',
 	'exportManuscriptLayout',
@@ -767,6 +775,10 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 		raw.dialogueQuotesCorner === false &&
 		raw.dialogueQuotesWhite === false;
 
+	const exportFormat = isExportFormat(raw.exportFormat)
+		? raw.exportFormat
+		: DEFAULT_SETTINGS.exportFormat;
+
 	return {
 		settingsSchemaVersion: 6,
 		projectRoot,
@@ -854,9 +866,10 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 			typeof raw.exportFolder === 'string'
 				? normalizeProjectRoot(raw.exportFolder)
 				: DEFAULT_SETTINGS.exportFolder,
-		exportFormat: isExportFormat(raw.exportFormat)
-			? raw.exportFormat
-			: DEFAULT_SETTINGS.exportFormat,
+		exportFormat,
+		exportPaperSize: isExportPaper(raw.exportPaperSize)
+			? raw.exportPaperSize
+			: DEFAULT_SETTINGS.exportPaperSize,
 		exportIndent:
 			typeof raw.exportIndent === 'boolean'
 				? raw.exportIndent
@@ -868,8 +881,9 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 		exportManuscriptLayout: isExportLayout(raw.exportManuscriptLayout)
 			? raw.exportManuscriptLayout
 			: DEFAULT_SETTINGS.exportManuscriptLayout,
+		// A new page is kept only beside a format that has pages.
 		exportChapterSeparator: isExportSeparator(raw.exportChapterSeparator)
-			? raw.exportChapterSeparator
+			? separatorFor(exportFormat, raw.exportChapterSeparator)
 			: DEFAULT_SETTINGS.exportChapterSeparator,
 		manuscriptTypewriter:
 			typeof raw.manuscriptTypewriter === 'boolean'
@@ -2514,10 +2528,13 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 					},
 				],
 			},
-			// What leaves the Vault as plain text, and how it is laid out on the
-			// way out. Its own section: an export is neither the plugin's manner
-			// nor the manuscript's dress. The rows every export reads stand
-			// first, then a group for each kind of export: the whole manuscript,
+			// What leaves the Vault as a file of its own, and how it is laid
+			// out on the way out. Its own section: an export is neither the
+			// plugin's manner nor the manuscript's dress. The rows every export
+			// reads stand first, each shown beside the formats that read it:
+			// plain text chooses its indent and its blank lines here, and a
+			// dressed format takes both from the typography and chooses its
+			// paper. Then a group for each kind of export: the whole manuscript,
 			// and one note on its own.
 			{
 				type: 'group',
@@ -2541,12 +2558,37 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							options: {
 								txt: this.t('settings.exportFormat.txt'),
 								md: this.t('settings.exportFormat.md'),
+								docx: this.t('settings.exportFormat.docx'),
+							},
+						},
+					},
+					// Says where a dressed file's look comes from, in the place
+					// where plain text has its two rows. Nothing to choose.
+					{
+						name: this.t('settings.exportTypography.name'),
+						desc: this.t('settings.exportTypography.desc'),
+						visible: () => !isPlainExportFormat(this.owner.settings.exportFormat),
+					},
+					{
+						name: this.t('settings.exportPaperSize.name'),
+						desc: this.t('settings.exportPaperSize.desc'),
+						visible: () => !isPlainExportFormat(this.owner.settings.exportFormat),
+						control: {
+							type: 'dropdown',
+							key: 'exportPaperSize',
+							defaultValue: DEFAULT_SETTINGS.exportPaperSize,
+							options: {
+								a4: this.t('settings.exportPaperSize.a4'),
+								letter: this.t('settings.exportPaperSize.letter'),
+								a5: this.t('settings.exportPaperSize.a5'),
+								b5: this.t('settings.exportPaperSize.b5'),
 							},
 						},
 					},
 					{
 						name: this.t('settings.exportIndent.name'),
 						desc: this.lines('settings.exportIndent.desc'),
+						visible: () => isPlainExportFormat(this.owner.settings.exportFormat),
 						control: {
 							type: 'toggle',
 							key: 'exportIndent',
@@ -2556,6 +2598,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 					{
 						name: this.t('settings.exportParagraphSpacing.name'),
 						desc: this.lines('settings.exportParagraphSpacing.desc'),
+						visible: () => isPlainExportFormat(this.owner.settings.exportFormat),
 						control: {
 							type: 'toggle',
 							key: 'exportParagraphSpacing',
@@ -2587,15 +2630,11 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 						// Only a single file has anything between its notes, so the
 						// row stands only while that is the layout.
 						visible: () => this.owner.settings.exportManuscriptLayout === 'single',
-						control: {
-							type: 'dropdown',
-							key: 'exportChapterSeparator',
-							defaultValue: DEFAULT_SETTINGS.exportChapterSeparator,
-							options: {
-								blank: this.t('settings.exportChapterSeparator.blank'),
-								rule: this.t('settings.exportChapterSeparator.rule'),
-								asterisks: this.t('settings.exportChapterSeparator.asterisks'),
-							},
+						// Drawn by hand: what it offers follows the format, and
+						// the page draws a declared dropdown again only when
+						// its own answer has changed.
+						render: (setting) => {
+							this.renderChapterSeparator(setting);
 						},
 					},
 					// One note on its own: a chapter from its header in the stream
@@ -3737,6 +3776,24 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 	}
 
 	/**
+	 * What stands between two notes of a single file. A new page is offered
+	 * beside the formats that have pages and beside no other, so plain text
+	 * is never shown a choice it would read as a blank line.
+	 */
+	private renderChapterSeparator(setting: Setting): void {
+		const paged = !isPlainExportFormat(this.owner.settings.exportFormat);
+		setting.addDropdown((dropdown) => {
+			dropdown.addOption('blank', this.t('settings.exportChapterSeparator.blank'));
+			dropdown.addOption('rule', this.t('settings.exportChapterSeparator.rule'));
+			dropdown.addOption('asterisks', this.t('settings.exportChapterSeparator.asterisks'));
+			if (paged) dropdown.addOption('page', this.t('settings.exportChapterSeparator.page'));
+			dropdown.setValue(this.owner.settings.exportChapterSeparator).onChange((value) => {
+				void this.setControlValue('exportChapterSeparator', value);
+			});
+		});
+	}
+
+	/**
 	 * The export folder, asked for with the project root's field. An empty
 	 * box is the folder beside the projects, which the placeholder names, so
 	 * the empty string reads as nothing rather than as the vault root, and
@@ -3990,7 +4047,19 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 				}
 				break;
 			case 'exportFormat':
-				if (isExportFormat(value)) this.owner.settings.exportFormat = value;
+				if (isExportFormat(value)) {
+					this.owner.settings.exportFormat = value;
+					// A new page does not outlive the formats that have pages.
+					this.owner.settings.exportChapterSeparator = separatorFor(
+						value,
+						this.owner.settings.exportChapterSeparator,
+					);
+					// The rows a format reads follow the format at once.
+					this.update();
+				}
+				break;
+			case 'exportPaperSize':
+				if (isExportPaper(value)) this.owner.settings.exportPaperSize = value;
 				break;
 			case 'exportIndent':
 				if (typeof value === 'boolean') this.owner.settings.exportIndent = value;

@@ -8,6 +8,8 @@ import {
 	isExportFormat,
 	isExportLayout,
 	isExportSeparator,
+	isPlainExportFormat,
+	separatorFor,
 	joinChapters,
 	type ExportProseOptions,
 } from '../../src/domain';
@@ -254,10 +256,30 @@ describe('naming the files', () => {
 
 	it('knows its options', () => {
 		expect(isExportFormat('md')).toBe(true);
-		expect(isExportFormat('docx')).toBe(false);
+		expect(isExportFormat('docx')).toBe(true);
+		expect(isExportFormat('rtf')).toBe(false);
+		expect(isExportFormat(undefined)).toBe(false);
 		expect(isExportLayout('folder')).toBe(true);
 		expect(isExportLayout('zip')).toBe(false);
 		expect(isExportSeparator('asterisks')).toBe(true);
+		expect(isExportSeparator('page')).toBe(true);
 		expect(isExportSeparator('title')).toBe(false);
+	});
+
+	it('tells the formats that are words alone from the dressed ones', () => {
+		expect(isPlainExportFormat('txt')).toBe(true);
+		expect(isPlainExportFormat('md')).toBe(true);
+		expect(isPlainExportFormat('docx')).toBe(false);
+	});
+
+	it('keeps a new page only beside a format that has pages', () => {
+		expect(separatorFor('docx', 'page')).toBe('page');
+		expect(separatorFor('txt', 'page')).toBe('blank');
+		expect(separatorFor('md', 'page')).toBe('blank');
+		expect(separatorFor('txt', 'rule')).toBe('rule');
+		expect(separatorFor('docx', 'asterisks')).toBe('asterisks');
+		// Plain text asked for a new page all the same sets the blank line.
+		expect(joinChapters(['One\n', 'Two\n'], 'page')).toBe(joinChapters(['One\n', 'Two\n'], 'blank'));
+		expect(joinChapters(['One\n', 'Two\n'], 'page')).toBe('One\n\nTwo\n');
 	});
 });

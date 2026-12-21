@@ -47,6 +47,15 @@ describe('what the plugin hangs on the app as it starts', () => {
 		);
 	});
 
+	it('draws the dressed exports, and tells a caller the author\u2019s choices as plain text keeps them', () => {
+		// The service says what stands in a Word file and never touches a
+		// window: without this line every such export is refused.
+		expect(main).toContain('this.projects.exporter.rich = this.richExportPort();');
+		// The local API writes plain files alone, and its contract names no
+		// other format: what it is told must never be one.
+		expect(main).toContain('exportDefaults: () => plainExportOptions(this.exportOptions()),');
+	});
+
 	it('hears the index read a note again, for the snapshots and for the dashboards', () => {
 		for (const event of ['changed', 'deleted']) {
 			expect(main).toContain(

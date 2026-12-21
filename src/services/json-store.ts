@@ -66,6 +66,26 @@ export async function createOrUpdatePlainFile(
 	await repository.updatePlainFile(path, () => content);
 }
 
+/**
+ * The same for a file of bytes: made, or written over where one came to
+ * stand at its path in the meantime.
+ */
+export async function createOrUpdateBinaryFile(
+	repository: VaultRepository,
+	path: string,
+	data: ArrayBuffer,
+): Promise<void> {
+	if (repository.getFile(path) === null) {
+		try {
+			await repository.createBinaryFile(path, data);
+			return;
+		} catch (error) {
+			if (repository.getFile(path) === null) throw error;
+		}
+	}
+	await repository.updateBinaryFile(path, data);
+}
+
 /** What a reader keeps of each file: the stamp it was parsed at, and the parse. */
 export type StampedMemo<T> = Map<string, { stamp: string; file: T | null }>;
 

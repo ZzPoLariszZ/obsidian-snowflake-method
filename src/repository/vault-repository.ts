@@ -639,6 +639,25 @@ export class VaultRepository {
     return this.tracked(() => this.vault.create(destination, content));
   }
 
+  /**
+   * Makes a file of bytes, such as an exported document, in a folder made
+   * for it where there is none. Something standing at the path is refused.
+   */
+  async createBinaryFile(path: string, data: ArrayBuffer): Promise<TFile> {
+    const requestedPath = this.normalize(path);
+    await this.ensureFolder(parentOf(requestedPath));
+    if (this.get(requestedPath)) throw new PathConflictError(requestedPath);
+    return this.tracked(() => this.vault.createBinary(requestedPath, data));
+  }
+
+  /** Writes a file of bytes over, whole. */
+  async updateBinaryFile(path: string, data: ArrayBuffer): Promise<void> {
+    const normalized = this.normalize(path);
+    const file = this.getFile(normalized);
+    if (!file) throw new ManagedFileNotFoundError(normalized);
+    await this.tracked(() => this.vault.modifyBinary(file, data));
+  }
+
   async replaceManagedFile(
     path: string,
     template: MarkdownTemplate,

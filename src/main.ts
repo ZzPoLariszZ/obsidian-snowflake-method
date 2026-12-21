@@ -172,6 +172,8 @@ import {
 	OBS_DOWNLOAD_PAGE,
 	sanitizeLocalApiPreferences,
 	type LocalApiPreferences,
+	docxFile,
+	type ExportLook,
 } from './domain';
 import { intlLocaleOf, resolveGlobalLocale, resolveLocale, t as translate } from './i18n';
 import { numberFormat } from './i18n/numbers';
@@ -224,10 +226,14 @@ import {
 	type SceneMoveTarget,
 	sessionClockMs,
 	SnowflakeProjectService,
+	ExportFormatUnavailableError,
 	ExportIntoManuscriptError,
 	ExportOverSourceError,
+	deflateRaw,
+	plainExportOptions,
 	projectExportRoot,
 	type ManuscriptExportOptions,
+	type RichExportPort,
 	type CanvasExportPlan,
 	type ManuscriptExportPlan,
 	type ManuscriptExportScope,
@@ -374,6 +380,7 @@ import {
 	type NoteMentionFeed,
 } from './ui/note-mentions';
 import { NotePresentation, type DressableNote } from './ui/note-presentation';
+import { measureExportLook } from './ui/export-look';
 import { NoteToolbars, type ToolbarNote } from './ui/note-toolbar';
 import { PROSE_BOX_CLASS, isProseBox, proseBoxSelection, proseBoxText } from './ui/prose-box';
 import type { EditorState } from '@codemirror/state';
@@ -1477,6 +1484,9 @@ export default class SnowflakeMethodPlugin
 				},
 			},
 		);
+		// The service says what stands in a dressed export and where it goes.
+		// What draws one needs a window, and the windows are here.
+		this.projects.exporter.rich = this.richExportPort();
 		// The vault's changes are counted from here on, twice over. While the
 		// repository's count stands still the project service keeps what it
 		// worked out from the tree, and while the host's own stands still a
@@ -6127,7 +6137,9 @@ export default class SnowflakeMethodPlugin
 				});
 				return report;
 			},
-			exportDefaults: () => this.exportOptions(),
+			// A caller writes plain files alone, so it is told the author's
+			// choices as plain text keeps them.
+			exportDefaults: () => plainExportOptions(this.exportOptions()),
 			settings: () => this.settingsForCaller(),
 			changeSettings: (change) => this.changeSettingsForCaller(change),
 			startSession: (project, start) => this.startSessionForCaller(project, start),
@@ -9705,6 +9717,32 @@ export default class SnowflakeMethodPlugin
 		};
 	}
 
+	/**
+	 * The look a dressed export wears: the typography as the page shows it
+	 * now, measured in the main window at the moment a file is drawn.
+	 */
+	private exportLook(): ExportLook {
+		return measureExportLook(
+			this.app.workspace.containerEl.doc,
+			this.manuscriptPresentation(),
+		);
+	}
+
+	/** What draws the dressed formats for the export service. */
+	private richExportPort(): RichExportPort {
+		return {
+			word: async (document) => {
+				const file = await docxFile(
+					document,
+					this.exportLook(),
+					this.settings.exportPaperSize,
+					deflateRaw,
+				);
+				return file.buffer;
+			},
+		};
+	}
+
 	async exportManuscript(projectPath: string | null): Promise<void> {
 		const project = await this.resolveProject(projectPath);
 		if (project === null) return;
@@ -9820,7 +9858,9 @@ export default class SnowflakeMethodPlugin
 	 * Plans, asks once about the files that already stand, writes, and says
 	 * where, in the project's language, or the plugin's own for a note of no
 	 * project. A folder inside the project is refused before anything is
-	 * planned, because a file written there would read as a note.
+	 * planned, because a file written there would read as a note. A dressed
+	 * file is drawn as it is written, which takes a moment, so a notice
+	 * stands while it lasts.
 	 */
 	private async runExport(
 		project: ProjectSnapshot | null,
@@ -9840,6 +9880,10 @@ export default class SnowflakeMethodPlugin
 				new Notice(t('errors.exportOverSource', { path: error.path }));
 				return;
 			}
+			if (error instanceof ExportFormatUnavailableError) {
+				new Notice(t('errors.exportFormatUnavailable'));
+				return;
+			}
 			throw error;
 		}
 		if (plan.targets.length === 0) {
@@ -9855,7 +9899,22 @@ export default class SnowflakeMethodPlugin
 			);
 			if (!agreed) return;
 		}
-		const written = await this.projects.exporter.write(plan);
+		const drawing = plan.targets.some((target) => 'render' in target)
+			? new Notice(t('messages.exporting'), 0)
+			: null;
+		let written: string[];
+		try {
+			written = await this.projects.exporter.write(plan);
+		} catch (error) {
+			// A file that could not be drawn is said, and not left as a
+			// notice that never goes away.
+			if (drawing === null) throw error;
+			console.error('Snowflake: an export could not be drawn', error);
+			new Notice(t('errors.exportFailed'));
+			return;
+		} finally {
+			drawing?.hide();
+		}
 		const first = written[0] ?? '';
 		new Notice(
 			written.length === 1
@@ -12500,8 +12559,9 @@ export default class SnowflakeMethodPlugin
 			name: this.globalT('commands.manuscriptBackToAnchor'),
 			checkCallback: inStream((view) => view.goToAnchor()),
 		});
-		// The manuscript as plain text: the whole book from the stream, and the
-		// note the page is centred on, written or copied.
+		// The manuscript exported in the format the settings name: the whole
+		// book from the stream, and the note the page is centred on, written,
+		// or copied as plain text.
 		this.addCommand({
 			id: 'export-manuscript',
 			name: this.globalT('commands.exportManuscript'),
