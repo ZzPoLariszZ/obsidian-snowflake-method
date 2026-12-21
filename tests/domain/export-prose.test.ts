@@ -8,6 +8,7 @@ import {
 	isExportFormat,
 	isExportLayout,
 	isExportSeparator,
+	isPagedExportFormat,
 	isPlainExportFormat,
 	separatorFor,
 	joinChapters,
@@ -257,6 +258,7 @@ describe('naming the files', () => {
 	it('knows its options', () => {
 		expect(isExportFormat('md')).toBe(true);
 		expect(isExportFormat('docx')).toBe(true);
+		expect(isExportFormat('pdf')).toBe(true);
 		expect(isExportFormat('rtf')).toBe(false);
 		expect(isExportFormat(undefined)).toBe(false);
 		expect(isExportLayout('folder')).toBe(true);
@@ -270,10 +272,17 @@ describe('naming the files', () => {
 		expect(isPlainExportFormat('txt')).toBe(true);
 		expect(isPlainExportFormat('md')).toBe(true);
 		expect(isPlainExportFormat('docx')).toBe(false);
+		expect(isPlainExportFormat('pdf')).toBe(false);
+		// The formats set on paper are the ones with a paper size and pages to begin.
+		expect(isPagedExportFormat('docx')).toBe(true);
+		expect(isPagedExportFormat('pdf')).toBe(true);
+		expect(isPagedExportFormat('txt')).toBe(false);
+		expect(isPagedExportFormat('md')).toBe(false);
 	});
 
 	it('keeps a new page only beside a format that has pages', () => {
 		expect(separatorFor('docx', 'page')).toBe('page');
+		expect(separatorFor('pdf', 'page')).toBe('page');
 		expect(separatorFor('txt', 'page')).toBe('blank');
 		expect(separatorFor('md', 'page')).toBe('blank');
 		expect(separatorFor('txt', 'rule')).toBe('rule');

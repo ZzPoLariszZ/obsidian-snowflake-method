@@ -25,7 +25,7 @@ import { proseShape, type CountableRange } from './markdown-scan';
 import { scriptSplit } from './text-length';
 import type { ProjectLanguage } from './types';
 
-export const EXPORT_FORMATS = ['md', 'txt', 'docx'] as const;
+export const EXPORT_FORMATS = ['md', 'txt', 'docx', 'pdf'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export function isExportFormat(value: unknown): value is ExportFormat {
 	return (EXPORT_FORMATS as readonly unknown[]).includes(value);
@@ -35,6 +35,12 @@ export function isExportFormat(value: unknown): value is ExportFormat {
 export type PlainExportFormat = 'md' | 'txt';
 export function isPlainExportFormat(format: ExportFormat): format is PlainExportFormat {
 	return format === 'md' || format === 'txt';
+}
+
+/** The formats set on sheets of paper, which have a paper size to choose and pages to begin. */
+export type PagedExportFormat = 'docx' | 'pdf';
+export function isPagedExportFormat(format: ExportFormat): format is PagedExportFormat {
+	return format === 'docx' || format === 'pdf';
 }
 
 export const EXPORT_LAYOUTS = ['single', 'folder'] as const;
@@ -47,16 +53,16 @@ export function isExportLayout(value: unknown): value is ExportLayout {
 export const EXPORT_SEPARATORS = ['blank', 'rule', 'asterisks', 'page'] as const;
 /**
  * What stands between two notes in a single file. A new page is a choice
- * only a format with pages can keep: plain text reads it as a blank line.
+ * only a format with pages can keep: any other reads it as a blank line.
  */
 export type ExportSeparator = (typeof EXPORT_SEPARATORS)[number];
 export function isExportSeparator(value: unknown): value is ExportSeparator {
 	return (EXPORT_SEPARATORS as readonly unknown[]).includes(value);
 }
 
-/** The separator a format can keep: a new page asked of plain text is the blank line. */
+/** The separator a format can keep: a new page asked of a format with no pages is the blank line. */
 export function separatorFor(format: ExportFormat, separator: ExportSeparator): ExportSeparator {
-	return separator === 'page' && isPlainExportFormat(format) ? 'blank' : separator;
+	return separator === 'page' && !isPagedExportFormat(format) ? 'blank' : separator;
 }
 
 /** The line a separator writes between two notes, where it writes one. */

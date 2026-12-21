@@ -346,6 +346,7 @@ export const en = {
 	'settings.exportFormat.md': 'Markdown (.md)',
 	'settings.exportFormat.txt': 'Plain text (.txt)',
 	'settings.exportFormat.docx': 'Word (.docx)',
+	'settings.exportFormat.pdf': 'PDF (.pdf)',
 	'settings.exportTypography.name': 'Typography',
 	'settings.exportTypography.desc':
 		'Follows the typography settings. Headings, bold and italics are kept.',

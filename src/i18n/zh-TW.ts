@@ -304,6 +304,7 @@ export const zhTW = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportFormat.md': 'Markdown（.md）',
 	'settings.exportFormat.txt': '純文字（.txt）',
 	'settings.exportFormat.docx': 'Word（.docx）',
+	'settings.exportFormat.pdf': 'PDF（.pdf）',
 	'settings.exportTypography.name': '排版',
 	'settings.exportTypography.desc': '遵循排版設定。保留標題、粗體和斜體。',
 	'settings.exportPaperSize.name': '紙張大小',

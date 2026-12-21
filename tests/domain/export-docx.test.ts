@@ -20,6 +20,7 @@ const lookOf = (over: Partial<ManuscriptPresentation> = {}): ExportLook =>
 	resolveExportLook({ ...DEFAULT_MANUSCRIPT_PRESENTATION, ...over }, null);
 
 const documentOf = (bodies: string[], over: Partial<ExportDocument> = {}): ExportDocument => ({
+	title: 'Book',
 	notes: bodies.map((body, index) => ({
 		title: `Note ${String(index + 1)}`,
 		blocks: exportBlocks(body, []),

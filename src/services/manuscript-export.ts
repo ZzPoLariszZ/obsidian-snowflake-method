@@ -94,6 +94,11 @@ export type ManuscriptExportTarget = PlainExportTarget | DrawnExportTarget;
 export interface RichExportPort {
   /** One document as a Word file. */
   word(document: ExportDocument): Promise<ArrayBuffer>;
+  /**
+   * One document as a PDF, or null where this device has nothing to print
+   * with: a phone or a tablet, or a desktop whose shell cannot be reached.
+   */
+  pdf: ((document: ExportDocument) => Promise<ArrayBuffer>) | null;
 }
 
 /** A format was asked for that nothing here can draw. */
@@ -277,10 +282,12 @@ export class ManuscriptExportService {
     });
     // The words say how they are set where no project's language does.
     const documentOf = (
+      title: string,
       notes: ExportNote[],
       words: string,
       separator: ExportSeparator,
     ): ExportDocument => ({
+      title,
       notes,
       separator,
       language: project?.locale ?? null,
@@ -293,7 +300,9 @@ export class ManuscriptExportService {
       if (blocks.length === 0) return { targets: [] };
       const title = fileStem(normalizePath(scope.path));
       const path = pathFor(this.noteFileName(project, scope.path, title));
-      return { targets: [target(path, documentOf([{ title, blocks }], body, "blank"))] };
+      return {
+        targets: [target(path, documentOf(title, [{ title, blocks }], body, "blank"))],
+      };
     }
     if (scope.kind === "passage") {
       const blocks = exportBlocks(scope.text, []);
@@ -302,7 +311,9 @@ export class ManuscriptExportService {
       while (this.repository.getFile(pathFor(scope.name(number))) !== null) number += 1;
       const title = scope.name(number);
       return {
-        targets: [target(pathFor(title), documentOf([{ title, blocks }], scope.text, "blank"))],
+        targets: [
+          target(pathFor(title), documentOf(title, [{ title, blocks }], scope.text, "blank")),
+        ],
       };
     }
     if (project === null) return { targets: [] };
@@ -322,7 +333,7 @@ export class ManuscriptExportService {
         targets: [
           target(
             normalizePath(`${base}${title}.${options.format}`),
-            documentOf(written, "", options.separator),
+            documentOf(project.title, written, "", options.separator),
           ),
         ],
       };
@@ -340,7 +351,7 @@ export class ManuscriptExportService {
               options.format,
             )}`,
           ),
-          documentOf([note], "", "blank"),
+          documentOf(note.title, [note], "", "blank"),
         ),
       );
     });
@@ -350,7 +361,11 @@ export class ManuscriptExportService {
   /** What draws one document in the format, or a refusal where nothing here can. */
   private drawer(format: ExportFormat): (document: ExportDocument) => Promise<ArrayBuffer> {
     const port = this.rich;
-    if (port !== null && format === "docx") return (document) => port.word(document);
+    if (port !== null) {
+      if (format === "docx") return (document) => port.word(document);
+      const print = format === "pdf" ? port.pdf : null;
+      if (print !== null) return print;
+    }
     throw new ExportFormatUnavailableError(format);
   }
 

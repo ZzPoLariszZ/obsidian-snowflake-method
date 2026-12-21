@@ -332,6 +332,10 @@ describe("ManuscriptExportService, dressed formats", () => {
         drawn.push(document);
         return bytes(`word ${String(drawn.length)}`);
       },
+      pdf: async (document) => {
+        drawn.push(document);
+        return bytes(`pdf ${String(drawn.length)}`);
+      },
     };
   });
 
@@ -375,6 +379,8 @@ describe("ManuscriptExportService, dressed formats", () => {
       { text: " words." },
     ]);
     expect([document.separator, document.language, document.script]).toEqual(["page", "en", "latin"]);
+    // The one file of a manuscript goes by the project's name.
+    expect(document.title).toBe("Novel");
   });
 
   it("writes over a file that stands, and says so first", async () => {
@@ -408,6 +414,8 @@ describe("ManuscriptExportService, dressed formats", () => {
     ]);
     // One note has nothing between notes to say.
     expect(drawn.map((document) => document.separator)).toEqual(["blank", "blank"]);
+    // A file of one note goes by the note's name, without the number its file is listed under.
+    expect(drawn.map((document) => document.title)).toEqual(["Draft", "Two"]);
   });
 
   it("plans one note on its own and a passage, under the project's name", async () => {
@@ -423,10 +431,12 @@ describe("ManuscriptExportService, dressed formats", () => {
     ]);
     await service.exporter.write(note);
     await service.exporter.write(passage);
-    expect(said(drawn[0] ?? { notes: [], separator: "blank", language: null, script: "latin" })).toEqual([
-      ["One", "First bold words. / Same paragraph."],
-    ]);
+    const whole = drawn[0];
+    if (whole === undefined) throw new Error("nothing was drawn");
+    expect(said(whole)).toEqual([["One", "First bold words. / Same paragraph."]]);
     expect(drawn[1]?.notes[0]?.title).toBe("Draft (excerpt 1)");
+    // A note and a passage go by their own names.
+    expect(drawn.map((document) => document.title)).toEqual(["Draft", "Draft (excerpt 1)"]);
     expect(drawn[1]?.notes[0]?.blocks[0]?.lines[0]?.runs).toEqual([
       { text: "Only " },
       { text: "these", italic: true },
@@ -477,7 +487,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     );
     expect(loose.targets.map((target) => target.path)).toEqual(["Out/随笔.docx"]);
     await service.exporter.write(loose);
-    expect([drawn[0]?.language, drawn[0]?.script]).toEqual([null, "cjk"]);
+    expect([drawn[0]?.language, drawn[0]?.script, drawn[0]?.title]).toEqual([null, "cjk", "随笔"]);
     const zh = await service.createProject({ title: "小说", locale: "zh-CN" });
     await service.manuscript.writeSegment(
       "Snowflake Projects/小说/50_正文/初稿.md",
@@ -498,10 +508,80 @@ describe("ManuscriptExportService, dressed formats", () => {
     expect(drawn).toEqual([]);
   });
 
+  it("prints a PDF through the port, in the same files under another ending", async () => {
+    const paged: ManuscriptExportOptions = { ...options, format: "pdf" };
+    const plan = await service.exporter.plan(project, { kind: "manuscript" }, paged);
+    expect(plan.targets.map((target) => [target.path, target.exists])).toEqual([["Out/Novel.pdf", false]]);
+    expect(drawn).toEqual([]);
+    expect(await service.exporter.write(plan)).toEqual(["Out/Novel.pdf"]);
+    expect(written("Out/Novel.pdf")).toBe("pdf 1");
+    // A PDF has pages, so a new page between notes is kept.
+    expect([drawn[0]?.title, drawn[0]?.separator]).toEqual(["Novel", "page"]);
+    expect(drawn[0]?.notes.map((note) => note.title)).toEqual(["Draft", "Two"]);
+
+    const each = await service.exporter.plan(project, { kind: "manuscript" }, { ...paged, layout: "folder" });
+    expect(each.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/001 Draft.pdf",
+      "Out/Novel/002 Two.pdf",
+    ]);
+    const note = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, paged);
+    expect(note.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft.pdf"]);
+    const passage = await service.exporter.plan(
+      project,
+      { kind: "passage", name: (number) => `Draft (excerpt ${String(number)})`, text: "Words.\n" },
+      paged,
+    );
+    expect(passage.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft (excerpt 1).pdf"]);
+  });
+
+  it("refuses a PDF where the device has nothing to print with, and still writes Word there", async () => {
+    service.exporter.rich = {
+      word: async () => bytes("word"),
+      pdf: null,
+    };
+    const refused = service.exporter.plan(project, { kind: "manuscript" }, { ...options, format: "pdf" });
+    await expect(refused).rejects.toBeInstanceOf(ExportFormatUnavailableError);
+    await expect(refused).rejects.toMatchObject({ format: "pdf" });
+    // Refused before anything is named, so no folder is made and nothing is asked about.
+    expect(fakeVault.binaryContents.size).toBe(0);
+    await service.exporter.write(await service.exporter.plan(project, { kind: "manuscript" }, options));
+    expect(written("Out/Novel.docx")).toBe("word");
+  });
+
+  it("asks for what prints at each export, so a shell that comes or goes is seen", async () => {
+    let shell = false;
+    service.exporter.rich = {
+      word: async () => bytes("word"),
+      get pdf() {
+        return shell ? async (): Promise<ArrayBuffer> => bytes("printed") : null;
+      },
+    };
+    const paged: ManuscriptExportOptions = { ...options, format: "pdf" };
+    await expect(service.exporter.plan(project, { kind: "manuscript" }, paged)).rejects.toBeInstanceOf(
+      ExportFormatUnavailableError,
+    );
+    shell = true;
+    await service.exporter.write(await service.exporter.plan(project, { kind: "manuscript" }, paged));
+    expect(written("Out/Novel.pdf")).toBe("printed");
+  });
+
+  it("leaves no file where a print fails, and says so by throwing", async () => {
+    service.exporter.rich = {
+      word: async () => bytes("word"),
+      pdf: async () => {
+        throw new Error("The sheet could not be printed.");
+      },
+    };
+    const plan = await service.exporter.plan(project, { kind: "manuscript" }, { ...options, format: "pdf" });
+    await expect(service.exporter.write(plan)).rejects.toThrow("The sheet could not be printed.");
+    expect(fakeVault.binaryContents.has("Out/Novel.pdf")).toBe(false);
+  });
+
   it("writes a real Word file through the port the plugin gives", async () => {
     service.exporter.rich = {
       word: async (document) =>
         (await docxFile(document, resolveExportLook(DEFAULT_MANUSCRIPT_PRESENTATION, null), "a4")).buffer,
+      pdf: null,
     };
     await service.exporter.write(
       await service.exporter.plan(project, { kind: "manuscript" }, options),
@@ -543,6 +623,11 @@ describe("the options a writer of plain files is told", () => {
     expect(plainExportOptions({ ...options, separator: "rule" })).toMatchObject({
       format: "txt",
       separator: "rule",
+    });
+    // A PDF is no plain file either.
+    expect(plainExportOptions({ ...options, format: "pdf" })).toMatchObject({
+      format: "txt",
+      separator: "blank",
     });
   });
 });

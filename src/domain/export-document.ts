@@ -60,6 +60,8 @@ export interface ExportNote {
 
 /** What one dressed file holds. */
 export interface ExportDocument {
+	/** The name the file goes by, for a format that carries one inside itself. */
+	title: string;
 	/** The notes in reading order. Never empty. */
 	notes: ExportNote[];
 	/** What stands between two notes. */
@@ -79,6 +81,9 @@ export interface ExportHeadingLook {
 	before: number;
 	/** What is kept clear below it, past the gap the block under it keeps above itself. */
 	after: number;
+	/** How heavy its face is, as CSS counts it. */
+	weight: number;
+	/** Whether that weight is a bold one, for a format with one switch for it. */
 	bold: boolean;
 	italic: boolean;
 }
@@ -109,6 +114,8 @@ export interface ExportLook {
 	hyphenate: boolean;
 	/** The width of the text column, for a format with no sheet of paper. */
 	width: number;
+	/** How heavy bold words are set, as CSS counts it. */
+	boldWeight: number;
 	/** The six levels of heading, the first level first. */
 	headings: ExportHeadingLook[];
 }
@@ -130,6 +137,8 @@ export interface MeasuredLook {
 	/** The width of the text column. */
 	width: number | null;
 	body: MeasuredText | null;
+	/** How heavy the page sets bold words. */
+	boldWeight?: number | null;
 	/** The levels of heading, the first level first. A level the window gave nothing for is null or missing. */
 	headings: readonly (MeasuredText | null)[];
 }
@@ -148,7 +157,9 @@ const THEME = {
 	width: 700,
 	headingScale: [1.618, 1.462, 1.318, 1.188, 1.076, 1],
 	headingLine: [1.2, 1.2, 1.3, 1.4, 1.5, 1.5],
+	headingWeight: [700, 680, 660, 640, 620, 600],
 	headingRoom: 40,
+	boldWeight: 600,
 } as const;
 
 /** The weight from which a face is bold, as a word processor's one switch has it. */
@@ -194,12 +205,14 @@ export function resolveExportLook(
 			positive(read?.lineHeight) ?? (THEME.headingLine[index] ?? THEME.lineHeight) * size,
 		);
 		const spacing = presentation.paragraphSpacing * line;
+		const weight = positive(read?.weight) ?? THEME.headingWeight[index] ?? 700;
 		return {
 			fontSize: size,
 			lineHeight: line,
 			before: atLeastNought(read?.marginTop) ?? (index === 0 ? THEME.headingRoom : spacing),
 			after: Math.max(0, (atLeastNought(read?.marginBottom) ?? spacing) - paragraphGap),
-			bold: (positive(read?.weight) ?? 700) >= BOLD_FROM,
+			weight,
+			bold: weight >= BOLD_FROM,
 			italic: read?.italic ?? false,
 		};
 	});
@@ -218,8 +231,54 @@ export function resolveExportLook(
 			presentation.contentWidth > 0
 				? presentation.contentWidth
 				: (positive(measured?.width) ?? THEME.width),
+		boldWeight: positive(measured?.boldWeight) ?? THEME.boldWeight,
 		headings,
 	};
+}
+
+/** What markup cannot carry at all: taken out, since no escape says them. */
+const UNSAYABLE = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+
+/** Words as they stand between two tags, in XML and in HTML alike. */
+export function markupText(text: string): string {
+	return text
+		.replace(UNSAYABLE, '')
+		.replace(/&/gu, '&amp;')
+		.replace(/</gu, '&lt;')
+		.replace(/>/gu, '&gt;');
+}
+
+/** Words as they stand inside an attribute's double quotes. */
+export function markupAttribute(text: string): string {
+	return markupText(text).replace(/"/gu, '&quot;');
+}
+
+/** The tag each of the project's languages goes by in a file that names its language. */
+const LANGUAGE_TAGS: Readonly<Record<ProjectLanguage, string>> = {
+	en: 'en-US',
+	'zh-CN': 'zh-CN',
+	'zh-TW': 'zh-TW',
+	ja: 'ja-JP',
+	ko: 'ko-KR',
+	fr: 'fr-FR',
+	de: 'de-DE',
+	es: 'es-ES',
+};
+
+/**
+ * The language a document's words are in, as a file names it, or null where
+ * nothing says. A note of no project says its language only where its own
+ * letters do: kana is Japanese and hangul is Korean, and characters alone
+ * could be any of three.
+ */
+export function exportLanguageTag(
+	language: ProjectLanguage | null,
+	script: ExportScript,
+): string | null {
+	if (language !== null) return LANGUAGE_TAGS[language];
+	if (script === 'kana') return LANGUAGE_TAGS.ja;
+	if (script === 'hangul') return LANGUAGE_TAGS.ko;
+	return null;
 }
 
 /**

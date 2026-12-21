@@ -66,10 +66,12 @@ export function measureExportLook(
 		page.createEl('p', { text: 'Aa' });
 		const headings = HEADINGS.map((tag) => page.createEl(tag, { text: 'Aa' }));
 		const body = page.createEl('p', { text: 'Aa' });
+		const bold = body.createEl('strong', { text: 'Aa' });
 		const measured: MeasuredLook = {
 			fontFamily: win.getComputedStyle(body).fontFamily,
 			width: pixels(win.getComputedStyle(column).width),
 			body: read(win, body),
+			boldWeight: read(win, bold).weight,
 			headings: headings.map((heading) => read(win, heading)),
 		};
 		return resolveExportLook(presentation, measured);

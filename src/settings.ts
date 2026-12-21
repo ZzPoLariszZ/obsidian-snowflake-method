@@ -52,6 +52,7 @@ import {
 	isExportLayout,
 	isExportPaper,
 	isExportSeparator,
+	isPagedExportFormat,
 	isPlainExportFormat,
 	separatorFor,
 	isMentionHighlightMode,
@@ -2559,6 +2560,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 								txt: this.t('settings.exportFormat.txt'),
 								md: this.t('settings.exportFormat.md'),
 								docx: this.t('settings.exportFormat.docx'),
+								pdf: this.t('settings.exportFormat.pdf'),
 							},
 						},
 					},
@@ -2572,7 +2574,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 					{
 						name: this.t('settings.exportPaperSize.name'),
 						desc: this.t('settings.exportPaperSize.desc'),
-						visible: () => !isPlainExportFormat(this.owner.settings.exportFormat),
+						visible: () => isPagedExportFormat(this.owner.settings.exportFormat),
 						control: {
 							type: 'dropdown',
 							key: 'exportPaperSize',
@@ -3781,7 +3783,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 	 * is never shown a choice it would read as a blank line.
 	 */
 	private renderChapterSeparator(setting: Setting): void {
-		const paged = !isPlainExportFormat(this.owner.settings.exportFormat);
+		const paged = isPagedExportFormat(this.owner.settings.exportFormat);
 		setting.addDropdown((dropdown) => {
 			dropdown.addOption('blank', this.t('settings.exportChapterSeparator.blank'));
 			dropdown.addOption('rule', this.t('settings.exportChapterSeparator.rule'));

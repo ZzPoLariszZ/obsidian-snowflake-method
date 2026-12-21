@@ -1059,6 +1059,9 @@ describe('export settings', () => {
 		expect(
 			sanitizeSettings({ exportFormat: 'md', exportChapterSeparator: 'page' }).exportChapterSeparator,
 		).toBe('blank');
+		// A PDF has pages as a Word file has.
+		const printed = sanitizeSettings({ exportFormat: 'pdf', exportChapterSeparator: 'page' });
+		expect([printed.exportFormat, printed.exportChapterSeparator]).toEqual(['pdf', 'page']);
 	});
 
 	it('shows each format the rows it reads, and offers a new page only where there are pages', async () => {
@@ -1111,6 +1114,7 @@ describe('export settings', () => {
 			txt: 'Plain text (.txt)',
 			md: 'Markdown (.md)',
 			docx: 'Word (.docx)',
+			pdf: 'PDF (.pdf)',
 		});
 		// Plain text chooses its own indent and blank lines, and has no paper.
 		expect(shown()).toEqual([
@@ -1168,6 +1172,24 @@ describe('export settings', () => {
 		await tab.setControlValue('exportChapterSeparator', 'rule');
 		await tab.setControlValue('exportFormat', 'docx');
 		expect(settings.exportChapterSeparator).toBe('rule');
+
+		// A PDF reads the rows a Word file reads, and keeps a new page across the two.
+		separator().choose('page');
+		await Promise.resolve();
+		await tab.setControlValue('exportFormat', 'pdf');
+		expect([settings.exportFormat, settings.exportChapterSeparator]).toEqual(['pdf', 'page']);
+		expect(shown()).toEqual([
+			'Export folder',
+			'Export format',
+			'Typography',
+			'Paper size',
+			'Whole manuscript',
+			'Layout',
+			'Between notes',
+			'One note',
+			'Location',
+		]);
+		expect(separator()).toMatchObject({ options: ['blank', 'rule', 'asterisks', 'page'], value: 'page' });
 	});
 
 	it('groups the export rows by the export they shape: every one, the whole manuscript, one note', () => {

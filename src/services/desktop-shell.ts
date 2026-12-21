@@ -1,17 +1,19 @@
 import type { DesktopFrame } from '../domain';
 
 /**
- * The desktop's own parts the screen recording asks: a folder chosen in the
- * system's dialog, a file shown in the file manager or moved to the Trash,
- * whether macOS lets Obsidian record the screen, and which window and
- * which screen Obsidian is. All of it is Electron's, read off the window
- * as the app's own code reads it. None of it is in the published API, so
- * every reach goes through a guard, and a part that is not there is an
- * ability the recording goes without rather than a throw. On a phone or a
- * tablet there is no Electron and no shell at all.
+ * The desktop's own parts the plugin asks. For the screen recording: a
+ * folder chosen in the system's dialog, a file shown in the file manager or
+ * moved to the Trash, whether macOS lets Obsidian record the screen, and
+ * which window and which screen Obsidian is. For the export: a sheet
+ * printed to PDF. All of it is Electron's, read off the window as the app's
+ * own code reads it. None of it is in the published API, so every reach
+ * goes through a guard, and a part that is not there is an ability the
+ * plugin goes without rather than a throw. On a phone or a tablet there is
+ * no Electron and no shell at all.
  *
  * Nothing here reads or writes a file: the dialog and the file manager are
- * the system's, shown to the author.
+ * the system's, shown to the author, and a printed sheet is handed back as
+ * bytes for the Vault to keep.
  */
 
 export interface DesktopShell {
@@ -56,6 +58,14 @@ export interface DesktopShell {
 	 * nothing sent to the plugin's own command arrives.
 	 */
 	commandLine(): boolean | null;
+	/**
+	 * Prints a sheet of HTML to PDF and answers the file's bytes, or null
+	 * where it could not. The sheet is printed in a window of its own that
+	 * is never shown and runs no script, and is gone again when this
+	 * answers. The margin, in inches, is the one the sheet's own page rule
+	 * sets, said again for a print that reads its own figures first.
+	 */
+	printToPdf(html: string, margin: number): Promise<ArrayBuffer | null>;
 }
 
 /** macOS's page on what may record the screen, by the address the system itself gives it. */
@@ -63,6 +73,36 @@ const SCREEN_PRIVACY_PAGE = 'x-apple.systempreferences:com.apple.preference.secu
 
 /** The name the app asks its own command line switch under. */
 const COMMAND_LINE_SWITCH = 'cli';
+
+/**
+ * The window a sheet is printed in: never shown, and with nothing switched
+ * on that a sheet of text does not need. No script runs in it, it reaches
+ * neither Node nor the app, and it is boxed in as any page of the web is.
+ */
+const PRINT_WINDOW = {
+	show: false,
+	webPreferences: {
+		javascript: false,
+		nodeIntegration: false,
+		contextIsolation: true,
+		sandbox: true,
+		webviewTag: false,
+		spellcheck: false,
+	},
+} as const;
+
+/** How long one sheet may take before it is given up, so no export waits for ever: five minutes. */
+const PRINT_LIMIT_MS = 300_000;
+
+/** The bytes a print answered with, copied out of whatever held them, or null where they are no PDF. */
+function pdfBytes(printed: unknown): ArrayBuffer | null {
+	if (!ArrayBuffer.isView(printed)) return null;
+	const bytes = new Uint8Array(printed.byteLength);
+	bytes.set(new Uint8Array(printed.buffer, printed.byteOffset, printed.byteLength));
+	// Every PDF begins by saying it is one.
+	const says = [0x25, 0x50, 0x44, 0x46];
+	return says.every((byte, at) => bytes[at] === byte) ? bytes.buffer : null;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null;
@@ -202,6 +242,64 @@ export function desktopShell(win: Window): DesktopShell | null {
 			// page reads the switch before it draws it.
 			const answered = ask(part(part(win, 'electron'), 'ipcRenderer'), 'sendSync', COMMAND_LINE_SWITCH, null);
 			return typeof answered === 'boolean' ? answered : null;
+		},
+		printToPdf: async (html, margin) => {
+			const Sheet = remote.BrowserWindow;
+			if (typeof Sheet !== 'function') return null;
+			// The sheet is handed over by an address of this window's own
+			// making, which no file stands behind and which ends with it.
+			const address = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+			let sheet: Record<string, unknown> | null = null;
+			let limit: number | null = null;
+			// A window that is never shown would outlive the one that made
+			// it, and an app with a window left does not quit. So it goes
+			// when this page does, should that come before the print ends.
+			const drop = (): void => {
+				ask(sheet, 'destroy');
+			};
+			win.addEventListener('pagehide', drop);
+			try {
+				const made: unknown = new (Sheet as new (options: unknown) => unknown)(PRINT_WINDOW);
+				sheet = isRecord(made) ? made : null;
+				const contents = part(sheet, 'webContents');
+				if (
+					sheet === null ||
+					contents === null ||
+					typeof sheet.loadURL !== 'function' ||
+					typeof contents.printToPDF !== 'function'
+				) {
+					return null;
+				}
+				const printing = (async (): Promise<unknown> => {
+					await ask(sheet, 'loadURL', address);
+					return ask(contents, 'printToPDF', {
+						// The paper and the margins are the sheet's own page
+						// rule's. The margins are said here as well, for an
+						// Electron that read its own figures first, and the
+						// old key says "the sheet's own" to one older still.
+						preferCSSPageSize: true,
+						margins: { top: margin, bottom: margin, left: margin, right: margin },
+						marginsType: 0,
+						// The headings as bookmarks a reader can jump by,
+						// which are made from a file that says its structure.
+						generateTaggedPDF: true,
+						generateDocumentOutline: true,
+					});
+				})();
+				const late = new Promise<null>((resolve) => {
+					limit = win.setTimeout(() => {
+						resolve(null);
+					}, PRINT_LIMIT_MS);
+				});
+				return pdfBytes(await Promise.race([printing, late]));
+			} catch {
+				return null;
+			} finally {
+				win.removeEventListener('pagehide', drop);
+				if (limit !== null) win.clearTimeout(limit);
+				drop();
+				URL.revokeObjectURL(address);
+			}
 		},
 	};
 }

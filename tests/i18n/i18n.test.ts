@@ -1377,6 +1377,36 @@ describe('plaintext export copy', () => {
 			expect(locale['errors.exportIntoProject']).toContain('{path}');
 		}
 	});
+
+	it('names the dressed formats, their paper and what can go wrong with them, in both languages', () => {
+		// Read through keys built from a setting's value, so the type checker
+		// never sees one go missing, and the parity sweep passes a key no
+		// language has.
+		const keys = [
+			'settings.exportFormat.docx',
+			'settings.exportFormat.pdf',
+			'settings.exportTypography.name',
+			'settings.exportTypography.desc',
+			'settings.exportPaperSize.name',
+			'settings.exportPaperSize.desc',
+			'settings.exportPaperSize.a4',
+			'settings.exportPaperSize.letter',
+			'settings.exportPaperSize.a5',
+			'settings.exportPaperSize.b5',
+			'settings.exportChapterSeparator.page',
+			'messages.exporting',
+			'errors.exportFormatUnavailable',
+			'errors.exportFailed',
+		];
+		for (const key of keys) {
+			expect(Object.keys(en), key).toContain(key);
+			expect(Object.keys(zhCN), key).toContain(key);
+		}
+		// A format is named with its file's ending, so the row says what will be written.
+		expect(en['settings.exportFormat.docx']).toBe('Word (.docx)');
+		expect(en['settings.exportFormat.pdf']).toBe('PDF (.pdf)');
+		expect(zhCN['settings.exportChapterSeparator.page']).toBe('另起一页');
+	});
 });
 
 /**

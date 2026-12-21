@@ -5,7 +5,10 @@ import {
 	EXPORT_PAPERS,
 	PAPER_SHEETS,
 	dressedLead,
+	exportLanguageTag,
 	isExportPaper,
+	markupAttribute,
+	markupText,
 	namedFontFaces,
 	resolveExportLook,
 	separatorLine,
@@ -64,6 +67,9 @@ describe('the look of a dressed export', () => {
 			25.888, 23.392, 21.088, 19.008, 17.216, 16,
 		]);
 		expect(look.headings.every((heading) => heading.bold && !heading.italic)).toBe(true);
+		// Each level a little lighter than the one above it, and bold words as heavy as the last.
+		expect(look.headings.map((heading) => heading.weight)).toEqual([700, 680, 660, 640, 620, 600]);
+		expect(look.boldWeight).toBe(600);
 		expect(look.headings.every((heading) => heading.lineHeight >= heading.fontSize)).toBe(true);
 		// The first level keeps its own room above it. The rest keep the paragraph
 		// spacing, counted in lines of their own.
@@ -146,6 +152,7 @@ describe('the look of a dressed export', () => {
 			lineHeight: 40.8,
 			before: 50,
 			after: 60 - 40.8,
+			weight: 500,
 			bold: false,
 			italic: true,
 		});
@@ -155,12 +162,22 @@ describe('the look of a dressed export', () => {
 			lineHeight: 28,
 			before: 0,
 			after: 0,
+			weight: 600,
 			bold: true,
 			italic: false,
 		});
 		// A level the window said nothing of keeps the theme's own scale, over the measured size.
 		expect(look.headings[2]?.fontSize).toBeCloseTo(1.318 * 17, 6);
 		expect(look.headings[5]?.fontSize).toBe(17);
+	});
+
+	it('sets bold words as heavy as the window says the page does', () => {
+		const said = (boldWeight: number | null): number =>
+			resolveExportLook(dress(), { fontFamily: '', width: null, body: null, boldWeight, headings: [] }).boldWeight;
+		expect(said(700)).toBe(700);
+		expect(said(null)).toBe(600);
+		expect(said(Number.NaN)).toBe(600);
+		expect(said(0)).toBe(600);
 	});
 
 	it('reads a measure that is no number as one the window did not give', () => {
@@ -195,6 +212,32 @@ describe('what a dressed line keeps', () => {
 		expect(separatorLine('rule')).toBe('----------');
 		expect(separatorLine('asterisks')).toBe('* * *');
 		expect(separatorLine('page')).toBeNull();
+	});
+
+	it('says words as markup carries them, and drops what no escape can say', () => {
+		expect(markupText('a < b & c > d "e"')).toBe('a &lt; b &amp; c &gt; d "e"');
+		expect(markupAttribute('a < b & c > d "e"')).toBe('a &lt; b &amp; c &gt; d &quot;e&quot;');
+		// A tab and a line break may stand. The other controls, and what Unicode says is no character, may not.
+		expect(markupText('a\tb\nc\u0000\u0001\u000b\u001f\ufffe\uffffd')).toBe('a\tb\ncd');
+		// Half of a pair is no character either. A whole pair is kept.
+		expect(markupText('x\ud83dy')).toBe('xy');
+		expect(markupText('x\ud83d\ude00y')).toBe('x\ud83d\ude00y');
+	});
+
+	it('names the language a file is in: the project\'s, or the one its own letters give away', () => {
+		expect(exportLanguageTag('en', 'latin')).toBe('en-US');
+		expect(exportLanguageTag('zh-CN', 'cjk')).toBe('zh-CN');
+		expect(exportLanguageTag('zh-TW', 'cjk')).toBe('zh-TW');
+		expect(exportLanguageTag('ja', 'kana')).toBe('ja-JP');
+		expect(exportLanguageTag('ko', 'hangul')).toBe('ko-KR');
+		expect(exportLanguageTag('fr', 'latin')).toBe('fr-FR');
+		expect(exportLanguageTag('de', 'latin')).toBe('de-DE');
+		expect(exportLanguageTag('es', 'latin')).toBe('es-ES');
+		expect(exportLanguageTag(null, 'kana')).toBe('ja-JP');
+		expect(exportLanguageTag(null, 'hangul')).toBe('ko-KR');
+		// Characters alone could be Chinese of either kind, or Japanese.
+		expect(exportLanguageTag(null, 'cjk')).toBeNull();
+		expect(exportLanguageTag(null, 'latin')).toBeNull();
 	});
 
 	it('names the faces of a font list without its generic keywords', () => {

@@ -100,6 +100,9 @@ export default defineConfig(
 						'50_Manuscript as Manuscript',
 						'80_Material',
 						'90_Archive',
+						// A format named with its file's ending, which is written as
+						// the disk writes it: lowercase, though the format is capitals.
+						'^PDF \\(\\.pdf\\)$',
 						// Units rather than sentences: each is interpolated into a
 						// "{count} {unit}" line and must stay lowercase there.
 						'^words?$',

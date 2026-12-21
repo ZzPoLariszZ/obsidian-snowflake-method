@@ -304,6 +304,7 @@ export const ko = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportFormat.md': 'Markdown(.md)',
 	'settings.exportFormat.txt': '일반 텍스트(.txt)',
 	'settings.exportFormat.docx': 'Word(.docx)',
+	'settings.exportFormat.pdf': 'PDF(.pdf)',
 	'settings.exportTypography.name': '타이포그래피',
 	'settings.exportTypography.desc': '타이포그래피 설정을 따릅니다. 제목, 굵게, 기울임꼴은 유지됩니다.',
 	'settings.exportPaperSize.name': '용지 크기',

@@ -172,7 +172,10 @@ import {
 	OBS_DOWNLOAD_PAGE,
 	sanitizeLocalApiPreferences,
 	type LocalApiPreferences,
+	PAPER_SHEETS,
 	docxFile,
+	exportSheet,
+	type ExportDocument,
 	type ExportLook,
 } from './domain';
 import { intlLocaleOf, resolveGlobalLocale, resolveLocale, t as translate } from './i18n';
@@ -9728,8 +9731,26 @@ export default class SnowflakeMethodPlugin
 		);
 	}
 
-	/** What draws the dressed formats for the export service. */
+	/**
+	 * What draws the dressed formats for the export service. A PDF is
+	 * printed by the desktop's own shell, asked for at each export, so a
+	 * device that has none answers that it cannot.
+	 */
 	private richExportPort(): RichExportPort {
+		const print =
+			(parts: DesktopShell) =>
+			async (document: ExportDocument): Promise<ArrayBuffer> => {
+				const paper = this.settings.exportPaperSize;
+				// The margin is said in inches, as the print reads it.
+				const printed = await parts.printToPdf(
+					exportSheet(document, this.exportLook(), paper),
+					PAPER_SHEETS[paper].margin / 25.4,
+				);
+				// No file is better than an empty one: the export says it failed.
+				if (printed === null) throw new Error('The sheet could not be printed.');
+				return printed;
+			};
+		const shell = (): DesktopShell | null => this.desktopParts();
 		return {
 			word: async (document) => {
 				const file = await docxFile(
@@ -9739,6 +9760,10 @@ export default class SnowflakeMethodPlugin
 					deflateRaw,
 				);
 				return file.buffer;
+			},
+			get pdf() {
+				const parts = shell();
+				return parts === null ? null : print(parts);
 			},
 		};
 	}

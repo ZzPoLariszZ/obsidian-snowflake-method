@@ -54,6 +54,15 @@ describe('what the plugin hangs on the app as it starts', () => {
 		// The local API writes plain files alone, and its contract names no
 		// other format: what it is told must never be one.
 		expect(main).toContain('exportDefaults: () => plainExportOptions(this.exportOptions()),');
+		// What prints a PDF is asked for at each export and not kept, so a
+		// phone answers that it has none, and a print that gave no file is
+		// a failure the author is told of, never an empty file.
+		expect(main).toContain(
+			'\t\t\tget pdf() {\n\t\t\t\tconst parts = shell();\n\t\t\t\treturn parts === null ? null : print(parts);\n\t\t\t},',
+		);
+		expect(main).toContain("if (printed === null) throw new Error('The sheet could not be printed.');");
+		// The margin is said in inches, as the print reads it, from the paper the sheet was cut for.
+		expect(main).toContain('PAPER_SHEETS[paper].margin / 25.4,');
 	});
 
 	it('hears the index read a note again, for the snapshots and for the dashboards', () => {

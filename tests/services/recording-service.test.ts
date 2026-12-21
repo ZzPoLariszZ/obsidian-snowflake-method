@@ -154,6 +154,7 @@ function rig(options: { system?: RecordingSystem | null; preferences?: Partial<R
 		},
 		openScreenPrivacy: () => {},
 		commandLine: () => null,
+		printToPdf: () => Promise.resolve(null),
 	};
 	let minted = 0;
 	const service = new ScreenRecordingService({

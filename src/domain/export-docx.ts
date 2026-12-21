@@ -29,14 +29,16 @@
 import {
 	PAPER_SHEETS,
 	dressedLead,
+	exportLanguageTag,
+	markupAttribute,
+	markupText,
 	separatorLine,
 	type ExportDocument,
 	type ExportHeadingLook,
 	type ExportLook,
 	type ExportPaper,
 } from './export-document';
-import type { ExportBlock, ExportLine, ExportRun, ExportScript } from './export-prose';
-import type { ProjectLanguage } from './types';
+import type { ExportBlock, ExportLine, ExportRun } from './export-prose';
 import { zipArchive, type ZipDeflate, type ZipEntry } from './zip';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -52,49 +54,16 @@ const halfPoints = (pixels: number): number => Math.max(2, Math.round(pixels * 1
 /** A length of paper in twentieths of a point. */
 const paperTwips = (millimetres: number): number => Math.round((millimetres / 25.4) * 1440);
 
-/** What XML cannot carry at all: taken out, since no escape says them. */
-const UNSAYABLE = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
-
-function xmlText(text: string): string {
-	return text
-		.replace(UNSAYABLE, '')
-		.replace(/&/gu, '&amp;')
-		.replace(/</gu, '&lt;')
-		.replace(/>/gu, '&gt;');
-}
-
-function xmlAttribute(text: string): string {
-	return xmlText(text).replace(/"/gu, '&quot;');
-}
-
-/** The tag Word knows each of the project's languages by. */
-const LANGUAGE_TAGS: Readonly<Record<ProjectLanguage, string>> = {
-	en: 'en-US',
-	'zh-CN': 'zh-CN',
-	'zh-TW': 'zh-TW',
-	ja: 'ja-JP',
-	ko: 'ko-KR',
-	fr: 'fr-FR',
-	de: 'de-DE',
-	es: 'es-ES',
-};
-
 /**
  * The language of the text, as Word asks it: one for writing set in words
- * and one for writing set a character at a time. A note of no project says
- * its language only where its own letters do: kana is Japanese and hangul
- * is Korean, and characters alone could be any of three.
+ * and one for writing set a character at a time.
  */
-function languageXml(language: ProjectLanguage | null, script: ExportScript): string {
-	if (language !== null) {
-		const tag = LANGUAGE_TAGS[language];
-		return script === 'latin'
-			? `<w:lang w:val="${tag}"/>`
-			: `<w:lang w:val="en-US" w:eastAsia="${tag}"/>`;
-	}
-	if (script === 'kana') return '<w:lang w:val="en-US" w:eastAsia="ja-JP"/>';
-	if (script === 'hangul') return '<w:lang w:val="en-US" w:eastAsia="ko-KR"/>';
-	return '';
+function languageXml(document: ExportDocument): string {
+	const tag = exportLanguageTag(document.language, document.script);
+	if (tag === null) return '';
+	return document.script === 'latin'
+		? `<w:lang w:val="${tag}"/>`
+		: `<w:lang w:val="en-US" w:eastAsia="${tag}"/>`;
 }
 
 /**
@@ -112,7 +81,7 @@ function runXml(run: ExportRun, eastAsian: boolean): string {
 	// A tab is an element of its own in Word, never a character of the text.
 	const words = run.text
 		.split('\t')
-		.map((part) => (part.length > 0 ? `<w:t xml:space="preserve">${xmlText(part)}</w:t>` : ''))
+		.map((part) => (part.length > 0 ? `<w:t xml:space="preserve">${markupText(part)}</w:t>` : ''))
 		.join('<w:tab/>');
 	return `<w:r>${dress.length > 0 ? `<w:rPr>${dress}</w:rPr>` : ''}${words}</w:r>`;
 }
@@ -211,7 +180,7 @@ function stylesXml(document: ExportDocument, look: ExportLook): string {
 	// One face for every kind of text, as the page draws all of it with one
 	// list. No face named leaves Word its own, which is what the theme's
 	// font comes to in a program that has no theme.
-	const named = face.length > 0 ? xmlAttribute(face) : '';
+	const named = face.length > 0 ? markupAttribute(face) : '';
 	const fonts =
 		named.length > 0
 			? `<w:rFonts${eastAsian ? ' w:hint="eastAsia"' : ''} w:ascii="${named}" w:hAnsi="${named}" w:eastAsia="${named}" w:cs="${named}"/>`
@@ -228,7 +197,7 @@ function stylesXml(document: ExportDocument, look: ExportLook): string {
 			: '';
 	return (
 		`${HEAD}<w:styles xmlns:w="${WORD}"><w:docDefaults><w:rPrDefault><w:rPr>${fonts}` +
-		`<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${languageXml(document.language, document.script)}` +
+		`<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${languageXml(document)}` +
 		'</w:rPr></w:rPrDefault></w:docDefaults>' +
 		'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>' +
 		`<w:pPr><w:spacing w:before="${String(twips(look.paragraphGap))}" w:after="0" ` +

@@ -318,6 +318,7 @@ export const zhCN: Readonly<Record<TranslationKey, string>> = {
 	'settings.exportFormat.md': 'Markdown（.md）',
 	'settings.exportFormat.txt': '纯文本（.txt）',
 	'settings.exportFormat.docx': 'Word（.docx）',
+	'settings.exportFormat.pdf': 'PDF（.pdf）',
 	'settings.exportTypography.name': '排版',
 	'settings.exportTypography.desc': '遵循排版设置。保留标题、粗体和斜体。',
 	'settings.exportPaperSize.name': '纸张大小',

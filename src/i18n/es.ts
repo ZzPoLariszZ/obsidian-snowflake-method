@@ -304,6 +304,7 @@ export const es = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportFormat.md': 'Markdown (.md)',
 	'settings.exportFormat.txt': 'Texto plano (.txt)',
 	'settings.exportFormat.docx': 'Word (.docx)',
+	'settings.exportFormat.pdf': 'PDF (.pdf)',
 	'settings.exportTypography.name': 'Tipografía',
 	'settings.exportTypography.desc': 'Sigue los ajustes de tipografía. Se conservan los encabezados, la negrita y la cursiva.',
 	'settings.exportPaperSize.name': 'Tamaño del papel',

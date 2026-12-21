@@ -304,6 +304,7 @@ export const ja = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportFormat.md': 'Markdown（.md）',
 	'settings.exportFormat.txt': 'プレーンテキスト（.txt）',
 	'settings.exportFormat.docx': 'Word（.docx）',
+	'settings.exportFormat.pdf': 'PDF（.pdf）',
 	'settings.exportTypography.name': '組版',
 	'settings.exportTypography.desc': '組版の設定に従います。見出し、太字、斜体は保持されます。',
 	'settings.exportPaperSize.name': '用紙サイズ',

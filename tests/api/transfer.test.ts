@@ -149,6 +149,11 @@ describe('the manuscript written out to a file', () => {
 			unchanged: [],
 		});
 		expect(text(golden, `${EXPORTS}/North Wind.md`)).toContain('----------');
+		// A PDF is told as plain text too, and no caller may name it.
+		golden.host.state.exporting = { ...golden.host.state.exporting, format: 'pdf', separator: 'page' };
+		const printed = bodyOf((await ok(golden, 'getSettings', {}))['export']);
+		expect([printed['format'], printed['separator']]).toEqual(['txt', 'blank']);
+		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'pdf' } }))).toEqual([400, 'invalid-request']);
 	});
 
 	it('writes one note, or a file a note, in a folder below the export folder', async () => {
