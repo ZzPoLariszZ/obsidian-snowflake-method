@@ -1385,6 +1385,8 @@ describe('plaintext export copy', () => {
 		const keys = [
 			'settings.exportFormat.docx',
 			'settings.exportFormat.pdf',
+			'settings.exportFormat.png',
+			'settings.exportManuscriptLayout.images',
 			'settings.exportTypography.name',
 			'settings.exportTypography.desc',
 			'settings.exportPaperSize.name',
@@ -1405,6 +1407,8 @@ describe('plaintext export copy', () => {
 		// A format is named with its file's ending, so the row says what will be written.
 		expect(en['settings.exportFormat.docx']).toBe('Word (.docx)');
 		expect(en['settings.exportFormat.pdf']).toBe('PDF (.pdf)');
+		expect(en['settings.exportFormat.png']).toBe('Image (.png)');
+		expect(zhCN['settings.exportFormat.png']).toBe('图片（.png）');
 		expect(zhCN['settings.exportChapterSeparator.page']).toBe('另起一页');
 	});
 });

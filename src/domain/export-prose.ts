@@ -25,7 +25,7 @@ import { proseShape, type CountableRange } from './markdown-scan';
 import { scriptSplit } from './text-length';
 import type { ProjectLanguage } from './types';
 
-export const EXPORT_FORMATS = ['md', 'txt', 'docx', 'pdf'] as const;
+export const EXPORT_FORMATS = ['md', 'txt', 'docx', 'pdf', 'png'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export function isExportFormat(value: unknown): value is ExportFormat {
 	return (EXPORT_FORMATS as readonly unknown[]).includes(value);
@@ -63,6 +63,14 @@ export function isExportSeparator(value: unknown): value is ExportSeparator {
 /** The separator a format can keep: a new page asked of a format with no pages is the blank line. */
 export function separatorFor(format: ExportFormat, separator: ExportSeparator): ExportSeparator {
 	return separator === 'page' && !isPagedExportFormat(format) ? 'blank' : separator;
+}
+
+/**
+ * The layout a format writes the manuscript in. A picture holds one note,
+ * so pictures are a file or more for each note whatever was chosen.
+ */
+export function layoutFor(format: ExportFormat, layout: ExportLayout): ExportLayout {
+	return format === 'png' ? 'folder' : layout;
 }
 
 /** The line a separator writes between two notes, where it writes one. */

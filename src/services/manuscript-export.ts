@@ -7,9 +7,12 @@ import {
   exportScriptOf,
   exportScriptOfLanguage,
   fileStem,
+  imageFirstNames,
+  imagePieceNames,
   isDocumentType,
   isPlainExportFormat,
   joinChapters,
+  layoutFor,
   safeFileName,
   separatorFor,
   type DocumentType,
@@ -88,6 +91,18 @@ export interface DrawnExportTarget extends ExportTargetPlace {
 export type ManuscriptExportTarget = PlainExportTarget | DrawnExportTarget;
 
 /**
+ * What draws one document as pictures. A document too tall for one picture
+ * is cut into several, and how many is asked before any is drawn, so each
+ * can be given its file's name first.
+ */
+export interface ImageExportPort {
+  /** How many pictures the document takes. Never none. */
+  count(document: ExportDocument): Promise<number>;
+  /** One of them, by its place, of as many as `count` answered. */
+  draw(document: ExportDocument, index: number, count: number): Promise<ArrayBuffer>;
+}
+
+/**
  * What draws the files that are more than text. The service says what
  * stands in each and where it goes, and never touches a window itself.
  */
@@ -99,7 +114,14 @@ export interface RichExportPort {
    * with: a phone or a tablet, or a desktop whose shell cannot be reached.
    */
   pdf: ((document: ExportDocument) => Promise<ArrayBuffer>) | null;
+  /** One document as pictures. */
+  images: ImageExportPort;
 }
+
+/** How a format's files are made: one file a document, or a picture or more. */
+type ExportDrawer =
+  | { kind: "file"; render: (document: ExportDocument) => Promise<ArrayBuffer> }
+  | { kind: "images"; images: ImageExportPort };
 
 /** A format was asked for that nothing here can draw. */
 export class ExportFormatUnavailableError extends Error {
@@ -266,6 +288,10 @@ export class ManuscriptExportService {
    * names, each holding its notes in blocks for whoever draws it. A note
    * that says nothing makes no file and stands in none, and a note on its
    * own or a passage has nothing between notes to say.
+   *
+   * Pictures differ in two things. A picture holds one note, so the whole
+   * manuscript is always a picture or more for each note. And a note too
+   * tall for one picture is several files, its name numbered in each.
    */
   private async planDressed(
     project: ProjectRef | null,
@@ -275,11 +301,26 @@ export class ManuscriptExportService {
     pathFor: (name: string) => string,
   ): Promise<ManuscriptExportPlan> {
     const draw = this.drawer(options.format);
-    const target = (path: string, document: ExportDocument): DrawnExportTarget => ({
+    const target = (path: string, render: () => Promise<ArrayBuffer>): DrawnExportTarget => ({
       path,
       exists: this.repository.getFile(path) !== null,
-      render: () => draw(document),
+      render,
     });
+    // The files one document makes under a name: the one file, or a
+    // picture for each stretch the document is cut into.
+    const files = async (
+      document: ExportDocument,
+      name: string,
+      pathOf: (name: string) => string,
+    ): Promise<DrawnExportTarget[]> => {
+      if (draw.kind === "file") {
+        return [target(pathOf(name), () => draw.render(document))];
+      }
+      const count = await draw.images.count(document);
+      return imagePieceNames(name, count).map((piece, index) =>
+        target(pathOf(piece), () => draw.images.draw(document, index, count)),
+      );
+    };
     // The words say how they are set where no project's language does.
     const documentOf = (
       title: string,
@@ -299,21 +340,32 @@ export class ManuscriptExportService {
       const blocks = exportBlocks(body, pluginWrittenRanges(body, kind));
       if (blocks.length === 0) return { targets: [] };
       const title = fileStem(normalizePath(scope.path));
-      const path = pathFor(this.noteFileName(project, scope.path, title));
       return {
-        targets: [target(path, documentOf(title, [{ title, blocks }], body, "blank"))],
+        targets: await files(
+          documentOf(title, [{ title, blocks }], body, "blank"),
+          this.noteFileName(project, scope.path, title),
+          pathFor,
+        ),
       };
     }
     if (scope.kind === "passage") {
       const blocks = exportBlocks(scope.text, []);
       if (blocks.length === 0) return { targets: [] };
+      // A passage cut into pictures stands under its name numbered, so a
+      // number is taken where the first of such pictures stands too.
+      const taken = (name: string): boolean =>
+        (draw.kind === "images" ? imageFirstNames(name) : [name]).some(
+          (first) => this.repository.getFile(pathFor(first)) !== null,
+        );
       let number = 1;
-      while (this.repository.getFile(pathFor(scope.name(number))) !== null) number += 1;
+      while (taken(scope.name(number))) number += 1;
       const title = scope.name(number);
       return {
-        targets: [
-          target(pathFor(title), documentOf(title, [{ title, blocks }], scope.text, "blank")),
-        ],
+        targets: await files(
+          documentOf(title, [{ title, blocks }], scope.text, "blank"),
+          title,
+          pathFor,
+        ),
       };
     }
     if (project === null) return { targets: [] };
@@ -326,45 +378,42 @@ export class ManuscriptExportService {
         blocks: exportBlocks(content.body, pluginWrittenRanges(content.body, "draft")),
       });
     }
-    if (options.layout === "single") {
+    if (layoutFor(options.format, options.layout) === "single") {
       const written = notes.filter((note) => note.blocks.length > 0);
       if (written.length === 0) return { targets: [] };
       return {
-        targets: [
-          target(
-            normalizePath(`${base}${title}.${options.format}`),
-            documentOf(project.title, written, "", options.separator),
-          ),
-        ],
+        targets: await files(
+          documentOf(project.title, written, "", options.separator),
+          title,
+          (name) => normalizePath(`${base}${name}.${options.format}`),
+        ),
       };
     }
     const targets: DrawnExportTarget[] = [];
-    notes.forEach((note, index) => {
-      if (note.blocks.length === 0) return;
+    for (const [index, note] of notes.entries()) {
+      if (note.blocks.length === 0) continue;
       targets.push(
-        target(
-          normalizePath(
-            `${base}${title}/${exportFileName(
-              index,
-              notes.length,
-              safeFileName(note.title),
-              options.format,
-            )}`,
-          ),
+        ...(await files(
           documentOf(note.title, [note], "", "blank"),
-        ),
+          safeFileName(note.title),
+          (name) =>
+            normalizePath(
+              `${base}${title}/${exportFileName(index, notes.length, name, options.format)}`,
+            ),
+        )),
       );
-    });
+    }
     return { targets };
   }
 
-  /** What draws one document in the format, or a refusal where nothing here can. */
-  private drawer(format: ExportFormat): (document: ExportDocument) => Promise<ArrayBuffer> {
+  /** What draws a document in the format, or a refusal where nothing here can. */
+  private drawer(format: ExportFormat): ExportDrawer {
     const port = this.rich;
     if (port !== null) {
-      if (format === "docx") return (document) => port.word(document);
+      if (format === "docx") return { kind: "file", render: (document) => port.word(document) };
+      if (format === "png") return { kind: "images", images: port.images };
       const print = format === "pdf" ? port.pdf : null;
-      if (print !== null) return print;
+      if (print !== null) return { kind: "file", render: print };
     }
     throw new ExportFormatUnavailableError(format);
   }
@@ -372,7 +421,8 @@ export class ManuscriptExportService {
   /**
    * Writes every file the plan holds, over any that stands, and answers
    * their paths. A dressed file is drawn here, one at a time, and written
-   * before the next is drawn.
+   * before the next is drawn. A note's pictures stand together in the
+   * plan, so whoever draws them lays the note out once for all of them.
    */
   async write(plan: ManuscriptExportPlan): Promise<string[]> {
     for (const target of plan.targets) {

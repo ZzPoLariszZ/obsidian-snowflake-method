@@ -54,6 +54,7 @@ import {
 	isExportSeparator,
 	isPagedExportFormat,
 	isPlainExportFormat,
+	layoutFor,
 	separatorFor,
 	isMentionHighlightMode,
 	isMilestoneInterval,
@@ -2561,6 +2562,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 								md: this.t('settings.exportFormat.md'),
 								docx: this.t('settings.exportFormat.docx'),
 								pdf: this.t('settings.exportFormat.pdf'),
+								png: this.t('settings.exportFormat.png'),
 							},
 						},
 					},
@@ -2616,6 +2618,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 					{
 						name: this.t('settings.exportManuscriptLayout.name'),
 						desc: this.lines('settings.exportManuscriptLayout.desc'),
+						visible: () => this.exportLayoutIsChosen(),
 						control: {
 							type: 'dropdown',
 							key: 'exportManuscriptLayout',
@@ -2626,12 +2629,23 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							},
 						},
 					},
+					// A picture holds one note, so there the layout is said and
+					// not asked. The choice made for the other formats is kept.
+					{
+						name: this.t('settings.exportManuscriptLayout.name'),
+						desc: this.t('settings.exportManuscriptLayout.images'),
+						visible: () => !this.exportLayoutIsChosen(),
+					},
 					{
 						name: this.t('settings.exportChapterSeparator.name'),
 						desc: this.t('settings.exportChapterSeparator.desc'),
 						// Only a single file has anything between its notes, so the
 						// row stands only while that is the layout.
-						visible: () => this.owner.settings.exportManuscriptLayout === 'single',
+						visible: () =>
+							layoutFor(
+								this.owner.settings.exportFormat,
+								this.owner.settings.exportManuscriptLayout,
+							) === 'single',
 						// Drawn by hand: what it offers follows the format, and
 						// the page draws a declared dropdown again only when
 						// its own answer has changed.
@@ -3775,6 +3789,11 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			offerVaultRoot: true,
 			commit: (value, field) => this.commitProjectRoot(value, field),
 		});
+	}
+
+	/** Whether the manuscript's layout is the author's to choose: every format's but a picture's. */
+	private exportLayoutIsChosen(): boolean {
+		return layoutFor(this.owner.settings.exportFormat, 'single') === 'single';
 	}
 
 	/**

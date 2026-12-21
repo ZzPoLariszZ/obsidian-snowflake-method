@@ -1,0 +1,806 @@
+// @vitest-environment happy-dom
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+	DEFAULT_MANUSCRIPT_PRESENTATION,
+	resolveExportLook,
+	type ExportBlock,
+	type ExportDocument,
+	type ExportLook,
+	type ExportRun,
+	type ImageLimits,
+} from '../../src/domain';
+import { imageDrawer, type ImageDrawer } from '../../src/ui/export-image';
+import styles from '../../styles.css?raw';
+import { installObsidianDom } from '../helpers/obsidian-dom';
+
+/**
+ * A page that lays text out by a rule a test can reckon with: every
+ * character is ten wide, ten of them fill a line, a paragraph's line is
+ * twenty tall with letters of fourteen whose baseline lies eleven under
+ * their top, and a heading's is forty with letters of thirty-four and a
+ * baseline thirty down. Blocks stand ten apart. The sheet stands two
+ * thousand to the left of the window and five under its top, so a place
+ * read without taking that away is seen at once.
+ *
+ * While the sheet is justified, a test may have the page set some
+ * characters wider than they are, as a justified line shares its spare
+ * room out. Asked again with the sheet set to the start, the page answers
+ * with each as wide as it is.
+ */
+const WIDE = 10;
+const COLUMN = 10;
+const GAP = 10;
+const ORIGIN = { left: -2000, top: 5 };
+const ROOT = 'snowflake-method-export-image';
+
+/** How this page answers for a hyphen it adds where it breaks a word. */
+type Hyphens = 'apart' | 'within' | 'none';
+
+interface Spot {
+	line: number;
+	left: number;
+	width: number;
+}
+
+/** How much wider than itself the page sets each of these characters on a justified line. */
+let stretched: Record<string, number> = {};
+
+/** How much further down than eleven a paragraph's baseline lies, for a page that sets it between two pixels. */
+let sunk = 0;
+
+/** How the sheet a block stands in sets its lines: as the look said, or from the start where it was told to stretch none. */
+const alignOf = (block: Element): string => {
+	const sheet = block.parentElement;
+	if (sheet === null) return '';
+	if (sheet.classList.contains(`${ROOT}-unstretched`)) return 'start';
+	return sheet.style.getPropertyValue('--snowflake-method-image-align');
+};
+
+interface Measures {
+	line: number;
+	letter: number;
+	rise: number;
+}
+
+const measuresOf = (block: Element): Measures =>
+	block.classList.contains(`${ROOT}-heading`)
+		? { line: 40, letter: 34, rise: 30 }
+		: { line: 20, letter: 14, rise: 11 + sunk };
+
+/** Where every character of a block stands, and where a word was broken at a line's end. */
+function flow(block: Element): {
+	spots: Map<Node, Spot[]>;
+	lines: number;
+	breaks: { node: Node; offset: number; line: number }[];
+	marks: Map<Node, number>;
+} {
+	const spots = new Map<Node, Spot[]>();
+	const breaks: { node: Node; offset: number; line: number }[] = [];
+	const marks = new Map<Node, number>();
+	const shares = alignOf(block) === 'justify' ? stretched : {};
+	let line = 0;
+	let column = 0;
+	let left = 0;
+	for (const child of Array.from(block.childNodes)) {
+		if (child.nodeName === 'BR') {
+			line += 1;
+			column = 0;
+			left = 0;
+			continue;
+		}
+		if (child.nodeType === 1 && (child as Element).classList.contains(`${ROOT}-mark`)) {
+			marks.set(child, line);
+			continue;
+		}
+		const node = child.nodeType === 3 ? child : child.firstChild;
+		if (node === null || node.nodeType !== 3) continue;
+		const text = node.textContent ?? '';
+		const list: Spot[] = [];
+		for (let at = 0; at < text.length; at += 1) {
+			if (column === COLUMN) {
+				const letters = /[a-z\u00AD]/u;
+				if (at > 0 && letters.test(text[at - 1] ?? '') && letters.test(text[at] ?? '')) {
+					breaks.push({ node, offset: at, line });
+				}
+				line += 1;
+				column = 0;
+				left = 0;
+			}
+			// A mark that opens, right after one that closes, stands in half its square.
+			const halved = at > 0 && text[at] === '「' && text[at - 1] === '」';
+			const width = (halved ? WIDE / 2 : WIDE) + (shares[text[at] ?? ''] ?? 0);
+			list.push({ line, left, width });
+			column += 1;
+			left += width;
+		}
+		spots.set(node, list);
+	}
+	return { spots, lines: line + 1, breaks, marks };
+}
+
+/** How far under the sheet's top a block stands. */
+function topOf(block: Element): number {
+	let top = 0;
+	for (const sibling of Array.from(block.parentElement?.children ?? [])) {
+		if (!sibling.classList.contains(`${ROOT}-block`)) continue;
+		if (sibling === block) return top;
+		top += flow(sibling).lines * measuresOf(sibling).line + GAP;
+	}
+	return top;
+}
+
+interface Drawn {
+	text: string;
+	x: number;
+	y: number;
+	font: string;
+	ink: string;
+}
+
+/** A canvas's pen that keeps what it was told. */
+class FakePen {
+	fillStyle = '';
+	textBaseline = '';
+	textAlign = '';
+	readonly ground: string[] = [];
+	readonly scales: number[][] = [];
+	readonly strokes: Drawn[] = [];
+	private face = '10px sans-serif';
+
+	get font(): string {
+		return this.face;
+	}
+
+	/** A font named Unreadable is one this canvas cannot read, and leaves the one before it standing. */
+	set font(value: string) {
+		if (!value.includes('Unreadable')) this.face = value;
+	}
+
+	measureText(text: string): { width: number } {
+		return { width: text.replace(/\u00AD/gu, '').length * WIDE };
+	}
+
+	fillRect(x: number, y: number, width: number, height: number): void {
+		this.ground.push(`${this.fillStyle} ${String(x)},${String(y)} ${String(width)}x${String(height)}`);
+	}
+
+	scale(x: number, y: number): void {
+		this.scales.push([x, y]);
+	}
+
+	fillText(text: string, x: number, y: number): void {
+		this.strokes.push({ text, x, y, font: this.face, ink: this.fillStyle });
+	}
+}
+
+/** One picture as it was made a file: the canvas's size then, and what had been drawn on it. */
+interface Made {
+	width: number;
+	height: number;
+	lang: string | null;
+	pen: FakePen;
+}
+
+const run = (text: string, dress: Partial<ExportRun> = {}): ExportRun => ({ text, ...dress });
+
+const paragraph = (...lines: (string | ExportRun[])[]): ExportBlock => ({
+	kind: 'paragraph',
+	level: 0,
+	gap: 0,
+	lines: lines.map((line, at) => ({
+		lead: '',
+		runs: typeof line === 'string' ? [run(line)] : line,
+		broken: at > 0,
+	})),
+});
+
+const heading = (text: string, level = 1): ExportBlock => ({
+	kind: 'heading',
+	level,
+	gap: 0,
+	lines: [{ lead: '', runs: [run(text)], broken: false }],
+});
+
+const document = (blocks: ExportBlock[], over: Partial<ExportDocument> = {}): ExportDocument => ({
+	title: 'Note',
+	notes: [{ title: 'Note', blocks }],
+	separator: 'blank',
+	language: 'zh-CN',
+	script: 'cjk',
+	...over,
+});
+
+describe('drawing a document as pictures', () => {
+	let hyphens: Hyphens;
+	let made: Made[];
+	let pens: WeakMap<Element, FakePen>;
+	/** Whether this page has a canvas to give, and whether a canvas becomes a file. */
+	let canvasWorks: boolean;
+	let fileWorks: boolean;
+	/** How many times the page was asked where text stands, and how its lines were set each time the answer changed. */
+	let asked: number;
+	let aligns: string[];
+	/** The sheet as it stood the first time it was measured: itself, and each block with what stands in it. */
+	let seen: {
+		classes: string;
+		lang: string | null;
+		properties: Record<string, string>;
+		blocks: { classes: string; properties: Record<string, string>; nodes: string[] }[];
+	} | null;
+	let look: ExportLook;
+	let limits: ImageLimits;
+	let drawer: ImageDrawer;
+
+	/** Limits that leave the text of one picture so many CSS pixels of room. */
+	const roomFor = (room: number): ImageLimits => ({
+		side: (room + 2 * 40) * 2,
+		area: Number.MAX_SAFE_INTEGER,
+	});
+
+	beforeAll(() => {
+		installObsidianDom(window);
+	});
+
+	beforeEach(() => {
+		hyphens = 'apart';
+		made = [];
+		pens = new WeakMap();
+		canvasWorks = true;
+		fileWorks = true;
+		asked = 0;
+		aligns = [];
+		stretched = {};
+		sunk = 0;
+		seen = null;
+		look = {
+			...resolveExportLook(DEFAULT_MANUSCRIPT_PRESENTATION, null),
+			fontFamily: '"Test Serif", serif',
+			fontSize: 16,
+			lineHeight: 20,
+			paragraphGap: 10,
+			indent: 2,
+			justify: true,
+			hyphenate: true,
+			width: COLUMN * WIDE,
+			boldWeight: 600,
+		};
+		look.headings = look.headings.map((level, at) => ({
+			...level,
+			fontSize: 26 - at,
+			lineHeight: 40,
+			before: 12,
+			after: 4,
+			weight: 700 - at * 20,
+			italic: at === 1,
+		}));
+		limits = roomFor(10_000);
+		drawer = imageDrawer({ doc: () => window.document, look: () => look, limits: () => limits });
+
+		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+			this: HTMLElement,
+		): DOMRect {
+			let top = ORIGIN.top;
+			const block = this.closest(`.${ROOT}-block`);
+			if (block !== null && this.classList.contains(`${ROOT}-mark`)) {
+				const measures = measuresOf(block);
+				const line = flow(block).marks.get(this) ?? 0;
+				top += topOf(block) + line * measures.line + (measures.line - measures.letter) / 2 + measures.rise;
+			}
+			return { left: ORIGIN.left, right: ORIGIN.left, top, bottom: top, width: 0, height: 0 } as DOMRect;
+		});
+		vi.spyOn(window.Range.prototype, 'getClientRects').mockImplementation(function (this: Range): DOMRectList {
+			asked += 1;
+			const node = this.startContainer;
+			const block = node.parentElement?.closest(`.${ROOT}-block`) ?? null;
+			const rects: DOMRect[] = [];
+			if (block === null) return rects as unknown as DOMRectList;
+			if (aligns[aligns.length - 1] !== alignOf(block)) aligns.push(alignOf(block));
+			const sheet = block.parentElement;
+			if (seen === null && sheet !== null) {
+				const worn = (element: Element): Record<string, string> => {
+					const style = (element as HTMLElement).style;
+					const properties: Record<string, string> = {};
+					for (let at = 0; at < style.length; at += 1) {
+						const name = style.item(at);
+						properties[name] = style.getPropertyValue(name);
+					}
+					return properties;
+				};
+				seen = {
+					classes: sheet.className,
+					lang: sheet.getAttribute('lang'),
+					properties: worn(sheet),
+					blocks: Array.from(sheet.children, (each) => ({
+						classes: each.className,
+						properties: worn(each),
+						// A bare text node is said as its words, an element as its tag, classes and words.
+						nodes: Array.from(each.childNodes, (child) =>
+							child.nodeType === 1
+								? `${child.nodeName}.${(child as Element).className}:${child.textContent ?? ''}`
+								: `"${child.textContent ?? ''}"`,
+						),
+					})),
+				};
+			}
+			const measures = measuresOf(block);
+			const laid = flow(block);
+			const spots = laid.spots.get(node) ?? [];
+			const top = (line: number): number =>
+				ORIGIN.top + topOf(block) + line * measures.line + (measures.line - measures.letter) / 2;
+			const rect = (line: number, left: number, right: number): DOMRect =>
+				({
+					left: ORIGIN.left + left,
+					right: ORIGIN.left + right,
+					top: top(line),
+					bottom: top(line) + measures.letter,
+				}) as DOMRect;
+			const broken = hyphens === 'none' ? [] : laid.breaks.filter((at) => at.node === node);
+			for (let at = this.startOffset; at < this.endOffset; at += 1) {
+				const spot = spots[at];
+				if (spot === undefined) continue;
+				const hyphen = broken.find((point) => point.offset === at);
+				// The hyphen before a character that begins the next line stands on the line above.
+				if (hyphen !== undefined && hyphens === 'apart' && at === this.startOffset) {
+					rects.push(rect(hyphen.line, COLUMN * WIDE, COLUMN * WIDE + WIDE));
+				}
+				const last = rects[rects.length - 1];
+				const left = spot.left;
+				// An engine that answers for the hyphen with the letter before it.
+				const counted = hyphens === 'within' && broken.some((point) => point.offset === at + 1);
+				const right = left + spot.width + (counted ? WIDE : 0);
+				if (last !== undefined && last.top === top(spot.line) && last.right === ORIGIN.left + left) {
+					(last as { right: number }).right = ORIGIN.left + right;
+				} else {
+					rects.push(rect(spot.line, left, right));
+				}
+			}
+			// And the hyphen after a character that ends a line, beside it.
+			const after = broken.find((point) => point.offset === this.endOffset);
+			if (after !== undefined && hyphens === 'apart' && this.endOffset > this.startOffset) {
+				rects.push(rect(after.line, COLUMN * WIDE, COLUMN * WIDE + WIDE));
+			}
+			return rects as unknown as DOMRectList;
+		});
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+			this: HTMLCanvasElement,
+		) {
+			if (!canvasWorks) return null;
+			const pen = pens.get(this) ?? new FakePen();
+			pens.set(this, pen);
+			return pen as unknown as CanvasRenderingContext2D;
+		} as never);
+		(window.HTMLCanvasElement.prototype as { toBlob: unknown }).toBlob = function (
+			this: HTMLCanvasElement,
+			done: (blob: Blob | null) => void,
+			type: string,
+		): void {
+			const pen = pens.get(this);
+			if (pen === undefined) throw new Error('nothing was drawn on this canvas');
+			made.push({
+				width: this.width,
+				height: this.height,
+				lang: this.closest('[lang]')?.getAttribute('lang') ?? null,
+				pen,
+			});
+			done(fileWorks ? new Blob([`${type} ${String(made.length)}`]) : null);
+		};
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+		Reflect.deleteProperty(window.document, 'fonts');
+		// Nothing is left standing in the page, whatever a test did.
+		expect(window.document.querySelectorAll(`.${ROOT}`)).toHaveLength(0);
+	});
+
+	/** The words a picture's canvas was told to draw, as "text@x,y". */
+	const strokes = (picture: Made | undefined): string[] =>
+		(picture?.pen.strokes ?? []).map((stroke) => `${stroke.text}@${String(stroke.x)},${String(stroke.y)}`);
+	const text = async (file: ArrayBuffer): Promise<string> => new TextDecoder().decode(file);
+
+	it('stands the note up in the page as the look sets it, and takes it down again', async () => {
+		const note = document([
+			heading('Snow'),
+			paragraph([run('钟楼'), run('上', { bold: true }), run('的', { italic: true })], 'ab'),
+		]);
+		const first = note.notes[0]?.blocks[1]?.lines[0];
+		if (first !== undefined) first.lead = ' \t\u3000\u3000';
+		expect(await drawer.count(note)).toBe(1);
+		expect(seen?.classes).toBe(ROOT);
+		expect(seen?.lang).toBe('zh-CN');
+		expect(seen?.properties).toEqual({
+			'--snowflake-method-image-width': '100px',
+			'--snowflake-method-image-font': '"Test Serif", serif',
+			'--snowflake-method-image-size': '16px',
+			'--snowflake-method-image-line': '20px',
+			'--snowflake-method-image-gap': '10px',
+			'--snowflake-method-image-indent': '2em',
+			'--snowflake-method-image-align': 'justify',
+			'--snowflake-method-image-hyphens': 'auto',
+			'--snowflake-method-image-bold': '600',
+		});
+		const blocks = seen?.blocks ?? [];
+		expect(blocks.map((block) => block.classes)).toEqual([
+			`${ROOT}-block ${ROOT}-heading ${ROOT}-first`,
+			`${ROOT}-block`,
+		]);
+		// A heading wears its own level's measures, and keeps both rooms under it.
+		expect(blocks[0]?.properties).toEqual({
+			'--snowflake-method-image-heading-size': '26px',
+			'--snowflake-method-image-heading-line': '40px',
+			'--snowflake-method-image-heading-weight': '700',
+			'--snowflake-method-image-heading-style': 'normal',
+			'--snowflake-method-image-heading-before': '12px',
+			'--snowflake-method-image-heading-after': '14px',
+		});
+		// A paragraph wears the sheet's own, and nothing of its own.
+		expect(blocks[1]?.properties).toEqual({});
+		// The wide spaces an author set the line in with are kept, the plain ones dropped,
+		// each run stands in its own dress, and a line the author broke is a break.
+		expect(blocks[1]?.nodes).toEqual([
+			'"\u3000\u3000"',
+			`SPAN.${ROOT}-run:钟楼`,
+			`SPAN.${ROOT}-run ${ROOT}-bold:上`,
+			`SPAN.${ROOT}-run ${ROOT}-italic:的`,
+			'BR.:',
+			`SPAN.${ROOT}-run:ab`,
+		]);
+	});
+
+	it('says nothing of a language where the document has none', async () => {
+		/** Read through a call, so the checker does not hold the sheet to what was last put there. */
+		const sheet = (): typeof seen => seen;
+		await drawer.count(document([paragraph('snow')], { language: null, script: 'latin' }));
+		expect(sheet()?.lang).toBeNull();
+		seen = null;
+		// A note of no project whose own letters say what it is written in.
+		await drawer.count(document([paragraph('ゆき')], { language: null, script: 'kana' }));
+		expect(sheet()?.lang).toBe('ja-JP');
+	});
+
+	it('draws each word and each character where the page set it, on its own baseline, in its own font', async () => {
+		const note = document([
+			heading('Snow'),
+			paragraph([run('钟楼'), run('上', { bold: true })]),
+			paragraph([run('a b')], [run('c', { italic: true }), run('d', { bold: true, italic: true })]),
+		]);
+		const first = note.notes[0]?.blocks[1]?.lines[0];
+		if (first !== undefined) first.lead = '\u3000\u3000';
+		expect(await drawer.count(note)).toBe(1);
+		expect(await text(await drawer.draw(note, 0, 1))).toBe('image/png 1');
+		const picture = made[0];
+		// The column and a border of forty on each side, at two pixels to one:
+		// a heading of forty, a line of twenty, two lines of twenty, ten between blocks.
+		expect([picture?.width, picture?.height]).toEqual([(100 + 80) * 2, (40 + 10 + 20 + 10 + 40 + 80) * 2]);
+		expect(picture?.pen.ground).toEqual(['#ffffff 0,0 360x400']);
+		expect(picture?.pen.scales).toEqual([[2, 2]]);
+		expect(picture?.lang).toBe('zh-CN');
+		// Forty of border, then where the page said: a heading's baseline thirty-three
+		// under its line's top, a paragraph's fourteen.
+		expect(strokes(picture)).toEqual([
+			'Snow@40,73',
+			// Two wide spaces set the line in, and draw nothing.
+			'钟@60,104',
+			'楼@70,104',
+			'上@80,104',
+			'a@40,134',
+			'b@60,134',
+			'c@40,154',
+			'd@50,154',
+		]);
+		expect(picture?.pen.strokes.map((stroke) => stroke.font)).toEqual([
+			'700 26px "Test Serif", serif',
+			'400 16px "Test Serif", serif',
+			'400 16px "Test Serif", serif',
+			'600 16px "Test Serif", serif',
+			'400 16px "Test Serif", serif',
+			'400 16px "Test Serif", serif',
+			'italic 400 16px "Test Serif", serif',
+			'italic 600 16px "Test Serif", serif',
+		]);
+		expect(new Set(picture?.pen.strokes.map((stroke) => stroke.ink))).toEqual(new Set(['#222222']));
+		expect([picture?.pen.textBaseline, picture?.pen.textAlign]).toEqual(['alphabetic', 'left']);
+	});
+
+	it('sets a heading in its level\u2019s own face, bold words in it as bold is set, and a level past the sixth as the sixth', async () => {
+		const note = document([
+			{ ...heading('ab', 2), lines: [{ lead: '', runs: [run('a'), run('b', { bold: true })], broken: false }] },
+			heading('c', 9),
+		]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(made[0]?.pen.strokes.map((stroke) => `${stroke.text} ${stroke.font}`)).toEqual([
+			// The second level leans in this look.
+			'a italic 680 25px "Test Serif", serif',
+			'b italic 600 25px "Test Serif", serif',
+			'c 600 21px "Test Serif", serif',
+		]);
+	});
+
+	it('draws a word the page broke in the pieces it made, with the hyphen the page added', async () => {
+		const note = document([paragraph('abcdefghijklmnop go')]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual([
+			'abcdefghij@40,54',
+			'klmnop@40,74',
+			// Where the page said the hyphen stands, past the column's last letter.
+			'\u2010@140,54',
+			'go@110,74',
+		]);
+	});
+
+	it('draws the hyphen after the letters where the page counts it with them', async () => {
+		hyphens = 'within';
+		const note = document([paragraph('abcdefghijklmnop')]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual(['abcdefghij@40,54', 'klmnop@40,74', '\u2010@140,54']);
+	});
+
+	it('adds no hyphen where the page broke a word without one', async () => {
+		hyphens = 'none';
+		const note = document([paragraph('abcdefghijklmnop')]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual(['abcdefghij@40,54', 'klmnop@40,74']);
+	});
+
+	it('draws a mark that opens back to where its ink stands, where the page set it in half its square', async () => {
+		const note = document([paragraph('「好」「雪」')]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual([
+			// Whole at the head of the line, so as the page says.
+			'「@40,54',
+			'好@50,54',
+			'」@60,54',
+			// In half its square after the mark that closes: half a square back.
+			'「@65,54',
+			'雪@75,54',
+			'」@85,54',
+		]);
+	});
+
+	it('moves a character along by its share of a justified line\u2019s spare room where a word stands against it', async () => {
+		// Three to a share: one at each space, one after each character, and one
+		// more before the character a word stands against.
+		stretched = { 雪: 6, 花: 3, ' ': 3, 月: 3 };
+		const note = document([heading('题'), paragraph('ab雪花 月cd')]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual([
+			'题@40,73',
+			'ab@40,104',
+			// Its box begins where the word ends, at twenty, and it stands three into it.
+			'雪@63,104',
+			// A character after one that took its share stands where its box begins.
+			'花@76,104',
+			// And so does one after a space, which took the share before it.
+			'月@102,104',
+			'cd@115,104',
+		]);
+		// No mark stands in it, so the page is asked nothing a second time.
+		expect(aligns).toEqual(['justify']);
+	});
+
+	it('gives a character at a line\u2019s end the whole of what its box is wider by, and one at a line\u2019s head none', async () => {
+		// Ten to a line: the first ends with a character a word stands against,
+		// which has a share before it and none after.
+		stretched = { 雪: 3, 月: 3 };
+		const note = document([heading('题'), paragraph('abcdefghi雪月亮')]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual(['题@40,73', 'abcdefghi@40,104', '雪@133,104', '月@40,124', '亮@53,124']);
+	});
+
+	it('sets a paragraph\u2019s first character in from the box that indents it, and not one the author set in, nor a heading\u2019s', async () => {
+		stretched = { 雪: 6, 花: 3 };
+		const led = paragraph('雪花');
+		const first = led.lines[0];
+		if (first !== undefined) first.lead = '\u3000\u3000';
+		const broken = paragraph('月', '雪花');
+		const note = document([heading('雪花'), paragraph('雪花'), led, broken]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual([
+			// A heading stands at the head of its line, with no box before it.
+			'雪@40,73',
+			'花@56,73',
+			// A paragraph's first character has the box right before it, which took no share.
+			'雪@43,104',
+			'花@56,104',
+			// The author's own wide spaces took theirs.
+			'雪@60,134',
+			'花@76,134',
+			// A line the author broke begins at its head.
+			'月@40,164',
+			'雪@40,184',
+			'花@56,184',
+		]);
+	});
+
+	it('tells a mark set in half its square on a stretched line by asking how wide it stands unstretched', async () => {
+		// Half its square and six of the line's spare room: wider than a whole
+		// square's three quarters, and still a mark set in half.
+		stretched = { '「': 6 };
+		const note = document([paragraph('好」「雪')]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual([
+			'好@40,54',
+			'」@50,54',
+			// Half a square back to where its ink stands, and three along: its share before it.
+			'「@58,54',
+			'雪@71,54',
+		]);
+		// The sheet is asked as it stands, then once more with nothing stretched.
+		expect(aligns).toEqual(['justify', 'start']);
+		// Where every character took a share after it, and the paragraph's first one
+		// before it too, each mark stands where its box begins, the one in half its
+		// square half a square back.
+		made = [];
+		stretched = { 好: 6, '」': 3, '「': 3 };
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(strokes(made[0])).toEqual(['好@43,54', '」@56,54', '「@64,54', '雪@77,54']);
+	});
+
+	it('is dressed by the stylesheet in every measure and every class the drawer gives it', async () => {
+		const note = document([
+			heading('Snow'),
+			paragraph([run('钟楼'), run('上', { bold: true }), run('的', { italic: true })]),
+		]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		// Every measure the drawer writes is one the stylesheet reads, and none is read that is never written.
+		const written = [
+			...Object.keys(seen?.properties ?? {}),
+			...(seen?.blocks ?? []).flatMap((block) => Object.keys(block.properties)),
+		];
+		const read = Array.from(styles.matchAll(/var\((--snowflake-method-image-[a-z-]+)/gu), (match) => match[1] ?? '');
+		expect([...new Set(read)].sort()).toEqual([...new Set(written)].sort());
+		for (const name of ['', '-block', '-block::before', '-heading', '-heading::before', '-first', '-bold', '-italic', '-mark']) {
+			expect(styles, name).toContain(`\n.${ROOT}${name} {`);
+		}
+		// Asked a second time, the sheet sets every line from its start.
+		expect(styles).toMatch(new RegExp(`\\.${ROOT}-unstretched \\.${ROOT}-block \\{\\s*text-align: start;\\s*\\}`, 'u'));
+	});
+
+	it('draws every baseline on a whole pixel of the canvas, as a page does', async () => {
+		// Two canvas pixels to one of the page's, so a half is whole.
+		const note = document([paragraph('好')]);
+		sunk = 0.3;
+		await drawer.draw(note, 0, await drawer.count(note));
+		sunk = 0.2;
+		await drawer.draw(note, 0, await drawer.count(note));
+		sunk = 0.5;
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(made.map((picture) => strokes(picture))).toEqual([['好@40,54.5'], ['好@40,54'], ['好@40,54.5']]);
+	});
+
+	it('asks nothing a second time where the lines are not justified, and moves nothing', async () => {
+		look = { ...look, justify: false };
+		stretched = { 雪: 6 };
+		const note = document([paragraph('ab雪花」「')]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(aligns).toEqual(['start']);
+		expect(strokes(made[0])).toEqual(['ab@40,54', '雪@60,54', '花@70,54', '」@80,54', '「@85,54']);
+		expect(seen?.properties['--snowflake-method-image-align']).toBe('start');
+	});
+
+	it('cuts a note too tall for one picture between two paragraphs, and draws each stretch from its own top', async () => {
+		// Three paragraphs of three lines: sixty each, ten apart.
+		const note = document([
+			paragraph('一二三四五六七八九十一二三四五六七八九十一二三四五'),
+			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
+			paragraph('子丑寅卯辰巳午未申酉子丑寅卯辰巳午未申酉子丑寅卯辰'),
+		]);
+		limits = roomFor(140);
+		expect(await drawer.count(note)).toBe(2);
+		const before = asked;
+		const files = [await drawer.draw(note, 0, 2), await drawer.draw(note, 1, 2)];
+		expect(await Promise.all(files.map(text))).toEqual(['image/png 1', 'image/png 2']);
+		// Two paragraphs and the gap between them, then the third alone.
+		expect(made.map((picture) => picture.height)).toEqual([(130 + 80) * 2, (60 + 80) * 2]);
+		expect(strokes(made[0]).slice(0, 2)).toEqual(['一@40,54', '二@50,54']);
+		expect(strokes(made[0])).toHaveLength(50);
+		expect(strokes(made[0])[49]).toBe('戊@80,164');
+		// The third paragraph begins its own picture under the border, not 140 down.
+		expect(strokes(made[1]).slice(0, 2)).toEqual(['子@40,54', '丑@50,54']);
+		expect(strokes(made[1])).toHaveLength(25);
+		// Laid out once for both pictures: the second asked the page nothing.
+		const once = asked - before;
+		await drawer.count(note);
+		expect(once).toBeGreaterThan(75);
+		expect(once).toBeLessThan(75 + 20);
+	});
+
+	it('lays a note out again only when another has been drawn since, or its last picture has', async () => {
+		const note = document([
+			paragraph('一二三四五六七八九十一二三四五六七八九十一二三四五'),
+			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
+		]);
+		limits = roomFor(100);
+		expect(await drawer.count(note)).toBe(2);
+		const ranges = vi.spyOn(window.document, 'createRange');
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		expect(ranges).toHaveBeenCalledTimes(1);
+		// The last picture drawn, the note is let go of.
+		await drawer.draw(note, 1, 2);
+		expect(ranges).toHaveBeenCalledTimes(2);
+		const other = document([paragraph('雪')]);
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(other, 0, 1);
+		await drawer.draw(note, 1, 2);
+		expect(ranges).toHaveBeenCalledTimes(5);
+	});
+
+	it('draws nothing where the note no longer makes the pictures its files were named for', async () => {
+		const note = document([
+			paragraph('一二三四五六七八九十一二三四五六七八九十一二三四五'),
+			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
+		]);
+		limits = roomFor(100);
+		expect(await drawer.count(note)).toBe(2);
+		// The look moved while the author was being asked about the files.
+		limits = roomFor(10_000);
+		await expect(drawer.draw(note, 0, 2)).rejects.toThrow('no longer fits');
+		await expect(drawer.draw(note, 1, 2)).rejects.toThrow('no longer fits');
+		expect(made).toEqual([]);
+		// And a place past the last picture is no picture.
+		await expect(drawer.draw(note, 1, 1)).rejects.toThrow('no longer fits');
+	});
+
+	it('waits for the fonts the sheet sends for before it measures anything', async () => {
+		let arrive: () => void = () => undefined;
+		const ready = new Promise<void>((resolve) => {
+			arrive = resolve;
+		});
+		Object.defineProperty(window.document, 'fonts', { configurable: true, value: { ready } });
+		const counting = drawer.count(document([paragraph('雪')]));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(asked).toBe(0);
+		// The sheet stands while it waits, since standing is what sends for the font.
+		expect(window.document.querySelectorAll(`.${ROOT}`)).toHaveLength(1);
+		arrive();
+		expect(await counting).toBe(1);
+		expect(asked).toBeGreaterThan(0);
+	});
+
+	it('measures the sheet as it stands where a font never comes', async () => {
+		vi.useFakeTimers();
+		Object.defineProperty(window.document, 'fonts', {
+			configurable: true,
+			value: { ready: new Promise<void>(() => undefined) },
+		});
+		const counting = drawer.count(document([paragraph('雪')]));
+		await vi.advanceTimersByTimeAsync(2999);
+		expect(asked).toBe(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await counting).toBe(1);
+	});
+
+	it('draws in a plain font of the same size where the canvas cannot read the one it is told', async () => {
+		look = { ...look, fontFamily: 'Unreadable' };
+		const note = document([paragraph([run('a', { bold: true })])]);
+		await drawer.draw(note, 0, await drawer.count(note));
+		expect(made[0]?.pen.strokes.map((stroke) => stroke.font)).toEqual(['600 16px sans-serif']);
+	});
+
+	it('says so, and leaves nothing behind, where the page has no canvas or the canvas makes no file', async () => {
+		const note = document([paragraph('雪')]);
+		// Counting asks nothing of a canvas.
+		canvasWorks = false;
+		expect(await drawer.count(note)).toBe(1);
+		await expect(drawer.draw(note, 0, 1)).rejects.toThrow('no canvas');
+		canvasWorks = true;
+		fileWorks = false;
+		await expect(drawer.draw(note, 0, 1)).rejects.toThrow('could not be made a file');
+		// The canvas's room is given back all the same.
+		fileWorks = true;
+		await drawer.draw(note, 0, 1);
+		expect(made).toHaveLength(2);
+	});
+
+	it('refuses a note the page lays out as nothing', async () => {
+		vi.spyOn(window.Range.prototype, 'getClientRects').mockImplementation(
+			() => [] as unknown as DOMRectList,
+		);
+		await expect(drawer.count(document([paragraph('雪')]))).rejects.toThrow('could not be laid out');
+	});
+});

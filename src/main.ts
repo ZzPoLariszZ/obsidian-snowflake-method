@@ -172,6 +172,7 @@ import {
 	OBS_DOWNLOAD_PAGE,
 	sanitizeLocalApiPreferences,
 	type LocalApiPreferences,
+	IMAGE_LIMITS,
 	PAPER_SHEETS,
 	docxFile,
 	exportSheet,
@@ -383,6 +384,7 @@ import {
 	type NoteMentionFeed,
 } from './ui/note-mentions';
 import { NotePresentation, type DressableNote } from './ui/note-presentation';
+import { imageDrawer } from './ui/export-image';
 import { measureExportLook } from './ui/export-look';
 import { NoteToolbars, type ToolbarNote } from './ui/note-toolbar';
 import { PROSE_BOX_CLASS, isProseBox, proseBoxSelection, proseBoxText } from './ui/prose-box';
@@ -9734,7 +9736,9 @@ export default class SnowflakeMethodPlugin
 	/**
 	 * What draws the dressed formats for the export service. A PDF is
 	 * printed by the desktop's own shell, asked for at each export, so a
-	 * device that has none answers that it cannot.
+	 * device that has none answers that it cannot. A picture is drawn in
+	 * the main window's own page, on any device, no larger than that
+	 * device's canvas can hold.
 	 */
 	private richExportPort(): RichExportPort {
 		const print =
@@ -9765,6 +9769,11 @@ export default class SnowflakeMethodPlugin
 				const parts = shell();
 				return parts === null ? null : print(parts);
 			},
+			images: imageDrawer({
+				doc: () => this.app.workspace.containerEl.doc,
+				look: () => this.exportLook(),
+				limits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),
+			}),
 		};
 	}
 
@@ -9893,9 +9902,10 @@ export default class SnowflakeMethodPlugin
 	): Promise<void> {
 		const t = (key: string, vars?: Record<string, string | number>): string =>
 			this.translateForProject(project?.locale ?? null, key, vars);
+		const options = this.exportOptions();
 		let plan: ManuscriptExportPlan;
 		try {
-			plan = await this.projects.exporter.plan(project, scope, this.exportOptions());
+			plan = await this.projects.exporter.plan(project, scope, options);
 		} catch (error) {
 			if (error instanceof ExportIntoManuscriptError) {
 				new Notice(t('errors.exportIntoManuscript', { path: error.path }));
@@ -9907,6 +9917,13 @@ export default class SnowflakeMethodPlugin
 			}
 			if (error instanceof ExportFormatUnavailableError) {
 				new Notice(t('errors.exportFormatUnavailable'));
+				return;
+			}
+			// Pictures are counted while the files are planned, which lays
+			// each note out, so a page that cannot do that is said here.
+			if (options.format === 'png') {
+				console.error('Snowflake: an export could not be laid out', error);
+				new Notice(t('errors.exportFailed'));
 				return;
 			}
 			throw error;

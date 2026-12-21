@@ -292,6 +292,11 @@ describe("ManuscriptExportService, dressed formats", () => {
   let project: ProjectSnapshot;
   /** Every document the port was asked to draw, in order. */
   let drawn: ExportDocument[];
+  /** Every document whose pictures were counted, in order, and how many a document of a name takes. */
+  let counted: ExportDocument[];
+  let cut: Record<string, number>;
+  /** Every picture drawn, in order: whose, which, and of how many. */
+  let pictures: string[];
   const options: ManuscriptExportOptions = {
     folder: "Out",
     format: "docx",
@@ -303,6 +308,25 @@ describe("ManuscriptExportService, dressed formats", () => {
   const bytes = (words: string): ArrayBuffer => new TextEncoder().encode(words).buffer;
   const written = (path: string): string =>
     new TextDecoder().decode(fakeVault.binaryContents.get(path) ?? new ArrayBuffer(0));
+  /** Draws pictures as words saying which they are, one a document unless `cut` says more. */
+  const images = {
+    count: async (document: ExportDocument): Promise<number> => {
+      counted.push(document);
+      return cut[document.title] ?? 1;
+    },
+    draw: async (document: ExportDocument, index: number, count: number): Promise<ArrayBuffer> => {
+      pictures.push(`${document.title} ${String(index + 1)}/${String(count)}`);
+      return bytes(`picture ${document.title} ${String(index + 1)} of ${String(count)}`);
+    },
+  };
+  const pictured: ManuscriptExportOptions = {
+    folder: "Out",
+    format: "png",
+    indent: true,
+    paragraphSpacing: true,
+    layout: "single",
+    separator: "rule",
+  };
   /** A block as the words it says, a line to a row. */
   const said = (document: ExportDocument): string[][] =>
     document.notes.map((note) =>
@@ -327,6 +351,9 @@ describe("ManuscriptExportService, dressed formats", () => {
     const empty = await service.manuscript.appendSegment(project, "Empty");
     await service.manuscript.writeSegment(empty, "\n\n");
     drawn = [];
+    counted = [];
+    cut = {};
+    pictures = [];
     service.exporter.rich = {
       word: async (document) => {
         drawn.push(document);
@@ -336,6 +363,7 @@ describe("ManuscriptExportService, dressed formats", () => {
         drawn.push(document);
         return bytes(`pdf ${String(drawn.length)}`);
       },
+      images,
     };
   });
 
@@ -538,6 +566,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     service.exporter.rich = {
       word: async () => bytes("word"),
       pdf: null,
+      images,
     };
     const refused = service.exporter.plan(project, { kind: "manuscript" }, { ...options, format: "pdf" });
     await expect(refused).rejects.toBeInstanceOf(ExportFormatUnavailableError);
@@ -555,6 +584,7 @@ describe("ManuscriptExportService, dressed formats", () => {
       get pdf() {
         return shell ? async (): Promise<ArrayBuffer> => bytes("printed") : null;
       },
+      images,
     };
     const paged: ManuscriptExportOptions = { ...options, format: "pdf" };
     await expect(service.exporter.plan(project, { kind: "manuscript" }, paged)).rejects.toBeInstanceOf(
@@ -571,10 +601,182 @@ describe("ManuscriptExportService, dressed formats", () => {
       pdf: async () => {
         throw new Error("The sheet could not be printed.");
       },
+      images,
     };
     const plan = await service.exporter.plan(project, { kind: "manuscript" }, { ...options, format: "pdf" });
     await expect(service.exporter.write(plan)).rejects.toThrow("The sheet could not be printed.");
     expect(fakeVault.binaryContents.has("Out/Novel.pdf")).toBe(false);
+  });
+
+  it("draws a note as one picture under its own name, counted first and drawn only when written", async () => {
+    const plan = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(plan.targets.map((target) => [target.path, target.exists])).toEqual([
+      ["Out/Novel/Draft.png", false],
+    ]);
+    // The pictures are counted while the files are named, and nothing is drawn yet.
+    expect(counted.map((document) => document.title)).toEqual(["Draft"]);
+    expect(pictures).toEqual([]);
+    expect(await service.exporter.write(plan)).toEqual(["Out/Novel/Draft.png"]);
+    expect(pictures).toEqual(["Draft 1/1"]);
+    expect(written("Out/Novel/Draft.png")).toBe("picture Draft 1 of 1");
+    const first = counted[0];
+    if (first === undefined) throw new Error("nothing was counted");
+    expect(said(first)).toEqual([["One", "First bold words. / Same paragraph."]]);
+    // One note has nothing between notes to say, whatever was chosen for a single file.
+    expect([first.title, first.separator]).toEqual(["Draft", "blank"]);
+    // Neither of the other two was asked for anything.
+    expect(drawn).toEqual([]);
+  });
+
+  it("numbers the pictures of a note too tall for one, every number as wide as the last", async () => {
+    cut = { Draft: 3 };
+    const plan = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(plan.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft - 1.png",
+      "Out/Novel/Draft - 2.png",
+      "Out/Novel/Draft - 3.png",
+    ]);
+    // Counted once for the three.
+    expect(counted).toHaveLength(1);
+    await service.exporter.write(plan);
+    expect(pictures).toEqual(["Draft 1/3", "Draft 2/3", "Draft 3/3"]);
+    expect(written("Out/Novel/Draft - 2.png")).toBe("picture Draft 2 of 3");
+    cut = { Draft: 12 };
+    const many = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(many.targets.map((target) => target.path).filter((_, at) => at === 0 || at === 11)).toEqual([
+      "Out/Novel/Draft - 01.png",
+      "Out/Novel/Draft - 12.png",
+    ]);
+  });
+
+  it("hands every picture of a note the one document, so it is laid out once for them all", async () => {
+    cut = { Draft: 2 };
+    const asked: ExportDocument[] = [];
+    service.exporter.rich = {
+      word: async () => bytes("word"),
+      pdf: null,
+      images: {
+        count: images.count,
+        draw: async (document, index, count) => {
+          asked.push(document);
+          return images.draw(document, index, count);
+        },
+      },
+    };
+    await service.exporter.write(
+      await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured),
+    );
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toBe(asked[1]);
+    expect(asked[0]).toBe(counted[0]);
+  });
+
+  it("writes the whole manuscript a picture or more for each note, whichever layout is chosen", async () => {
+    cut = { Two: 2 };
+    for (const layout of ["single", "folder"] as const) {
+      const plan = await service.exporter.plan(project, { kind: "manuscript" }, { ...pictured, layout });
+      expect(plan.targets.map((target) => target.path), layout).toEqual([
+        "Out/Novel/001 Draft.png",
+        "Out/Novel/002 Two - 1.png",
+        "Out/Novel/002 Two - 2.png",
+      ]);
+    }
+    // A picture holds one note: the note with nothing to say is counted for none.
+    expect(counted.map((document) => document.notes.map((note) => note.title))).toEqual([
+      ["Draft"],
+      ["Two"],
+      ["Draft"],
+      ["Two"],
+    ]);
+    // Nothing stands between notes that share no file, whatever was chosen.
+    expect(counted.map((document) => document.separator)).toEqual(["blank", "blank", "blank", "blank"]);
+    const plan = await service.exporter.plan(project, { kind: "manuscript" }, pictured);
+    expect(await service.exporter.write(plan)).toEqual([
+      "Out/Novel/001 Draft.png",
+      "Out/Novel/002 Two - 1.png",
+      "Out/Novel/002 Two - 2.png",
+    ]);
+    expect(pictures).toEqual(["Draft 1/1", "Two 1/2", "Two 2/2"]);
+    expect(written("Out/Novel/002 Two - 2.png")).toBe("picture Two 2 of 2");
+  });
+
+  it("says which of a note's pictures stand already", async () => {
+    cut = { Draft: 2 };
+    await fakeVault.seedFile("Out/Novel/Draft - 2.png", "an older picture");
+    const plan = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(plan.targets.map((target) => [target.path, target.exists])).toEqual([
+      ["Out/Novel/Draft - 1.png", false],
+      ["Out/Novel/Draft - 2.png", true],
+    ]);
+  });
+
+  it("gives a passage the first number none of its pictures took", async () => {
+    const scope = {
+      kind: "passage" as const,
+      name: (number: number): string => `Draft (excerpt ${String(number)})`,
+      text: "Only these words.\n",
+    };
+    // The first excerpt was cut in two, the second in twelve, and the third made one picture.
+    await fakeVault.seedFile("Out/Novel/Draft (excerpt 1) - 1.png", "x");
+    await fakeVault.seedFile("Out/Novel/Draft (excerpt 1) - 2.png", "x");
+    await fakeVault.seedFile("Out/Novel/Draft (excerpt 2) - 01.png", "x");
+    await fakeVault.seedFile("Out/Novel/Draft (excerpt 3).png", "x");
+    const plan = await service.exporter.plan(project, scope, pictured);
+    expect(plan.targets.map((target) => [target.path, target.exists])).toEqual([
+      ["Out/Novel/Draft (excerpt 4).png", false],
+    ]);
+    cut = { "Draft (excerpt 4)": 2 };
+    const two = await service.exporter.plan(project, scope, pictured);
+    expect(two.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft (excerpt 4) - 1.png",
+      "Out/Novel/Draft (excerpt 4) - 2.png",
+    ]);
+    // A file of another kind reads its own name alone.
+    const word = await service.exporter.plan(project, scope, options);
+    expect(word.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft (excerpt 1).docx"]);
+  });
+
+  it("refuses pictures while nothing can draw them, and makes no file of a note with nothing to say", async () => {
+    const empty = "Snowflake Projects/Novel/50_Manuscript/Empty.md";
+    expect((await service.exporter.plan(project, { kind: "segment", path: empty }, pictured)).targets).toEqual([]);
+    // Nothing to say is nothing to count.
+    expect(counted).toEqual([]);
+    service.exporter.rich = null;
+    const refused = service.exporter.plan(project, { kind: "manuscript" }, pictured);
+    await expect(refused).rejects.toBeInstanceOf(ExportFormatUnavailableError);
+    await expect(refused).rejects.toMatchObject({ format: "png" });
+  });
+
+  it("leaves no file where a picture fails, and keeps the ones written before it", async () => {
+    cut = { Draft: 3 };
+    service.exporter.rich = {
+      word: async () => bytes("word"),
+      pdf: null,
+      images: {
+        count: images.count,
+        draw: async (document, index, count) => {
+          if (index === 1) throw new Error("The picture could not be made a file.");
+          return images.draw(document, index, count);
+        },
+      },
+    };
+    const plan = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    await expect(service.exporter.write(plan)).rejects.toThrow("The picture could not be made a file.");
+    expect([...fakeVault.binaryContents.keys()]).toEqual(["Out/Novel/Draft - 1.png"]);
+    // A page that cannot lay a note out stops the plan, before any file is named.
+    service.exporter.rich = {
+      word: async () => bytes("word"),
+      pdf: null,
+      images: {
+        count: async () => {
+          throw new Error("The note could not be laid out.");
+        },
+        draw: images.draw,
+      },
+    };
+    await expect(
+      service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured),
+    ).rejects.toThrow("The note could not be laid out.");
   });
 
   it("writes a real Word file through the port the plugin gives", async () => {
@@ -582,6 +784,7 @@ describe("ManuscriptExportService, dressed formats", () => {
       word: async (document) =>
         (await docxFile(document, resolveExportLook(DEFAULT_MANUSCRIPT_PRESENTATION, null), "a4")).buffer,
       pdf: null,
+      images,
     };
     await service.exporter.write(
       await service.exporter.plan(project, { kind: "manuscript" }, options),
@@ -618,6 +821,15 @@ describe("the options a writer of plain files is told", () => {
     });
     const plain: ManuscriptExportOptions = { ...options, format: "md", separator: "asterisks" };
     expect(plainExportOptions(plain)).toEqual(plain);
+    // Pictures read as plain text too, in the layout chosen for the files that have one.
+    expect(plainExportOptions({ ...options, format: "png", layout: "single", separator: "rule" })).toEqual({
+      folder: "Out",
+      format: "txt",
+      indent: false,
+      paragraphSpacing: true,
+      layout: "single",
+      separator: "rule",
+    });
     // Markdown asked for a new page is told the blank line too.
     expect(plainExportOptions({ ...options, format: "md" }).separator).toBe("blank");
     expect(plainExportOptions({ ...options, separator: "rule" })).toMatchObject({

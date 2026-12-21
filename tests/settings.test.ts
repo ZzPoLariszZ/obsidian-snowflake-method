@@ -1062,11 +1062,23 @@ describe('export settings', () => {
 		// A PDF has pages as a Word file has.
 		const printed = sanitizeSettings({ exportFormat: 'pdf', exportChapterSeparator: 'page' });
 		expect([printed.exportFormat, printed.exportChapterSeparator]).toEqual(['pdf', 'page']);
+		// A picture has none, and the layout chosen for the other formats is kept beside it.
+		const drawn = sanitizeSettings({
+			exportFormat: 'png',
+			exportChapterSeparator: 'page',
+			exportManuscriptLayout: 'single',
+		});
+		expect([drawn.exportFormat, drawn.exportChapterSeparator, drawn.exportManuscriptLayout]).toEqual([
+			'png',
+			'blank',
+			'single',
+		]);
 	});
 
 	it('shows each format the rows it reads, and offers a new page only where there are pages', async () => {
 		type Row = {
 			name: string;
+			desc?: unknown;
 			visible?: boolean | (() => boolean);
 			render?: (setting: unknown) => void;
 			control?: { key: string; options?: Record<string, string> };
@@ -1115,6 +1127,7 @@ describe('export settings', () => {
 			md: 'Markdown (.md)',
 			docx: 'Word (.docx)',
 			pdf: 'PDF (.pdf)',
+			png: 'Image (.png)',
 		});
 		// Plain text chooses its own indent and blank lines, and has no paper.
 		expect(shown()).toEqual([
@@ -1190,6 +1203,34 @@ describe('export settings', () => {
 			'Location',
 		]);
 		expect(separator()).toMatchObject({ options: ['blank', 'rule', 'asterisks', 'page'], value: 'page' });
+
+		// A picture follows the typography and has no paper. It holds one
+		// note, so its layout is said and not asked, and nothing stands
+		// between notes, whichever layout the other formats were given.
+		expect(settings.exportManuscriptLayout).toBe('single');
+		await tab.setControlValue('exportFormat', 'png');
+		expect([settings.exportFormat, settings.exportChapterSeparator]).toEqual(['png', 'blank']);
+		expect(shown()).toEqual([
+			'Export folder',
+			'Export format',
+			'Typography',
+			'Whole manuscript',
+			'Layout',
+			'One note',
+			'Location',
+		]);
+		const layouts = (): Row[] =>
+			rows()
+				.filter((row) => row.name === 'Layout')
+				.filter((row) => (typeof row.visible === 'function' ? row.visible() : row.visible !== false));
+		expect(layouts().map((row) => [row.control?.key, row.desc])).toEqual([
+			[undefined, 'Each note becomes one image, or several where it is long.'],
+		]);
+		// The layout the other formats were given is kept, and comes back with them.
+		expect(settings.exportManuscriptLayout).toBe('single');
+		await tab.setControlValue('exportFormat', 'pdf');
+		expect(layouts().map((row) => row.control?.key)).toEqual(['exportManuscriptLayout']);
+		expect(shown()).toContain('Between notes');
 	});
 
 	it('groups the export rows by the export they shape: every one, the whole manuscript, one note', () => {
@@ -1203,6 +1244,8 @@ describe('export settings', () => {
 			'Preserve first-line indentation',
 			'Preserve extra paragraph spacing',
 			'Whole manuscript',
+			'Layout',
+			// Said, where a picture has nothing to choose.
 			'Layout',
 			'Between notes',
 			'One note',

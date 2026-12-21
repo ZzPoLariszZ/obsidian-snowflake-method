@@ -10,6 +10,7 @@ import {
 	isExportSeparator,
 	isPagedExportFormat,
 	isPlainExportFormat,
+	layoutFor,
 	separatorFor,
 	joinChapters,
 	type ExportProseOptions,
@@ -259,6 +260,7 @@ describe('naming the files', () => {
 		expect(isExportFormat('md')).toBe(true);
 		expect(isExportFormat('docx')).toBe(true);
 		expect(isExportFormat('pdf')).toBe(true);
+		expect(isExportFormat('png')).toBe(true);
 		expect(isExportFormat('rtf')).toBe(false);
 		expect(isExportFormat(undefined)).toBe(false);
 		expect(isExportLayout('folder')).toBe(true);
@@ -278,6 +280,9 @@ describe('naming the files', () => {
 		expect(isPagedExportFormat('pdf')).toBe(true);
 		expect(isPagedExportFormat('txt')).toBe(false);
 		expect(isPagedExportFormat('md')).toBe(false);
+		// A picture is dressed, and has no paper.
+		expect(isPlainExportFormat('png')).toBe(false);
+		expect(isPagedExportFormat('png')).toBe(false);
 	});
 
 	it('keeps a new page only beside a format that has pages', () => {
@@ -285,10 +290,20 @@ describe('naming the files', () => {
 		expect(separatorFor('pdf', 'page')).toBe('page');
 		expect(separatorFor('txt', 'page')).toBe('blank');
 		expect(separatorFor('md', 'page')).toBe('blank');
+		expect(separatorFor('png', 'page')).toBe('blank');
 		expect(separatorFor('txt', 'rule')).toBe('rule');
 		expect(separatorFor('docx', 'asterisks')).toBe('asterisks');
 		// Plain text asked for a new page all the same sets the blank line.
 		expect(joinChapters(['One\n', 'Two\n'], 'page')).toBe(joinChapters(['One\n', 'Two\n'], 'blank'));
 		expect(joinChapters(['One\n', 'Two\n'], 'page')).toBe('One\n\nTwo\n');
+	});
+
+	it('writes pictures a note at a time, whatever layout was chosen', () => {
+		expect(layoutFor('png', 'single')).toBe('folder');
+		expect(layoutFor('png', 'folder')).toBe('folder');
+		for (const format of ['txt', 'md', 'docx', 'pdf'] as const) {
+			expect(layoutFor(format, 'single')).toBe('single');
+			expect(layoutFor(format, 'folder')).toBe('folder');
+		}
 	});
 });

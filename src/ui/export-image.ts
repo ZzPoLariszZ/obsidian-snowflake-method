@@ -1,0 +1,731 @@
+import {
+	IMAGE_GROUND,
+	IMAGE_INK,
+	IMAGE_SCALE,
+	STRETCH_SLACK,
+	cutImageRows,
+	dressedLead,
+	drawUnits,
+	exportLanguageTag,
+	graphemeSpans,
+	imageMargin,
+	imageRoom,
+	imageRows,
+	isDrawnApart,
+	isOpeningMark,
+	isPunctuation,
+	lineBands,
+	onOneLine,
+	ownBox,
+	pictureSpan,
+	stretchBefore,
+	trimmedShift,
+	type DrawUnit,
+	type ExportDocument,
+	type ExportLook,
+	type ImageBand,
+	type ImageBlock,
+	type ImageBox,
+	type ImageLimits,
+	type StandsBefore,
+} from '../domain';
+
+/**
+ * A document as pictures.
+ *
+ * Nothing in a page can be told to become an image, so a picture is drawn
+ * by hand in two steps. The note is first laid out in the page itself, out
+ * of sight: a sheet as wide as the text column, dressed by the look, with
+ * the page's own engine breaking the lines, spacing a justified one and
+ * choosing a font for every character. The sheet is then asked where each
+ * word fell, and the words are drawn on a canvas at those places, in the
+ * same fonts.
+ *
+ * So whatever the page can show, the picture shows, a font from a theme or
+ * a snippet included, and the same code draws on a desktop, a tablet and a
+ * phone. What the two engines the app runs on do differently is met here:
+ *
+ * - A word broken over two lines is drawn in the pieces the page made of
+ *   it, with the hyphen the page added, which is no part of the text.
+ * - Where two marks meet and the page sets one in half its square, a
+ *   canvas would draw it whole, so a mark that opens is drawn back to where
+ *   its ink stands on the page.
+ * - A justified line shares its spare room out among its characters, and
+ *   moves one along inside its box where what stands before it took no
+ *   share. The page answers with the box alone, so the share is reckoned
+ *   from how much wider than its character the box stands. For a mark,
+ *   which may stand in half its square, the page is asked a second time
+ *   how wide it stands with nothing stretched.
+ * - A baseline is measured and never reckoned: a mark of no size stands on
+ *   it in a line of each kind of text, and says where it is. It is then
+ *   drawn on a whole pixel of the canvas, where a page sets it.
+ * - One engine answers to a fraction of a pixel and the other in whole
+ *   pixels, so on the second a word may stand up to a pixel from where
+ *   the page has it.
+ *
+ * A note taller than one canvas can hold is cut into several pictures
+ * between two paragraphs. How many is told from the lines alone, which is
+ * quick, so the files can be named before anything is drawn.
+ */
+
+const ROOT = 'snowflake-method-export-image';
+const PROPERTY = '--snowflake-method-image-';
+
+/** How long the fonts a sheet asks for are waited on before it is measured as it stands. */
+const FONT_WAIT_MS = 3000;
+
+/** What draws a document as pictures. */
+export interface ImageDrawer {
+	/** How many pictures the document takes. */
+	count(document: ExportDocument): Promise<number>;
+	/** One of them, by its place, of as many as `count` said. */
+	draw(document: ExportDocument, index: number, count: number): Promise<ArrayBuffer>;
+}
+
+export interface ImageDrawerDeps {
+	/** The page the sheet is stood up in. */
+	doc: () => Document;
+	/** The look, read when a document is laid out. */
+	look: () => ExportLook;
+	/** What a canvas can hold on this device. */
+	limits: () => ImageLimits;
+}
+
+/** A length as the styles say it, to a thousandth of a pixel. */
+const px = (value: number): string => `${String(Math.round(value * 1000) / 1000)}px`;
+
+/** How one stretch of text is set: its place among the headings, nought for a paragraph, and its dress. */
+interface FaceSpec {
+	level: number;
+	bold: boolean;
+	italic: boolean;
+}
+
+/** A kind of text as a canvas is told it, and how far under the top of its letters its baseline lies. */
+interface Face {
+	font: string;
+	rise: number;
+}
+
+/** A text of the sheet, the kind of text it is, and which of its block's lines it stands on, as the author broke them. */
+interface StoodText {
+	node: Text;
+	face: string;
+	line: number;
+}
+
+interface StoodBlock {
+	heading: boolean;
+	/** One line of it. */
+	lineHeight: number;
+	/** Whether wide spaces of the author's own stand before its first words. */
+	led: boolean;
+	texts: StoodText[];
+}
+
+/** One call to the canvas: the words, where they begin, and the baseline they sit on. */
+interface Stroke {
+	text: string;
+	x: number;
+	y: number;
+	font: string;
+}
+
+/** One picture of a document: the stretch of the column it shows, and what is drawn in it. */
+interface Piece extends ImageBand {
+	strokes: Stroke[];
+}
+
+interface Layout {
+	/** The picture's width and the border around its text, in CSS pixels. */
+	width: number;
+	margin: number;
+	pieces: Piece[];
+}
+
+const faceKey = (spec: FaceSpec): string =>
+	`${String(spec.level)}${spec.bold ? 'b' : ''}${spec.italic ? 'i' : ''}`;
+
+/** A heading's level as the look counts them, and nought for a paragraph. */
+function levelOf(kind: 'heading' | 'paragraph', level: number): number {
+	return kind === 'heading' ? Math.min(6, Math.max(1, Math.round(level))) : 0;
+}
+
+/**
+ * An empty sheet, out of sight, in the document's language: what the
+ * note is stood up in, and what a canvas stands in while it is drawn on,
+ * since a canvas takes the language of where it stands and a font draws
+ * some characters differently for one language than for another.
+ */
+function standRoot(doc: Document, document: ExportDocument): HTMLElement {
+	const root = doc.body.createDiv({ cls: ROOT });
+	const language = exportLanguageTag(document.language, document.script);
+	if (language !== null) root.setAttribute('lang', language);
+	return root;
+}
+
+/** One block of the sheet, empty, dressed for its level. */
+function standBlock(parent: HTMLElement, look: ExportLook, level: number): HTMLElement {
+	const el = parent.createDiv({ cls: `${ROOT}-block` });
+	const heading = level > 0 ? look.headings[level - 1] : undefined;
+	if (heading === undefined) return el;
+	el.addClass(`${ROOT}-heading`);
+	const set = (name: string, value: string): void => {
+		el.style.setProperty(`${PROPERTY}heading-${name}`, value);
+	};
+	set('size', px(heading.fontSize));
+	set('line', px(heading.lineHeight));
+	set('weight', String(Math.round(heading.weight)));
+	set('style', heading.italic ? 'italic' : 'normal');
+	set('before', px(heading.before));
+	// Under a heading the page keeps the heading's own room, and the
+	// paragraph below keeps its gap above itself. The two fall into one
+	// another, so the heading is given the whole of the larger.
+	set('after', px(heading.after + look.paragraphGap));
+	return el;
+}
+
+/** Words in one dress, and the text node that holds them. */
+function standRun(parent: HTMLElement, spec: FaceSpec, words: string): Text {
+	const span = parent.createSpan({ cls: `${ROOT}-run` });
+	if (spec.bold) span.addClass(`${ROOT}-bold`);
+	if (spec.italic) span.addClass(`${ROOT}-italic`);
+	const node = parent.doc.createTextNode(words);
+	span.append(node);
+	return node;
+}
+
+/**
+ * The document stood up in the sheet as the look sets it: a block for each
+ * heading and paragraph, a break where the author broke a line, and the
+ * words in runs. Nothing stands between two notes, since a picture is of
+ * one note.
+ */
+function standSheet(
+	root: HTMLElement,
+	document: ExportDocument,
+	look: ExportLook,
+): { blocks: StoodBlock[]; faces: Map<string, FaceSpec> } {
+	const set = (name: string, value: string): void => {
+		root.style.setProperty(`${PROPERTY}${name}`, value);
+	};
+	set('width', px(look.width));
+	set('font', look.fontFamily);
+	set('size', px(look.fontSize));
+	set('line', px(look.lineHeight));
+	set('gap', px(look.paragraphGap));
+	set('indent', `${String(look.indent)}em`);
+	set('align', look.justify ? 'justify' : 'start');
+	set('hyphens', look.hyphenate ? 'auto' : 'manual');
+	set('bold', String(Math.round(look.boldWeight)));
+	const blocks: StoodBlock[] = [];
+	const faces = new Map<string, FaceSpec>();
+	for (const note of document.notes) {
+		for (const block of note.blocks) {
+			const level = levelOf(block.kind, block.level);
+			const el = standBlock(root, look, level);
+			if (blocks.length === 0) el.addClass(`${ROOT}-first`);
+			const texts: StoodText[] = [];
+			let led = false;
+			block.lines.forEach((line, at) => {
+				if (at > 0) el.createEl('br');
+				// The wide spaces an author sets a line in with are kept, as typed.
+				const lead = dressedLead(line.lead);
+				if (lead.length > 0) {
+					el.append(el.doc.createTextNode(lead));
+					led ||= at === 0;
+				}
+				for (const run of line.runs) {
+					if (run.text.length === 0) continue;
+					const spec = { level, bold: run.bold === true, italic: run.italic === true };
+					const face = faceKey(spec);
+					faces.set(face, spec);
+					texts.push({ node: standRun(el, spec, run.text), face, line: at });
+				}
+			});
+			blocks.push({
+				heading: level > 0,
+				lineHeight: look.headings[level - 1]?.lineHeight ?? look.lineHeight,
+				led,
+				texts,
+			});
+		}
+	}
+	return { blocks, faces };
+}
+
+/**
+ * Waits for the fonts the sheet asks for. Measuring it lays it out, which
+ * is what sends for a font nothing on the page has used yet, and a sheet
+ * measured before its font came would be drawn in the font that did.
+ */
+async function settled(doc: Document, root: HTMLElement): Promise<void> {
+	root.getBoundingClientRect();
+	const fonts = (doc as { fonts?: FontFaceSet }).fonts;
+	const win = doc.defaultView;
+	if (fonts === undefined || win === null) return;
+	await Promise.race([
+		fonts.ready.then(() => undefined),
+		new Promise<void>((resolve) => {
+			win.setTimeout(resolve, FONT_WAIT_MS);
+		}),
+	]);
+}
+
+/** Where the page says a stretch of a text stands, counted from a corner. */
+function boxesOf(
+	range: Range,
+	node: Text,
+	start: number,
+	end: number,
+	origin: { left: number; top: number },
+): ImageBox[] {
+	range.setStart(node, start);
+	range.setEnd(node, end);
+	return Array.from(range.getClientRects(), (rect) => ({
+		left: rect.left - origin.left,
+		right: rect.right - origin.left,
+		top: rect.top - origin.top,
+		bottom: rect.bottom - origin.top,
+	}));
+}
+
+/** A canvas's font set, or a plain one of the same size where the canvas will not read what it is told. */
+function fontFor(pen: CanvasRenderingContext2D, look: ExportLook, spec: FaceSpec): string {
+	const heading = spec.level > 0 ? look.headings[spec.level - 1] : undefined;
+	const size = px(heading?.fontSize ?? look.fontSize);
+	const weight = String(Math.round(spec.bold ? look.boldWeight : (heading?.weight ?? 400)));
+	const leaning = spec.italic || (heading?.italic ?? false) ? 'italic ' : '';
+	const wanted = `${leaning}${weight} ${size} ${look.fontFamily}`;
+	// A font the canvas cannot read leaves the one before it standing.
+	const marker = '7px monospace';
+	pen.font = marker;
+	pen.font = wanted;
+	return pen.font === marker ? `${leaning}${weight} ${size} sans-serif` : wanted;
+}
+
+/**
+ * Each kind of text the sheet holds, as a canvas is told it, with its
+ * baseline measured: a line of that kind is stood up under the note, a
+ * mark of no size at its end, which stands on the baseline, and the
+ * distance down to it from the top of the letters is read.
+ */
+function measureFaces(
+	root: HTMLElement,
+	look: ExportLook,
+	specs: ReadonlyMap<string, FaceSpec>,
+	range: Range,
+	pen: CanvasRenderingContext2D,
+): Map<string, Face> {
+	const origin = { left: 0, top: 0 };
+	const faces = new Map<string, Face>();
+	for (const [key, spec] of specs) {
+		const line = standBlock(root, look, spec.level);
+		const node = standRun(line, spec, 'x');
+		const mark = line.createSpan({ cls: `${ROOT}-mark` });
+		const top = boxesOf(range, node, 0, node.length, origin)[0]?.top;
+		const rise = top === undefined ? 0 : mark.getBoundingClientRect().bottom - top;
+		faces.set(key, { font: fontFor(pen, look, spec), rise });
+		line.remove();
+	}
+	return faces;
+}
+
+/** The hyphen a font draws at a line's end: the proper one where the page used it, the keyboard's where not. */
+function hyphenFor(pen: CanvasRenderingContext2D, font: string, width: number): string {
+	pen.font = font;
+	const proper = pen.measureText('\u2010').width;
+	const plain = pen.measureText('-').width;
+	return Math.abs(proper - width) <= Math.abs(plain - width) ? '\u2010' : '-';
+}
+
+/**
+ * A word the page broke over two lines or more, in the pieces it made of
+ * it. Each character is asked for by itself and the pieces are put
+ * together again line by line, so each is drawn whole and keeps its font's
+ * own spacing. A hyphen the page added is drawn where the page says it
+ * stands. An engine that does not answer for the hyphen apart counts it
+ * with the letters before it, and there the piece stands wider on the page
+ * than its letters are, by a hyphen, which is then drawn after them.
+ */
+function brokenWord(
+	range: Range,
+	text: StoodText,
+	unit: DrawUnit,
+	face: Face,
+	origin: { left: number; top: number },
+	pen: CanvasRenderingContext2D,
+): Stroke[] {
+	const words = text.node.data;
+	const parts: { text: string; first: ImageBox; last: ImageBox }[] = [];
+	const hyphens: ImageBox[] = [];
+	for (const span of graphemeSpans(words.slice(unit.start, unit.end))) {
+		const from = unit.start + span.start;
+		const to = unit.start + span.end;
+		const letter = words.slice(from, to);
+		const found = ownBox(boxesOf(range, text.node, from, to, origin));
+		const open = parts[parts.length - 1];
+		if (found === null) {
+			// Nothing to see, but it may shape the letters beside it.
+			if (open !== undefined) open.text += letter;
+			continue;
+		}
+		for (const added of found.added) {
+			const known = hyphens.some(
+				(hyphen) => onOneLine(hyphen, added) && Math.abs(hyphen.left - added.left) < 0.5,
+			);
+			if (!known) hyphens.push(added);
+		}
+		if (open !== undefined && onOneLine(open.first, found.own)) {
+			open.text += letter;
+			open.last = found.own;
+		} else {
+			parts.push({ text: letter, first: found.own, last: found.own });
+		}
+	}
+	const strokes: Stroke[] = parts.map((part) => ({
+		text: part.text,
+		x: part.first.left,
+		y: part.first.top + face.rise,
+		font: face.font,
+	}));
+	for (const hyphen of hyphens) {
+		strokes.push({
+			text: hyphenFor(pen, face.font, hyphen.right - hyphen.left),
+			x: hyphen.left,
+			y: hyphen.top + face.rise,
+			font: face.font,
+		});
+	}
+	parts.slice(0, -1).forEach((part) => {
+		if (hyphens.some((hyphen) => onOneLine(hyphen, part.first))) return;
+		pen.font = face.font;
+		const drawn = pen.measureText(part.text).width;
+		const over = part.last.right - part.first.left - drawn;
+		if (over <= pen.measureText('-').width / 2) return;
+		strokes.push({
+			text: hyphenFor(pen, face.font, over),
+			x: part.first.left + drawn,
+			y: part.first.top + face.rise,
+			font: face.font,
+		});
+	});
+	return strokes;
+}
+
+/** A word or a character of the sheet as the page set it. */
+interface Placed {
+	text: StoodText;
+	unit: DrawUnit;
+	piece: string;
+	/** A character or a mark that is drawn by itself. */
+	apart: boolean;
+	/** One character and no more, which a justified line may have moved inside its box. */
+	single: boolean;
+	/** Every box the page answers for it, which say what line it begins on and what line it ends on. */
+	boxes: ImageBox[];
+	/** The box it is drawn at, or null for a word the page broke over two lines. */
+	own: ImageBox | null;
+	/** What a broken word draws, piece by piece. */
+	broken: Stroke[] | null;
+	/** Whether something that is not drawn, a space, parts it from what was placed before it. */
+	gap: boolean;
+	/** How wide it stands where no line is stretched, where the page was asked. */
+	natural: number | null;
+}
+
+/**
+ * Everything one block draws, as the page set it: each word and each
+ * character with the boxes the page answers for it. A word the page broke
+ * is taken apart here and now, while the sheet stands as the page drew it.
+ */
+function placeBlock(
+	range: Range,
+	block: StoodBlock,
+	faces: ReadonlyMap<string, Face>,
+	origin: { left: number; top: number },
+	pen: CanvasRenderingContext2D,
+): Placed[] {
+	const placed: Placed[] = [];
+	let gap = block.led;
+	for (const text of block.texts) {
+		const face = faces.get(text.face);
+		if (face === undefined) continue;
+		const words = text.node.data;
+		let end = 0;
+		for (const unit of drawUnits(words)) {
+			gap ||= unit.start > end;
+			end = unit.end;
+			const piece = words.slice(unit.start, unit.end);
+			const boxes = boxesOf(range, text.node, unit.start, unit.end, origin);
+			// Nothing to see, so whatever stood before it stands before the next.
+			if (boxes.length === 0) continue;
+			const apart = isDrawnApart(piece);
+			const own = apart ? (ownBox(boxes)?.own ?? null) : boxes.length === 1 ? (boxes[0] ?? null) : null;
+			placed.push({
+				text,
+				unit,
+				piece,
+				apart,
+				single: apart || graphemeSpans(piece).length === 1,
+				boxes,
+				own,
+				broken: own === null ? brokenWord(range, text, unit, face, origin, pen) : null,
+				gap,
+				natural: null,
+			});
+			gap = false;
+		}
+		gap ||= end < words.length;
+	}
+	return placed;
+}
+
+/**
+ * Asks the page once more how wide each mark stands with no line
+ * stretched. On a justified line a box is wider than what stands in it by
+ * its share of the line's spare room, and only its width with that share
+ * taken away tells a mark set in half its square from one set whole. The
+ * lines break where they broke before: a line is stretched after it is
+ * broken.
+ */
+function askNaturals(
+	root: HTMLElement,
+	range: Range,
+	placed: readonly (readonly Placed[])[],
+	origin: { left: number; top: number },
+): void {
+	root.addClass(`${ROOT}-unstretched`);
+	for (const block of placed) {
+		for (const unit of block) {
+			if (!unit.apart || !isPunctuation(unit.piece)) continue;
+			const { node } = unit.text;
+			const own = ownBox(boxesOf(range, node, unit.unit.start, unit.unit.end, origin))?.own;
+			if (own !== undefined) unit.natural = own.right - own.left;
+		}
+	}
+}
+
+/** The box something placed begins with, on the line it begins on, or the one it ends with, on the line it ends on. */
+function edgeBox(unit: Placed, edge: 'first' | 'last'): ImageBox | undefined {
+	if (unit.own !== null) return unit.own;
+	let found: ImageBox | undefined;
+	for (const box of unit.boxes) {
+		if (found === undefined) found = box;
+		else if (onOneLine(box, found)) {
+			if (edge === 'first' ? box.left < found.left : box.right > found.right) found = box;
+		} else if (edge === 'first' ? box.top < found.top : box.top > found.top) found = box;
+	}
+	return found;
+}
+
+/**
+ * Everything one block draws: each word and each character at its place.
+ * `boxed` says the block is a paragraph, whose first line begins after the
+ * box that indents it, and `stretched` that its lines are justified.
+ */
+function strokesOf(
+	placed: readonly Placed[],
+	boxed: boolean,
+	stretched: boolean,
+	faces: ReadonlyMap<string, Face>,
+	pen: CanvasRenderingContext2D,
+	alone: Map<string, number>,
+): Stroke[] {
+	/** How wide a canvas draws something by itself. */
+	const widthOf = (piece: string, font: string): number => {
+		const key = `${font}\n${piece}`;
+		let width = alone.get(key);
+		if (width === undefined) {
+			pen.font = font;
+			width = pen.measureText(piece).width;
+			alone.set(key, width);
+		}
+		return width;
+	};
+	/** How much wider than itself something stands on its line. */
+	const stretchOf = (unit: Placed): number => {
+		const face = faces.get(unit.text.face);
+		if (unit.own === null || face === undefined) return 0;
+		return unit.own.right - unit.own.left - (unit.natural ?? widthOf(unit.piece, face.font));
+	};
+	const strokes: Stroke[] = [];
+	placed.forEach((unit, at) => {
+		if (unit.broken !== null) {
+			strokes.push(...unit.broken);
+			return;
+		}
+		const face = faces.get(unit.text.face);
+		const own = unit.own;
+		if (face === undefined || own === null) return;
+		let x = own.left;
+		if (unit.apart && isOpeningMark(unit.piece)) {
+			x -= trimmedShift(unit.natural ?? own.right - own.left, widthOf(unit.piece, face.font));
+		}
+		const stretch = stretched && unit.single ? stretchOf(unit) : 0;
+		if (stretch > STRETCH_SLACK) {
+			const before = placed[at - 1];
+			const after = placed[at + 1];
+			const tail = before === undefined ? undefined : edgeBox(before, 'last');
+			const head = after === undefined ? undefined : edgeBox(after, 'first');
+			let stands: StandsBefore;
+			if (before === undefined) {
+				// A paragraph's first words stand right after the box that indents it.
+				stands = unit.gap ? 'gap' : boxed && unit.text.line === 0 ? 'plain' : 'nothing';
+			} else if (tail === undefined || !onOneLine(tail, own)) stands = 'nothing';
+			else if (unit.gap) stands = 'gap';
+			else stands = stretchOf(before) > STRETCH_SLACK ? 'stretched' : 'plain';
+			x += stretchBefore(stretch, stands, head === undefined || !onOneLine(own, head));
+		}
+		strokes.push({ text: unit.piece, x, y: own.top + face.rise, font: face.font });
+	});
+	return strokes;
+}
+
+/**
+ * A document laid out: the pictures it is cut into, and, where they are
+ * asked for, what each draws. The sheet is taken down again before this
+ * answers, whatever happens.
+ */
+async function layOut(
+	doc: Document,
+	document: ExportDocument,
+	look: ExportLook,
+	limits: ImageLimits,
+	drawn: boolean,
+): Promise<Layout> {
+	const root = standRoot(doc, document);
+	try {
+		const { blocks, faces: specs } = standSheet(root, document, look);
+		await settled(doc, root);
+		const range = doc.createRange();
+		const corner = root.getBoundingClientRect();
+		const origin = { left: corner.left, top: corner.top };
+		const measured: ImageBlock[] = blocks.map((block) => ({
+			heading: block.heading,
+			lines: lineBands(
+				block.texts.flatMap((text) => boxesOf(range, text.node, 0, text.node.length, origin)),
+				block.lineHeight,
+			),
+		}));
+		const rows = imageRows(measured);
+		if (rows.length === 0) throw new Error('The note could not be laid out.');
+		const margin = imageMargin(look.fontSize);
+		const width = look.width + 2 * margin;
+		const starts = cutImageRows(rows, imageRoom(limits, width, margin));
+		const pieces = starts.map((start, index): Piece => {
+			const last = (starts[index + 1] ?? rows.length) - 1;
+			return { ...pictureSpan(rows[start]?.top ?? 0, rows[last]?.bottom ?? 0), strokes: [] };
+		});
+		if (!drawn) return { width, margin, pieces };
+		const pen = root.createEl('canvas').getContext('2d');
+		if (pen === null) throw new Error('This page has no canvas to draw on.');
+		const faces = measureFaces(root, look, specs, range, pen);
+		const placed = blocks.map((block) => placeBlock(range, block, faces, origin, pen));
+		if (look.justify) askNaturals(root, range, placed, origin);
+		const alone = new Map<string, number>();
+		blocks.forEach((block, at) => {
+			const strokes = strokesOf(placed[at] ?? [], !block.heading, look.justify, faces, pen, alone);
+			for (const stroke of strokes) pieceAt(pieces, stroke.y)?.strokes.push(stroke);
+		});
+		return { width, margin, pieces };
+	} finally {
+		root.remove();
+	}
+}
+
+/** The picture a baseline falls in: the one whose stretch holds it, or the nearest. */
+function pieceAt(pieces: readonly Piece[], y: number): Piece | undefined {
+	let nearest: Piece | undefined;
+	let least = Number.POSITIVE_INFINITY;
+	for (const piece of pieces) {
+		if (y >= piece.top && y <= piece.bottom) return piece;
+		const away = y < piece.top ? piece.top - y : y - piece.bottom;
+		if (away < least) {
+			least = away;
+			nearest = piece;
+		}
+	}
+	return nearest;
+}
+
+/** One picture drawn and made a file. */
+async function drawPiece(
+	doc: Document,
+	document: ExportDocument,
+	layout: Layout,
+	piece: Piece,
+): Promise<ArrayBuffer> {
+	const host = standRoot(doc, document);
+	try {
+		const canvas = host.createEl('canvas');
+		canvas.width = Math.round(layout.width * IMAGE_SCALE);
+		canvas.height = Math.round((piece.bottom - piece.top + 2 * layout.margin) * IMAGE_SCALE);
+		const pen = canvas.getContext('2d');
+		if (pen === null) throw new Error('This page has no canvas to draw on.');
+		pen.fillStyle = IMAGE_GROUND;
+		pen.fillRect(0, 0, canvas.width, canvas.height);
+		pen.scale(IMAGE_SCALE, IMAGE_SCALE);
+		pen.fillStyle = IMAGE_INK;
+		pen.textBaseline = 'alphabetic';
+		pen.textAlign = 'left';
+		let font = '';
+		for (const stroke of piece.strokes) {
+			if (stroke.font !== font) {
+				font = stroke.font;
+				pen.font = font;
+			}
+			// A page sets every baseline on a whole pixel. One engine's canvas
+			// does so too and the other's does not, so it is done here for both.
+			const y = Math.round((layout.margin + stroke.y - piece.top) * IMAGE_SCALE) / IMAGE_SCALE;
+			pen.fillText(stroke.text, layout.margin + stroke.x, y);
+		}
+		const blob = await new Promise<Blob | null>((resolve) => {
+			canvas.toBlob(resolve, 'image/png');
+		});
+		// A phone counts every canvas against one small store until its size is given back.
+		canvas.width = 0;
+		canvas.height = 0;
+		// No file is better than an empty one: the export says it failed.
+		if (blob === null) throw new Error('The picture could not be made a file.');
+		return await blob.arrayBuffer();
+	} finally {
+		host.remove();
+	}
+}
+
+/**
+ * What draws documents as pictures in a page. A document's pictures are
+ * drawn one after another, so the last document laid out is kept until its
+ * last picture is drawn, and a note is measured once however many it makes.
+ */
+export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
+	let held: { source: ExportDocument; layout: Layout } | null = null;
+	return {
+		async count(document) {
+			const layout = await layOut(deps.doc(), document, deps.look(), deps.limits(), false);
+			return layout.pieces.length;
+		},
+		async draw(document, index, count) {
+			const doc = deps.doc();
+			if (held?.source !== document) {
+				held = null;
+				held = {
+					source: document,
+					layout: await layOut(doc, document, deps.look(), deps.limits(), true),
+				};
+			}
+			const { layout } = held;
+			if (index >= count - 1) held = null;
+			const piece = layout.pieces[index];
+			// The files were named for the pictures counted. A page that has
+			// changed since, a font arrived or a setting moved, would put
+			// other words in them, so nothing is drawn.
+			if (piece === undefined || layout.pieces.length !== count) {
+				held = null;
+				throw new Error('The note no longer fits the pictures planned for it.');
+			}
+			return drawPiece(doc, document, layout, piece);
+		},
+	};
+}

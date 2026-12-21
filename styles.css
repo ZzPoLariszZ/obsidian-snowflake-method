@@ -7287,6 +7287,105 @@ body {
 	height: 0;
 }
 
+/* The sheet a picture is drawn from: one note laid out as the look says,
+   out of sight, and asked where each of its words fell. The words are then
+   drawn on a canvas, which is told the look and nothing of a theme, so
+   everything a theme could say of the text is said over again here, and
+   the page breaks its lines for the letters the canvas will draw. A canvas
+   being drawn on stands in a sheet too, for the sheet's language. */
+.snowflake-method-export-image {
+	position: fixed;
+	inset-block-start: 0;
+	inset-inline-start: -200vw;
+	visibility: hidden;
+	pointer-events: none;
+	contain: layout style;
+	box-sizing: content-box;
+	width: var(--snowflake-method-image-width, 700px);
+	margin: 0;
+	padding: 0;
+	border: 0;
+	direction: ltr;
+	font-family: var(--snowflake-method-image-font, sans-serif);
+	font-size: var(--snowflake-method-image-size, 16px);
+	font-weight: 400;
+	font-style: normal;
+	font-stretch: normal;
+	font-variant: normal;
+	font-kerning: auto;
+	font-feature-settings: normal;
+	font-variation-settings: normal;
+	line-height: var(--snowflake-method-image-line, 24px);
+	letter-spacing: normal;
+	word-spacing: normal;
+	text-transform: none;
+	text-rendering: auto;
+	text-align: start;
+	white-space: pre-wrap;
+	word-break: normal;
+	overflow-wrap: break-word;
+}
+
+/* A paragraph: its gap above it, and its lines as the look aligns them. */
+.snowflake-method-export-image-block {
+	display: block;
+	margin: 0;
+	margin-block-start: var(--snowflake-method-image-gap, 0);
+	padding: 0;
+	text-align: var(--snowflake-method-image-align, start);
+	hyphens: var(--snowflake-method-image-hyphens, manual);
+}
+
+/* Asked a second time how wide each mark stands, the sheet sets every line
+   from its start, so that none is stretched. */
+.snowflake-method-export-image-unstretched .snowflake-method-export-image-block {
+	text-align: start;
+}
+
+/* The first line is set in by a blank box before it, as on the page. */
+.snowflake-method-export-image-block::before {
+	content: '';
+	display: inline-block;
+	width: var(--snowflake-method-image-indent, 0);
+}
+
+/* A heading, by the measures its own level was given. */
+.snowflake-method-export-image-heading {
+	margin-block-start: var(--snowflake-method-image-heading-before, 0);
+	margin-block-end: var(--snowflake-method-image-heading-after, 0);
+	font-size: var(--snowflake-method-image-heading-size, inherit);
+	font-weight: var(--snowflake-method-image-heading-weight, 700);
+	font-style: var(--snowflake-method-image-heading-style, normal);
+	line-height: var(--snowflake-method-image-heading-line, inherit);
+	text-align: start;
+	hyphens: manual;
+}
+
+.snowflake-method-export-image-heading::before {
+	content: none;
+}
+
+/* Nothing is kept clear above the first block: the picture has its border. */
+.snowflake-method-export-image-first {
+	margin-block-start: 0;
+}
+
+.snowflake-method-export-image-bold {
+	font-weight: var(--snowflake-method-image-bold, 600);
+}
+
+.snowflake-method-export-image-italic {
+	font-style: italic;
+}
+
+/* A mark of no size, which stands on the baseline of the line it is in. */
+.snowflake-method-export-image-mark {
+	display: inline-block;
+	width: 0;
+	height: 0;
+	vertical-align: baseline;
+}
+
 /* Entity mentions, both halves in one dress: the editor's mark decorations
    and the rendered wrap write the same classes. Said by the letters
    themselves -- color and underline, nothing that measures -- because the

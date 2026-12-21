@@ -347,6 +347,7 @@ export const en = {
 	'settings.exportFormat.txt': 'Plain text (.txt)',
 	'settings.exportFormat.docx': 'Word (.docx)',
 	'settings.exportFormat.pdf': 'PDF (.pdf)',
+	'settings.exportFormat.png': 'Image (.png)',
 	'settings.exportTypography.name': 'Typography',
 	'settings.exportTypography.desc':
 		'Follows the typography settings. Headings, bold and italics are kept.',
@@ -366,6 +367,8 @@ export const en = {
 		'Export the manuscript as one file or as one file per note.',
 	'settings.exportManuscriptLayout.single': 'One file',
 	'settings.exportManuscriptLayout.folder': 'One file per note',
+	'settings.exportManuscriptLayout.images':
+		'Each note becomes one image, or several where it is long.',
 	'settings.exportChapterSeparator.name': 'Between notes',
 	'settings.exportChapterSeparator.desc':
 		'Choose what separates notes when exporting as one file.',

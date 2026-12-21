@@ -154,6 +154,11 @@ describe('the manuscript written out to a file', () => {
 		const printed = bodyOf((await ok(golden, 'getSettings', {}))['export']);
 		expect([printed['format'], printed['separator']]).toEqual(['txt', 'blank']);
 		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'pdf' } }))).toEqual([400, 'invalid-request']);
+		// Pictures likewise, and the layout chosen for the other files is told as it stands.
+		golden.host.state.exporting = { ...golden.host.state.exporting, format: 'png', separator: 'rule' };
+		const pictured = bodyOf((await ok(golden, 'getSettings', {}))['export']);
+		expect([pictured['format'], pictured['separator'], pictured['layout']]).toEqual(['txt', 'rule', 'single']);
+		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'png' } }))).toEqual([400, 'invalid-request']);
 	});
 
 	it('writes one note, or a file a note, in a folder below the export folder', async () => {
