@@ -1120,12 +1120,20 @@ function collectSeries(
 export interface SegmentTitlePrompt {
 	preset: string;
 	numbering: { head: string | null; followers: number } | null;
+	/**
+	 * What a split asks about the new note's first heading: the level-one
+	 * heading the text going to it opens with, where it has one, and whether
+	 * the switch starts on. Left out for a note made empty, which is given
+	 * its name as its heading without being asked.
+	 */
+	heading?: { opening: string | null; on: boolean };
 }
 
-/** What the author settled on: the whole name, and whether later notes move. */
+/** What the author settled on: the whole name, whether later notes move, and whether the name is the first heading. */
 export interface SegmentTitleChoice {
 	title: string;
 	renumber: boolean;
+	heading: boolean;
 }
 
 /**
@@ -1136,13 +1144,17 @@ export interface SegmentTitleChoice {
  *
  * With numbering on the question has two parts, named: the number, offered
  * already filled in and open to change, and the name, which is what the
- * author came to type. They join with one space. A third row, shown only
- * when later notes carry numbers, asks whether those move up by one.
+ * author came to type. They join with one space. A row under them, shown
+ * only for a split, asks whether the name is the new note's first heading:
+ * set above the text going to it, or written over the heading that text
+ * opens with. A last row, shown only when later notes carry numbers, asks
+ * whether those move up by one.
  */
 class SegmentTitleModal extends SnowflakeFormModal<SegmentTitleChoice> {
 	private head: string;
 	private title: string;
 	private renumber = true;
+	private heading: boolean;
 
 	constructor(
 		app: App,
@@ -1154,6 +1166,7 @@ class SegmentTitleModal extends SnowflakeFormModal<SegmentTitleChoice> {
 		super(app, t, t('manuscript.newSegment'), onSubmit);
 		this.head = prompt.numbering?.head ?? '';
 		this.title = prompt.numbering === null ? prompt.preset : '';
+		this.heading = prompt.heading?.on ?? false;
 		this.modalEl.addClass('snowflake-method-project-modal');
 		this.modalEl.addClass('snowflake-method-compact-form-modal');
 	}
@@ -1189,6 +1202,21 @@ class SegmentTitleModal extends SnowflakeFormModal<SegmentTitleChoice> {
 					text.inputEl.select();
 				}, 0);
 			});
+		// About this note's own text, so it stands with the name, ahead of
+		// the row about the notes after it.
+		const heading = this.prompt.heading;
+		if (heading !== undefined) {
+			toggleRow(
+				this.contentEl,
+				heading.opening === null
+					? this.t('manuscript.splitAddHeading')
+					: this.t('manuscript.splitReplaceHeading', { heading: heading.opening }),
+				this.heading,
+				(value) => {
+					this.heading = value;
+				},
+			);
+		}
 		if (numbering !== null && numbering.followers > 0) {
 			toggleRow(
 				this.contentEl,
@@ -1212,6 +1240,7 @@ class SegmentTitleModal extends SnowflakeFormModal<SegmentTitleChoice> {
 		return {
 			title,
 			renumber: this.renumber && (this.prompt.numbering?.followers ?? 0) > 0,
+			heading: this.heading && this.prompt.heading !== undefined,
 		};
 	}
 
@@ -5543,18 +5572,26 @@ export function choiceRow<T extends string>(
 }
 
 /**
- * What the merge dialog opens with: the two names, and how many later notes
- * carry a number the note going would leave a gap in.
+ * What the merge dialog opens with: the two names, how many later notes
+ * carry a number the note going would leave a gap in, and the level-one
+ * heading the note going opens with, where it has one, with whether that
+ * heading still says the note's name.
  */
 export interface SegmentMergePrompt {
 	kept: string;
 	removed: string;
 	followers: number;
+	heading?: { text: string; matches: boolean } | null;
 }
 
-/** What the author settled on: whether the later numbered notes close up. */
+/**
+ * What the author settled on: whether the later numbered notes close up,
+ * and whether the heading the note going opens with is left out. A delete
+ * asks only the first.
+ */
 export interface SegmentMergeChoice {
 	renumber: boolean;
+	heading: boolean;
 }
 
 /**
@@ -5571,6 +5608,7 @@ export function confirmSegmentMerge(
 	prompt: SegmentMergePrompt,
 ): Promise<SegmentMergeChoice | null> {
 	return new Promise((resolve) => {
+		const heading = prompt.heading ?? null;
 		new ConfirmSegmentRemovalModal(
 			app,
 			t,
@@ -5583,6 +5621,20 @@ export function confirmSegmentMerge(
 				consequence: t('modal.mergeSegments.consequence'),
 				confirm: t('actions.merge'),
 				followers: prompt.followers,
+				// The rename form's own rule: a heading that still says the
+				// note's name is the one the note was made with, and goes
+				// unless the author keeps it. One they wrote stays unless
+				// they say otherwise, and is shown so they can tell.
+				...(heading === null
+					? {}
+					: {
+							heading: {
+								label: heading.matches
+									? t('manuscript.mergeDropHeading', { removed: prompt.removed })
+									: t('manuscript.mergeDropOtherHeading', { heading: heading.text }),
+								on: heading.matches,
+							},
+						}),
 			},
 			resolve,
 		).open();
@@ -5625,13 +5677,18 @@ export function confirmSegmentDelete(
 	});
 }
 
-/** The words one of the two dialogs asks with, and the notes its switch would move. */
+/**
+ * The words one of the two dialogs asks with, the notes its switch would
+ * move, and, for a merge of a note that opens with a heading, the switch
+ * that leaves the heading out.
+ */
 interface SegmentRemovalWords {
 	title: string;
 	question: string;
 	consequence: string;
 	confirm: string;
 	followers: number;
+	heading?: { label: string; on: boolean };
 }
 
 /**
@@ -5644,6 +5701,7 @@ interface SegmentRemovalWords {
 class ConfirmSegmentRemovalModal extends SnowflakeModal {
 	private confirmed = false;
 	private renumber = true;
+	private heading: boolean;
 	private buttons: HTMLElement | null = null;
 
 	constructor(
@@ -5653,6 +5711,7 @@ class ConfirmSegmentRemovalModal extends SnowflakeModal {
 		private readonly onResolve: (choice: SegmentMergeChoice | null) => void,
 	) {
 		super(app);
+		this.heading = prompt.heading?.on ?? false;
 		this.modalEl.addClass(DIALOG_CLASS);
 		this.setTitle(prompt.title);
 		this.modalEl.addClass('snowflake-method-merge-segments-modal');
@@ -5669,6 +5728,14 @@ class ConfirmSegmentRemovalModal extends SnowflakeModal {
 		this.contentEl.createEl('p', {
 			text: this.prompt.consequence,
 		});
+		// About the text being joined, so it stands ahead of the row about
+		// the notes after it, as the naming form orders its own two.
+		const heading = this.prompt.heading;
+		if (heading !== undefined) {
+			toggleRow(this.contentEl, heading.label, this.heading, (value) => {
+				this.heading = value;
+			});
+		}
 		// The mirror of the naming form's toggle: a numbered note going leaves
 		// a gap in the count, and the notes after it can close it. Shown only
 		// when there are such notes, so the plain merge stays the plain dialog.
@@ -5724,7 +5791,10 @@ class ConfirmSegmentRemovalModal extends SnowflakeModal {
 		// so the caller is never left waiting on a dialog the author dismissed.
 		this.onResolve(
 			this.confirmed
-				? { renumber: this.renumber && this.prompt.followers > 0 }
+				? {
+						renumber: this.renumber && this.prompt.followers > 0,
+						heading: this.heading && this.prompt.heading !== undefined,
+					}
 				: null,
 		);
 	}

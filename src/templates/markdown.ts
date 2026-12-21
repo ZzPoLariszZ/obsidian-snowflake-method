@@ -988,6 +988,33 @@ export function firstHeading(body: string): string | null {
 }
 
 /**
+ * The level-one heading a body opens with, where its first line that is not
+ * blank is one: the heading as `firstHeading` reads it, the span of its
+ * line, and where the text under it begins, past the blank lines that set
+ * it off. Null for a body that opens with anything else.
+ *
+ * A split and a merge ask this and not `firstHeading`, because both act on
+ * the top of a text: the heading a note is given goes there, and the one a
+ * merge takes away is the one that would otherwise stand in the middle of
+ * the note it joins. A heading further down is the author's own structure.
+ */
+export function openingHeading(
+  body: string,
+): { text: string; from: number; to: number; end: number } | null {
+  const match =
+    /^((?:[ \t]*\r?\n)*)(#[ \t]+([^\r\n]*))(\r?\n(?:[ \t]*\r?\n)*)?/u.exec(body);
+  if (match === null) return null;
+  const from = (match[1] ?? "").length;
+  const to = from + (match[2] ?? "").length;
+  return {
+    text: (match[3] ?? "").replace(/\s+/gu, " ").trim(),
+    from,
+    to,
+    end: to + (match[4] ?? "").length,
+  };
+}
+
+/**
  * A new segment of the manuscript. The heading is the name the author just gave
  * the note, which is theirs to change afterwards -- nothing checks it, the way
  * nothing checks the draft's heading, because everything below the frontmatter

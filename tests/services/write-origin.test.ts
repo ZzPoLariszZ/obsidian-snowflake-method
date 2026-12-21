@@ -73,6 +73,19 @@ describe('the origin of a write', () => {
 		expect(told).toEqual([false]);
 	});
 
+	it('is a tool’s for a split that names its note in a heading and a merge that leaves one out', async () => {
+		const path = await chapter('One', '# One\n\nFirst half.\n\nSecond half.\n');
+		const { path: second } = await service.manuscript.splitSegmentAt(project, path, '# One\n\nFirst half.\n\n'.length, 'Two', [], { ...tool, heading: true });
+		// The heading is written with the tail, in the one write of the new note.
+		expect(told.length).toBeGreaterThanOrEqual(3);
+		expect(told.every((userInput) => !userInput)).toBe(true);
+		expect((await service.manuscript.readSegment(second)).body).toBe('# Two\n\nSecond half.\n');
+		told = [];
+		await service.manuscript.mergeWithNext(project, path, [], { ...tool, dropHeading: true });
+		expect(told).toEqual([false]);
+		expect((await service.manuscript.readSegment(path)).body).toBe('# One\n\nFirst half.\n\nSecond half.\n');
+	});
+
 	it('is a tool’s for the heading a rename rewrites, one note or a batch', async () => {
 		const path = await chapter('One', '# One\n\nWords.\n');
 		const { to } = await service.manuscript.renameSegment(project, path, 'First', { heading: true, ...tool });

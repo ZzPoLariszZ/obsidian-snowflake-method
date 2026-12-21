@@ -6353,6 +6353,9 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 		const model = this.model;
 		if (model === null || model.readOnly) return;
 		try {
+			// What the dialog says of the note going is read from its file,
+			// so typing not yet written is written first.
+			await this.flushPendingSave();
 			// The host asks first, and the editor is put away only once the answer
 			// is yes. This is the one action here that takes a note away, and
 			// taking the editor down first would move the page while the author
@@ -7204,6 +7207,10 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 		// split, not as part of being asked about one.
 		const offset = entry.editor.cursor();
 		try {
+			// The form says what the text going to the new note opens with,
+			// read from the file at this offset: typing not yet written is
+			// written first, so the file is the note the caret stands in.
+			await this.flushPendingSave();
 			const created = await this.host.splitManuscriptSegment(
 				model.projectPath,
 				path,

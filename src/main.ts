@@ -9364,10 +9364,17 @@ export default class SnowflakeMethodPlugin
 		const removed = segments[at + 1];
 		if (kept === undefined || removed === undefined) return false;
 		const proposal = this.chapterRemovalProposal(segments, at + 1);
+		// The heading the note going opens with would stand in the middle of
+		// the note it joins, so the dialog asks whether it goes.
+		const naming = await this.projects.manuscript.mergeNaming(removed.path);
 		const choice = await confirmSegmentMerge(this.app, t, {
 			kept: kept.title,
 			removed: removed.title,
 			followers: proposal?.followers.length ?? 0,
+			heading:
+				naming.heading === null
+					? null
+					: { text: naming.heading, matches: naming.matches },
 		});
 		if (choice === null) return false;
 		await onAgreed?.();
@@ -9379,6 +9386,7 @@ export default class SnowflakeMethodPlugin
 				projectPath,
 				path,
 				renames,
+				{ dropHeading: choice.heading },
 			);
 		} catch (error) {
 			throw this.renumberError(error, t);
@@ -11423,11 +11431,14 @@ export default class SnowflakeMethodPlugin
 		// The new note goes right after the one being split, so it is numbered
 		// from that one, and the notes after it move along the same way.
 		const proposal = await this.chapterNumberProposal(project, { after: path });
+		// The text going to the new note is read where the cut will be made,
+		// so the form can ask about the heading it opens with, or has none of.
+		const heading = await this.projects.manuscript.splitNaming(path, offset);
 		return promptForSegmentTitle(
 			this.app,
 			t,
-			this.segmentTitlePrompt(t, proposal),
-			async ({ title, renumber }) => {
+			{ ...this.segmentTitlePrompt(t, proposal), heading },
+			async ({ title, renumber, heading: headed }) => {
 				await onNamed?.();
 				return this.placeSegment(t, () =>
 					this.projects.manuscript.splitSegmentAt(
@@ -11436,6 +11447,7 @@ export default class SnowflakeMethodPlugin
 						offset,
 						title,
 						this.renamesFor(proposal, renumber),
+						{ heading: headed },
 					),
 				);
 			},

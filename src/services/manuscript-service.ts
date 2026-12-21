@@ -25,7 +25,11 @@ import {
   type VaultRepository,
 } from "../repository";
 import { fileStamp } from "./json-store";
-import { firstHeading, manuscriptSegmentTemplate } from "../templates";
+import {
+  firstHeading,
+  manuscriptSegmentTemplate,
+  openingHeading,
+} from "../templates";
 import {
   PROJECT_PATH_LAYOUTS,
   getProjectPathLayout,
@@ -444,6 +448,10 @@ export class ManuscriptService {
    * so its version has moved by the plugin's own hand, and it is the words
    * that are held: a note that says anything else by now is not cut at a
    * place found in other words.
+   *
+   * `heading` is the name the new note takes as its first heading, where
+   * the author asked for one: written over the heading the travelling text
+   * opens with, or above the text where it opens with none.
    */
   private async cutInto(
     path: string,
@@ -451,6 +459,7 @@ export class ManuscriptService {
     created: string,
     origin: WriteOrigin = {},
     sighted: { body: string; revision: string } | null = null,
+    heading: string | null = null,
   ): Promise<void> {
     const userInput = origin.userInput ?? true;
     const source = await this.readSegment(path);
@@ -462,7 +471,9 @@ export class ManuscriptService {
     // indentation on the first line that carries over is the author's, and a
     // code block would not survive being tidied any harder than this.
     const before = `${source.body.slice(0, cut).replace(/\n+$/u, "")}\n`;
-    const after = `${source.body.slice(cut).replace(/^\n+/u, "").replace(/\n+$/u, "")}\n`;
+    const moved = `${source.body.slice(cut).replace(/^\n+/u, "").replace(/\n+$/u, "")}\n`;
+    const headed = heading === null ? null : underHeading(moved, heading);
+    const after = headed?.body ?? moved;
 
     await this.repository.replaceBody(created, after, undefined, {
       userInput,
@@ -475,6 +486,8 @@ export class ManuscriptService {
     // carry goes first, and whole: levelling the head before the travellers
     // have left would re-anchor a tail occurrence onto the head's copy of
     // its words, wherever a plant and its payoff share a phrase.
+    // A heading given to the new note stands ahead of them there, or in
+    // place of the one they opened with, and they move along by as much.
     const tail = source.body.slice(cut);
     const lead = tail.length - tail.replace(/^\n+/u, "").length;
     await this.onSegmentTextCarried?.(
@@ -482,7 +495,7 @@ export class ManuscriptService {
       created,
       source.body,
       cut,
-      cut + lead,
+      cut + lead - (headed?.grown ?? 0),
     );
     // The note that was cut keeps its head: what stays is levelled against
     // what it now holds.
@@ -537,6 +550,10 @@ export class ManuscriptService {
    * renamed is refused at the cut. Either way nothing of it has moved: the
    * note made for its second half goes, the renames are put back, and the
    * same split can be asked for again.
+   *
+   * `heading` gives the new note its name as its first heading: in place of
+   * the level-one heading its text opens with, or above the text where it
+   * opens with none. Left out, the text arrives as it stood.
    */
   async splitSegmentAt(
     project: ProjectRef,
@@ -544,7 +561,7 @@ export class ManuscriptService {
     offset: number,
     title: string,
     renames: readonly { path: string; title: string }[] = [],
-    origin: WriteOrigin & { expectedRevision?: string } = {},
+    origin: WriteOrigin & { expectedRevision?: string; heading?: boolean } = {},
   ): Promise<{ path: string; renumbered: SegmentRenameOutcome }> {
     let sighted: { body: string; revision: string } | null = null;
     if (origin.expectedRevision !== undefined) {
@@ -568,7 +585,14 @@ export class ManuscriptService {
       throw error;
     }
     try {
-      await this.cutInto(path, offset, created, origin, sighted);
+      await this.cutInto(
+        path,
+        offset,
+        created,
+        origin,
+        sighted,
+        origin.heading === true ? title.replace(/\s+/gu, " ").trim() : null,
+      );
     } catch (error) {
       // The note changed under the cut, so the cut was not made and the
       // note still says everything it said.
@@ -579,6 +603,49 @@ export class ManuscriptService {
       throw error;
     }
     return { path: created, renumbered: run.outcome };
+  }
+
+  /**
+   * What the naming form asks about a split's first heading: the level-one
+   * heading the text going to the new note opens with, where it has one,
+   * and whether the new note takes its name as a heading unasked. It does
+   * where the note being cut still stands under a heading that says its
+   * own name and the text going holds no heading of its own, which is a
+   * manuscript keeping the headings its notes were made with.
+   */
+  async splitNaming(
+    path: string,
+    offset: number,
+  ): Promise<{ opening: string | null; on: boolean }> {
+    const record = await this.repository.readManaged(path);
+    const cut = Math.max(0, Math.min(offset, record.body.length));
+    const moved = record.body.slice(cut).replace(/^\n+/u, "");
+    return {
+      opening: openingHeading(moved)?.text ?? null,
+      on:
+        firstHeading(moved) === null &&
+        headingNamesStem(
+          firstHeading(record.body.slice(0, cut)),
+          fileStem(record.path),
+        ),
+    };
+  }
+
+  /**
+   * What the merge dialog asks about the note going: the level-one heading
+   * it opens with, where it has one, and whether that heading still says
+   * the note's name. One that does is the heading the note was made with,
+   * and has nothing to say in the middle of the note it joins.
+   */
+  async mergeNaming(
+    path: string,
+  ): Promise<{ heading: string | null; matches: boolean }> {
+    const record = await this.repository.readManaged(path);
+    const heading = openingHeading(record.body)?.text ?? null;
+    return {
+      heading,
+      matches: headingNamesStem(heading, fileStem(record.path)),
+    };
   }
 
   /**
@@ -595,12 +662,17 @@ export class ManuscriptService {
    * is joined or thrown away, with the later note's own name counted as free
    * since it is about to be. A name the batch cannot take refuses the whole
    * merge with nothing done, the way it refuses a batch on its own.
+   *
+   * `dropHeading` leaves out the level-one heading the later note opens
+   * with, and the blank lines under it, so its text follows the survivor's
+   * with no heading between them. A note that opens with anything else is
+   * joined whole.
    */
   async mergeWithNext(
     project: ProjectRef,
     path: string,
     renames: readonly { path: string; title: string }[] = [],
-    origin: WriteOrigin = {},
+    origin: WriteOrigin & { dropHeading?: boolean } = {},
   ): Promise<{
     kept: string;
     removed: string;
@@ -624,23 +696,29 @@ export class ManuscriptService {
     this.assertRenamesCanFinish(plan);
     const head = await this.readSegment(earlier.path);
     const tail = await this.readSegment(later.path);
-    const joined = `${head.body.replace(/\n+$/u, "")}\n\n${tail.body.replace(
-      /^\n+/u,
-      "",
-    )}`;
+    // Where the later note's text starts: past the blank lines it opens
+    // with, and past its opening heading too where that is left out.
+    const opening = origin.dropHeading === true ? openingHeading(tail.body) : null;
+    const start =
+      opening?.end ?? tail.body.length - tail.body.replace(/^\n+/u, "").length;
+    const rest = tail.body.slice(start);
+    const kept = head.body.replace(/\n+$/u, "");
+    // A note that was only the heading left out has nothing to add, and
+    // the survivor ends where it ended.
+    const joined =
+      opening !== null && rest.length === 0 ? `${kept}\n` : `${kept}\n\n${rest}`;
     await this.repository.replaceBody(earlier.path, joined, head.revision, {
       userInput: origin.userInput ?? true,
     });
     // The later note's text now stands after the survivor's, one blank line
     // between them, so its offsets move forward rather than back.
     const prefix = head.body.replace(/\n+$/u, "").length + 2;
-    const lead = tail.body.length - tail.body.replace(/^\n+/u, "").length;
     void this.onSegmentTextCarried?.(
       later.path,
       earlier.path,
       tail.body,
       0,
-      lead - prefix,
+      start - prefix,
     );
     // Reported before the trash, so the removal is credited from the body in
     // hand and the delete event that follows finds it already settled.
@@ -1137,6 +1215,28 @@ function draftFolders(project: ProjectRef): string[] {
   return [...names].map((name) =>
     normalizePath(`${project.rootPath}/${name}`),
   );
+}
+
+/**
+ * A text with `heading` as its first heading: written over the level-one
+ * heading the text opens with, or set above it where it opens with none.
+ * `grown` is how far the text under the heading moved along for it.
+ */
+function underHeading(
+  text: string,
+  heading: string,
+): { body: string; grown: number } {
+  const line = `# ${heading}`;
+  const opening = openingHeading(text);
+  if (opening !== null) {
+    return {
+      body: `${text.slice(0, opening.from)}${line}${text.slice(opening.to)}`,
+      grown: line.length - (opening.to - opening.from),
+    };
+  }
+  // Nothing travelled: the heading is the whole of the new note.
+  if (text.trim().length === 0) return { body: `${line}\n`, grown: line.length };
+  return { body: `${line}\n\n${text}`, grown: line.length + 2 };
 }
 
 /**

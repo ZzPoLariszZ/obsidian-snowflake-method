@@ -6,6 +6,7 @@ import {
 	draftTemplate,
 	getStoryArtifacts,
 	getSystemTemplates,
+	openingHeading,
 	projectTemplate,
 	storyArtifactTemplate,
 	sceneTemplate,
@@ -204,5 +205,49 @@ describe('story artifact Markdown templates', () => {
 		expect(chinese.find(({ id }) => id === 'one-sentence-summary')?.template.body).toBe(
 			storyArtifactTemplate(1, 'zh-CN').body,
 		);
+	});
+});
+
+describe('the heading a body opens with', () => {
+	it('reads a level one heading on the first line, and where the text under it begins', () => {
+		const body = '# Chapter 4\n\nWords.\n';
+		expect(openingHeading(body)).toEqual({
+			text: 'Chapter 4',
+			from: 0,
+			to: '# Chapter 4'.length,
+			end: body.indexOf('Words.'),
+		});
+	});
+
+	it('looks past the blank lines above it and takes every blank line under it', () => {
+		const body = '\n  \n#   The   Long  Road  \n\n \n\nWords.\n';
+		const opening = openingHeading(body);
+		// Read as the first heading is read anywhere else: its spaces closed up.
+		expect(opening?.text).toBe('The Long Road');
+		expect(body.slice(opening?.from, opening?.to)).toBe('#   The   Long  Road  ');
+		expect(body.slice(opening?.end)).toBe('Words.\n');
+	});
+
+	it('ends with the body where the heading is all there is', () => {
+		expect(openingHeading('# Only')).toEqual({ text: 'Only', from: 0, to: 6, end: 6 });
+		expect(openingHeading('# Only\n\n')?.end).toBe('# Only\n\n'.length);
+	});
+
+	it('keeps a line break written the other way with the lines it parts', () => {
+		const body = '# Chapter 4\r\n\r\nWords.\r\n';
+		const opening = openingHeading(body);
+		expect(opening?.text).toBe('Chapter 4');
+		expect(body.slice(opening?.from, opening?.to)).toBe('# Chapter 4');
+		expect(body.slice(opening?.end)).toBe('Words.\r\n');
+	});
+
+	it('answers nothing for a body that opens with anything else', () => {
+		// A heading further down is the author's own structure.
+		expect(openingHeading('Words.\n\n# Later\n')).toBeNull();
+		// A lower heading is no name for a note, and a tag is no heading.
+		expect(openingHeading('## Scene one\n')).toBeNull();
+		expect(openingHeading('#tag at the top\n')).toBeNull();
+		expect(openingHeading('')).toBeNull();
+		expect(openingHeading('\n\n')).toBeNull();
 	});
 });

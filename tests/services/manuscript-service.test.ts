@@ -312,6 +312,240 @@ describe("ManuscriptService", () => {
     expect(joined.indexOf("# Two")).toBe("# Draft\n\nThe opening.".length + 2);
   });
 
+  it("gives a split note its name as the first heading, above the text that travels", async () => {
+    const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+    await service.manuscript.writeSegment(
+      draft,
+      "# Draft\n\nBefore the cut.\n\nAfter the cut.\n",
+    );
+    const source = await service.manuscript.readSegment(draft);
+    const cut = source.body.indexOf("After the cut.");
+    const carried: { at: number; shift: number }[] = [];
+    service.manuscript.onSegmentTextCarried = (_from, _into, _body, at, shift) => {
+      carried.push({ at, shift });
+    };
+
+    const { path } = await service.manuscript.splitSegmentAt(
+      project,
+      draft,
+      cut,
+      "Chapter  Two",
+      [],
+      { heading: true },
+    );
+
+    // One write of the new note, heading and text together, and the name
+    // set down as a heading reads it: its spaces closed up.
+    const after = (await service.manuscript.readSegment(path)).body;
+    expect(after).toBe("# Chapter Two\n\nAfter the cut.\n");
+    expect((await service.manuscript.readSegment(draft)).body).toBe(
+      "# Draft\n\nBefore the cut.\n",
+    );
+    // The text stands further along by the heading and its blank line, and
+    // the carry says so, so a mark on it lands on the same words.
+    expect(carried).toEqual([
+      { at: cut, shift: cut - "# Chapter Two\n\n".length },
+    ]);
+    const mark = source.body.indexOf("the cut.", cut);
+    expect(after.slice(mark - (carried[0]?.shift ?? 0)).startsWith("the cut.")).toBe(true);
+  });
+
+  it("writes a split note's name over the heading its text opens with", async () => {
+    const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+    await service.manuscript.writeSegment(
+      draft,
+      "# Draft\n\nBefore the cut.\n\n# The Storm\n\nAfter the cut.\n",
+    );
+    const source = await service.manuscript.readSegment(draft);
+    // On the blank line above the heading, so the seam closes one up too.
+    const cut = source.body.indexOf("# The Storm") - 1;
+    const carried: { at: number; shift: number }[] = [];
+    service.manuscript.onSegmentTextCarried = (_from, _into, _body, at, shift) => {
+      carried.push({ at, shift });
+    };
+
+    const { path } = await service.manuscript.splitSegmentAt(
+      project,
+      draft,
+      cut,
+      "Chapter Two",
+      [],
+      { heading: true },
+    );
+
+    const after = (await service.manuscript.readSegment(path)).body;
+    expect(after).toBe("# Chapter Two\n\nAfter the cut.\n");
+    // The text under the heading moved by what the heading grew, no more.
+    const grown = "# Chapter Two".length - "# The Storm".length;
+    expect(carried).toEqual([{ at: cut, shift: cut + 1 - grown }]);
+    const mark = source.body.indexOf("After the cut.");
+    expect(after.slice(mark - (carried[0]?.shift ?? 0)).startsWith("After the cut.")).toBe(
+      true,
+    );
+  });
+
+  it("makes the heading the whole of a split note that took no text", async () => {
+    const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+    await service.manuscript.writeSegment(draft, "# Draft\n\nEverything.\n");
+    const source = await service.manuscript.readSegment(draft);
+
+    const { path } = await service.manuscript.splitSegmentAt(
+      project,
+      draft,
+      source.body.length,
+      "Chapter Two",
+      [],
+      { heading: true },
+    );
+
+    expect((await service.manuscript.readSegment(path)).body).toBe("# Chapter Two\n");
+  });
+
+  it("leaves a split note's text as it stood unless a heading is asked for", async () => {
+    const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+    await service.manuscript.writeSegment(
+      draft,
+      "# Draft\n\nBefore the cut.\n\n# The Storm\n\nAfter the cut.\n",
+    );
+    const source = await service.manuscript.readSegment(draft);
+
+    const { path } = await service.manuscript.splitSegmentAt(
+      project,
+      draft,
+      source.body.indexOf("# The Storm"),
+      "Chapter Two",
+    );
+
+    expect((await service.manuscript.readSegment(path)).body).toBe(
+      "# The Storm\n\nAfter the cut.\n",
+    );
+  });
+
+  it("says what a split's form asks about the new note's heading", async () => {
+    const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+    await service.manuscript.writeSegment(
+      draft,
+      "# Draft\n\nBefore the cut.\n\nAfter the cut.\n\n# The Storm\n\nRain.\n",
+    );
+    const body = (await service.manuscript.readSegment(draft)).body;
+
+    // Text that holds a heading of its own further down is given none
+    // unasked, and has none at its top to write over.
+    expect(
+      await service.manuscript.splitNaming(draft, body.indexOf("Before the cut.")),
+    ).toEqual({ opening: null, on: false });
+    // Text that opens with one offers it to be written over, and keeps it
+    // unless the author says so.
+    expect(
+      await service.manuscript.splitNaming(draft, body.indexOf("# The Storm") - 1),
+    ).toEqual({ opening: "The Storm", on: false });
+
+    await service.manuscript.writeSegment(
+      draft,
+      "# Draft\n\nBefore the cut.\n\nAfter the cut.\n",
+    );
+    // The note still stands under its own name and plain text is going:
+    // the new note takes a heading as the notes around it have one.
+    const plain = (await service.manuscript.readSegment(draft)).body;
+    expect(
+      await service.manuscript.splitNaming(draft, plain.indexOf("After the cut.")),
+    ).toEqual({ opening: null, on: true });
+
+    // A note the author gave another heading, or none, keeps its own way.
+    await service.manuscript.writeSegment(
+      draft,
+      "# A Cold Morning\n\nBefore the cut.\n\nAfter the cut.\n",
+    );
+    const renamed = (await service.manuscript.readSegment(draft)).body;
+    expect(
+      await service.manuscript.splitNaming(draft, renamed.indexOf("After the cut.")),
+    ).toEqual({ opening: null, on: false });
+    await service.manuscript.writeSegment(draft, "Before the cut.\n\nAfter the cut.\n");
+    const bare = (await service.manuscript.readSegment(draft)).body;
+    expect(
+      await service.manuscript.splitNaming(draft, bare.indexOf("After the cut.")),
+    ).toEqual({ opening: null, on: false });
+  });
+
+  it("leaves out the heading the absorbed note opens with, where the merge says so", async () => {
+    const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+    const two = await service.manuscript.appendSegment(project, "Two");
+    await service.manuscript.writeSegment(draft, "# Draft\n\nThe opening.\n");
+    await service.manuscript.writeSegment(two, "\n# Two\n\n\nWhat follows.\n");
+    const carried: { at: number; shift: number }[] = [];
+    service.manuscript.onSegmentTextCarried = (_from, _into, _body, at, shift) => {
+      carried.push({ at, shift });
+    };
+
+    await service.mergeManuscriptSegments(project.projectFile, draft, [], {
+      dropHeading: true,
+    });
+
+    const joined = (await service.manuscript.readSegment(draft)).body;
+    expect(joined).toBe("# Draft\n\nThe opening.\n\nWhat follows.\n");
+    // The text is carried from the first character past the heading and the
+    // blank lines under it, so a mark on it lands on the same words.
+    const start = "\n# Two\n\n\n".length;
+    const prefix = "# Draft\n\nThe opening.".length + 2;
+    expect(carried).toEqual([{ at: 0, shift: start - prefix }]);
+    expect(joined.slice(start - (carried[0]?.shift ?? 0))).toBe("What follows.\n");
+  });
+
+  it("joins a note whole when it opens with anything but a heading", async () => {
+    const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+    const two = await service.manuscript.appendSegment(project, "Two");
+    await service.manuscript.writeSegment(draft, "# Draft\n\nThe opening.\n");
+    await service.manuscript.writeSegment(two, "What follows.\n\n# Later\n\nMore.\n");
+
+    await service.mergeManuscriptSegments(project.projectFile, draft, [], {
+      dropHeading: true,
+    });
+
+    // A heading further down is the author's own structure, and stays.
+    expect((await service.manuscript.readSegment(draft)).body).toBe(
+      "# Draft\n\nThe opening.\n\nWhat follows.\n\n# Later\n\nMore.\n",
+    );
+  });
+
+  it("leaves the survivor as it stood when the note going was only its heading", async () => {
+    const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
+    const two = await service.manuscript.appendSegment(project, "Two");
+    await service.manuscript.writeSegment(draft, "# Draft\n\nThe opening.\n");
+    await service.manuscript.writeSegment(two, "# Two\n");
+
+    await service.mergeManuscriptSegments(project.projectFile, draft, [], {
+      dropHeading: true,
+    });
+
+    expect((await service.manuscript.readSegment(draft)).body).toBe(
+      "# Draft\n\nThe opening.\n",
+    );
+    expect(fakeVault.getFileByPath(two)).toBeNull();
+  });
+
+  it("says what a merge's dialog asks about the note going", async () => {
+    const two = await service.manuscript.appendSegment(project, "Two");
+    await service.manuscript.writeSegment(two, "# Two\n\nWhat follows.\n");
+    expect(await service.manuscript.mergeNaming(two)).toEqual({
+      heading: "Two",
+      matches: true,
+    });
+
+    await service.manuscript.writeSegment(two, "# The Storm\n\nWhat follows.\n");
+    expect(await service.manuscript.mergeNaming(two)).toEqual({
+      heading: "The Storm",
+      matches: false,
+    });
+
+    // A heading further down is not the one a merge would leave between
+    // the two texts, so nothing is asked about it.
+    await service.manuscript.writeSegment(two, "What follows.\n\n# The Storm\n");
+    expect(await service.manuscript.mergeNaming(two)).toEqual({
+      heading: null,
+      matches: false,
+    });
+  });
+
   it("merges a segment into the one before it, keeping the earlier place", async () => {
     const draft = "Snowflake Projects/Novel/50_Manuscript/Draft.md";
     const two = await service.manuscript.appendSegment(

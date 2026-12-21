@@ -5757,7 +5757,7 @@ export class SnowflakeProjectService {
     projectLocator: ProjectLocator,
     path: string,
     renames: readonly { path: string; title: string }[] = [],
-    origin: WriteOrigin = {},
+    origin: WriteOrigin & { dropHeading?: boolean } = {},
   ): Promise<{ project: ProjectSnapshot; renumbered: SegmentRenameOutcome }> {
     const project = await this.loadProject(projectLocator);
     this.assertProjectWritable(project);
