@@ -172,21 +172,22 @@ export const NO_EXPORT_MARKS: ExportMarks = {
 
 /**
  * What stands between a page's number and the count of the pages, in a
- * PDF's foot.
+ * PDF's foot and in a picture's alike.
  */
 export const PAGE_NUMBER_BAR = '/';
 
-/** Which of several a page is, as its foot says it: 3/12. */
+/** Which of several a page or a picture is, as its foot says it: 3/12. */
 export function pageNumberText(number: number, count: number): string {
 	return `${String(number)}${PAGE_NUMBER_BAR}${String(count)}`;
 }
 
 /**
- * What the pages of a PDF carry: the marks, and whether each page says its
- * number at its foot. A picture has no pages to number.
+ * What the pages of a PDF carry, and the pictures a note is cut into: the
+ * marks, and whether each says at its foot which it is and of how many. A
+ * note that is one picture has nothing to number.
  */
 export interface PageMarks extends ExportMarks {
-	/** Whether the foot of every page says which page it is. */
+	/** Whether the foot of every page, or of every picture of several, says which it is. */
 	pageNumbers: boolean;
 }
 

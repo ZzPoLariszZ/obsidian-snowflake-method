@@ -809,7 +809,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     // A picture is counted and drawn in the one dress, so the two agree on where a note is cut.
     const one = { kind: "segment", path: DRAFT } as const;
     await service.exporter.write(await service.exporter.plan(project, one, { ...pictured, ...marked }));
-    const dress = { height: null, watermark: "Draft copy", author: "A. Writer", style };
+    const dress = { height: null, watermark: "Draft copy", author: "A. Writer", style, pageNumbers: true };
     expect(dressed).toEqual([
       ["count", dress],
       ["draw", dress],
@@ -819,7 +819,7 @@ describe("ManuscriptExportService, dressed formats", () => {
       await service.exporter.plan(project, one, { ...options, ...marked, format: "pdf", paper: "a5" }),
     );
     expect(printed).toEqual([["a5", { watermark: "Draft copy", author: "A. Writer", style, pageNumbers: true }]]);
-    // And whether its pages say their number, which is nothing a picture is told.
+    // And whether its pages say their number, which the pictures of a cut note are told too.
     printed.length = 0;
     await service.exporter.write(
       await service.exporter.plan(project, one, { ...options, format: "pdf", pageNumbers: false }),
@@ -831,9 +831,12 @@ describe("ManuscriptExportService, dressed formats", () => {
     dressed.length = 0;
     printed.length = 0;
     await service.exporter.write(
-      await service.exporter.plan(project, one, { ...pictured, watermarkStyle: style }, ),
+      await service.exporter.plan(project, one, { ...pictured, watermarkStyle: style, pageNumbers: false }),
     );
-    expect(dressed[0]).toEqual(["count", { height: null, watermark: "", author: "", style }]);
+    expect(dressed[0]).toEqual([
+      "count",
+      { height: null, watermark: "", author: "", style, pageNumbers: false },
+    ]);
     // A Word file and plain text are written with no mark asked of anyone.
     dressed.length = 0;
     await service.exporter.write(

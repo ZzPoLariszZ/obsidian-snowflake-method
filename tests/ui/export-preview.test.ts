@@ -22,7 +22,7 @@ vi.mock('obsidian', async (importOriginal) => {
 
 import type { App } from 'obsidian';
 
-import { DEFAULT_WATERMARK_STYLE, type ExportDocument, type ExportMarks, type WatermarkStyle } from '../../src/domain';
+import { DEFAULT_WATERMARK_STYLE, type ExportDocument, type PageMarks, type WatermarkStyle } from '../../src/domain';
 import type { ImagePreview } from '../../src/ui/export-image';
 import { previewImageExport, type ImageExportChoice } from '../../src/ui/export-preview';
 
@@ -76,7 +76,7 @@ interface Shown {
 	title: string;
 	height: number | null;
 	pictures: { width: number; height: number }[];
-	painted: { index: number; top: number; tall: number; marks: ExportMarks }[];
+	painted: { index: number; top: number; tall: number; marks: PageMarks }[];
 	released: number;
 }
 
@@ -122,6 +122,7 @@ const drawer = {
 const choiceOf = (over: Partial<ImageExportChoice> = {}): ImageExportChoice => ({
 	splitImages: false,
 	splitHeight: 8000,
+	pageNumbers: true,
 	watermark: '',
 	author: '',
 	watermarkStyle: { ...DEFAULT_WATERMARK_STYLE },
@@ -229,6 +230,7 @@ const scrollTo = async (top: number): Promise<void> => {
 const NAMES = {
 	split: 'settings.exportSplitImages.name',
 	height: 'modal.exportImage.height',
+	numbers: 'settings.exportPageNumbers.name',
 	author: 'settings.exportAuthor.name',
 	watermark: 'settings.exportWatermark.name',
 	size: 'settings.exportWatermarkSize.name',
@@ -344,6 +346,7 @@ describe('the dialog an export of pictures opens first', () => {
 			watermark: '',
 			author: '',
 			style: DEFAULT_WATERMARK_STYLE,
+			pageNumbers: true,
 		});
 		// Nothing is answered while the dialog stands.
 		expect(answer()).toBeUndefined();
@@ -438,11 +441,34 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(sections()[2]?.getBoundingClientRect().top).toBe(VIEW.top + 100);
 	});
 
+	it('numbers the pictures of a cut note as its switch says, and draws only the marks again for it', async () => {
+		const { answer } = open({ splitImages: true, splitHeight: 3000 });
+		await pass();
+		// The switch stands under the height, while notes are cut.
+		expect(rowNames()).toEqual([NAMES.split, NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark]);
+		expect(inputOf(NAMES.numbers, 'input[type="checkbox"]').checked).toBe(true);
+		const cut = last();
+		expect(new Set(cut.painted.map((one) => one.marks.pageNumbers))).toEqual(new Set([true]));
+		cut.painted.length = 0;
+		press(NAMES.numbers);
+		await pass();
+		// A number takes no room: the same layout, its tiles drawn again without one.
+		expect([asked, shows.length, cut.released]).toEqual([[3000], 1, 0]);
+		expect(painted(cut)).toEqual(['0:0+1024', '0:1024+1024', '0:2048+952']);
+		expect(new Set(cut.painted.map((one) => one.marks.pageNumbers))).toEqual(new Set([false]));
+		// A note kept whole has no pictures to number, so the switch goes with the height, and is kept as it stood.
+		press(NAMES.split);
+		expect(rowNames()).toEqual([NAMES.split, NAMES.author, NAMES.watermark]);
+		buttons().yes.click();
+		await pass();
+		expect(answer()).toMatchObject({ splitImages: false, pageNumbers: false });
+	});
+
 	it('opens on a cut note with its height, and on a watermark with how it is set, a row a measure', async () => {
 		const style: WatermarkStyle = { size: 28, color: '#c0392b', opacity: 40, rotation: -45, density: 8 };
 		open({ splitImages: true, splitHeight: 3000, watermark: 'Draft', author: 'A. Writer', watermarkStyle: style });
 		await pass();
-		expect(rowNames()).toEqual([NAMES.split, NAMES.height, NAMES.author, NAMES.watermark, ...LOOK]);
+		expect(rowNames()).toEqual([NAMES.split, NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark, ...LOOK]);
 		expect(inputOf(NAMES.split, 'input[type="checkbox"]').checked).toBe(true);
 		// A box for a whole number of pixels inside what a picture may be.
 		const height = inputOf(NAMES.height);
@@ -484,7 +510,7 @@ describe('the dialog an export of pictures opens first', () => {
 			'modal.exportImage.caption {"index":1,"count":2,"width":360,"height":3000}',
 			'modal.exportImage.caption {"index":2,"count":2,"width":360,"height":3000}',
 		]);
-		expect(last().painted[0]?.marks).toEqual({ watermark: 'Draft', author: 'A. Writer', style });
+		expect(last().painted[0]?.marks).toEqual({ watermark: 'Draft', author: 'A. Writer', style, pageNumbers: true });
 	});
 
 	it('names every control by its row’s own name, and raises no hint of its own over one', async () => {
@@ -497,6 +523,7 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(named).toEqual([
 			[NAMES.split, null],
 			[NAMES.height, null],
+			[NAMES.numbers, null],
 			[NAMES.author, null],
 			[NAMES.watermark, null],
 			[NAMES.size, null],
@@ -524,6 +551,7 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(answer()).toEqual({
 			splitImages: true,
 			splitHeight: 3000,
+			pageNumbers: true,
 			watermark: 'Draft copy',
 			author: 'A. Writer',
 			watermarkStyle: DEFAULT_WATERMARK_STYLE,
@@ -645,6 +673,7 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(answer()).toEqual({
 			splitImages: false,
 			splitHeight: 8000,
+			pageNumbers: true,
 			watermark: 'Draft',
 			author: '',
 			watermarkStyle: { ...DEFAULT_WATERMARK_STYLE, size: 40, color: '#336699' },
@@ -657,7 +686,7 @@ describe('the dialog an export of pictures opens first', () => {
 		const whole = last();
 		// Cut: the height's row comes with it, and the pictures are laid out at that height.
 		press(NAMES.split);
-		expect(rowNames()).toEqual([NAMES.split, NAMES.height, NAMES.author, NAMES.watermark]);
+		expect(rowNames()).toEqual([NAMES.split, NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark]);
 		// The pictures shown stay, dimmed, until the new ones are ready.
 		await pass();
 		expect(asked).toEqual([null, 3000]);

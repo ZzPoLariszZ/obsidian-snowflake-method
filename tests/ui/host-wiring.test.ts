@@ -114,8 +114,9 @@ describe('what the plugin hangs on the app as it starts', () => {
 			'\t\t\tsameWatermarkStyle(exportWatermarkStyle(settings), choice.watermarkStyle)\n\t\t) {\n\t\t\treturn false;\n\t\t}',
 		);
 		expect(main.split('const marked = this.keepExportMarks(choice);').length - 1).toBe(2);
+		// The pictures of a cut note are numbered by the switch a PDF's pages are, so the pictures' dialog keeps it too.
 		expect(main).toContain(
-			'\t\t\tmarked ||\n\t\t\tsettings.exportSplitImages !== choice.splitImages ||\n\t\t\tsettings.exportSplitHeight !== choice.splitHeight\n\t\t) {',
+			'\t\t\tmarked ||\n\t\t\tsettings.exportSplitImages !== choice.splitImages ||\n\t\t\tsettings.exportSplitHeight !== choice.splitHeight ||\n\t\t\tsettings.exportPageNumbers !== choice.pageNumbers\n\t\t) {\n\t\t\tsettings.exportSplitImages = choice.splitImages;\n\t\t\tsettings.exportSplitHeight = choice.splitHeight;\n\t\t\tsettings.exportPageNumbers = choice.pageNumbers;\n\t\t\tthis.armSettingsSave();\n\t\t}\n\t\treturn { ...options, ...choice };',
 		);
 		// Each dialog is handed every document the export would draw, as the
 		// service lists them, and is not opened where there is none.

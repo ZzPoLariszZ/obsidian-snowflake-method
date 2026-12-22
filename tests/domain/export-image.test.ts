@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+	IMAGE_FILE_LIMITS,
 	IMAGE_LIMITS,
 	IMAGE_PREVIEW_TILE,
 	IMAGE_SCALE,
@@ -9,6 +10,7 @@ import {
 	drawUnits,
 	graphemeSpans,
 	imageFirstNames,
+	imageHeight,
 	imageMargin,
 	imagePieceNames,
 	imageRoom,
@@ -78,6 +80,21 @@ describe('how large a picture may be', () => {
 		// And at sixteen million in all: 4,800 across leaves 3,333 rows.
 		expect(imageRoom(IMAGE_LIMITS.mobile, 2400, 40, 8000)).toBe(Math.floor(3333 / 2) - 80);
 		expect(imageRoom(IMAGE_LIMITS.desktop, 780, 40, 16_000)).toBe(8000 - 80);
+	});
+
+	it('says how tall a picture held to a height is: the height asked for, and never more than its device holds', () => {
+		expect(imageHeight(IMAGE_LIMITS.desktop, 780, 3000)).toBe(3000);
+		// To the pixel, odd or even.
+		expect(imageHeight(IMAGE_LIMITS.desktop, 780, 3001)).toBe(3001);
+		expect(imageHeight(IMAGE_LIMITS.desktop, 780, null)).toBe(16_000);
+		expect(imageHeight(IMAGE_LIMITS.mobile, 780, 12_000)).toBe(8000);
+		// A file written in strips holds any height that may be asked for, on a phone as on a desktop.
+		expect(imageHeight(IMAGE_FILE_LIMITS.mobile, 780, IMAGE_SPLIT_HEIGHT.max)).toBe(16_000);
+		expect(imageHeight(IMAGE_FILE_LIMITS.desktop, 4000, IMAGE_SPLIT_HEIGHT.max)).toBe(16_000);
+		// The text's room is what that height leaves of the page's pixels, less the two borders.
+		expect(imageRoom(IMAGE_LIMITS.desktop, 780, 40, 3001)).toBe(
+			Math.floor(imageHeight(IMAGE_LIMITS.desktop, 780, 3001) / IMAGE_SCALE) - 80,
+		);
 	});
 
 	it('takes a whole number of pixels from one thousand to sixteen thousand as a height', () => {
@@ -261,6 +278,25 @@ describe('cutting a column into pictures', () => {
 		// The heading fits under the first paragraph, and one line of what it
 		// heads, but a heading is not left at the foot of a picture.
 		expect(cutImageRows(rows, 200)).toEqual([0, 4]);
+		// Nor where the pictures are filled.
+		expect(cutImageRows(rows, 200, true)).toEqual([0, 4]);
+	});
+
+	it('fills pictures of one height to the last line that fits, between two lines as readily as between two paragraphs', () => {
+		const rows = column(6, 10);
+		// 250 holds the first paragraph and three lines of the second. Cut between paragraphs,
+		// the picture would stop at the gap and stand a third empty.
+		expect(cutImageRows(rows, 250)).toEqual([0, 6]);
+		expect(cutImageRows(rows, 250, true)).toEqual([0, 9]);
+		// Two lines of the second paragraph may stand above a cut.
+		expect(cutImageRows(rows, 204, true)).toEqual([0, 8]);
+		// One may not, so the first picture ends at the gap after all, and the second is filled in its turn.
+		expect(cutImageRows(rows, 180, true)).toEqual([0, 6, 13]);
+		// Every picture is filled so, the last with what is left.
+		expect(cutImageRows(column(6, 10, 10), 250, true)).toEqual([0, 9, 18]);
+		// What fits one picture is one, filled or not.
+		expect(cutImageRows(rows, 1000, true)).toEqual([0]);
+		expect(cutImageRows([], 250, true)).toEqual([]);
 	});
 
 	it('lets a line taller than the room stand alone, and always moves on', () => {

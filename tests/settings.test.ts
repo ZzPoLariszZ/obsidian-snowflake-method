@@ -1227,7 +1227,7 @@ describe('export settings', () => {
 		const numbers = rows().find((row) => row.name === 'Page numbers');
 		expect([numbers?.control, numbers?.desc]).toEqual([
 			{ type: 'toggle', key: 'exportPageNumbers', defaultValue: true },
-			'Show the page number at the bottom right of each page.',
+			'Number each page or split image at the bottom right, such as 3/12.',
 		]);
 		expect([DEFAULT_SETTINGS.exportPageNumbers, settings.exportPageNumbers]).toEqual([true, true]);
 		await tab.setControlValue('exportPageNumbers', false);
@@ -1321,11 +1321,13 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			'Paper size',
-			// Whether a PDF's pages say their number, right under the paper they are cut for.
-			'Page numbers',
 			'Split long images',
-			// How tall a picture of a cut note may be, right under the switch that cuts it.
+			// How tall each picture of a cut note is, right under the switch that cuts it.
 			'Image height',
+			// Whether a PDF's pages say their number, and the pictures a note is cut into. One row
+			// for both: under the paper for a PDF, where the two rows between are away, and under
+			// the height for pictures.
+			'Page numbers',
 			// The marks, the watermark last with how it is set under it.
 			'Author attribution',
 			'Watermark',
@@ -1429,9 +1431,19 @@ describe('export settings', () => {
 		expect(shown()).not.toContain('Image height');
 		await tab.setControlValue('exportFormat', 'png');
 		expect(shown()).not.toContain('Image height');
+		// A note in one picture has no pages to number, so that row is away with it.
+		expect(shown()).not.toContain('Page numbers');
 		await tab.setControlValue('exportSplitImages', true);
 		const names = shown();
 		expect(names[names.indexOf('Split long images') + 1]).toBe('Image height');
+		// The pictures of a cut note are its pages, numbered by the switch a PDF's pages are.
+		expect(names[names.indexOf('Image height') + 1]).toBe('Page numbers');
+		expect(row('Page numbers').control).toMatchObject({ type: 'toggle', key: 'exportPageNumbers', defaultValue: true });
+		expect(names.filter((name) => name === 'Page numbers')).toHaveLength(1);
+		expect([row('Split long images').desc, row('Image height').desc]).toEqual([
+			'Cut a long note into several images of the same height.',
+			'The height of each image of a split note, in pixels.',
+		]);
 		// A box for a whole number of pixels, which says what it takes where it is given anything else.
 		const height = row('Image height').control;
 		expect(height).toMatchObject({ type: 'number', key: 'exportSplitHeight', min: 1000, max: 16_000, step: 1, defaultValue: 8000 });
@@ -1483,7 +1495,7 @@ describe('export settings', () => {
 		expect(row('Author attribution').control).toMatchObject({ type: 'text', key: 'exportAuthor', defaultValue: '' });
 		expect(row('Watermark').control).toMatchObject({ type: 'text', key: 'exportWatermark', defaultValue: '' });
 		expect([row('Author attribution').desc, row('Watermark').desc]).toEqual([
-			'A line at the bottom of each page or image.',
+			'A line at the bottom left of each page or image.',
 			'Text tiled across each page or image.',
 		]);
 		await tab.setControlValue('exportAuthor', '  A.\nWriter ');

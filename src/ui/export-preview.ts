@@ -2,11 +2,11 @@
  * The dialog an export of pictures opens before anything is written. It
  * shows the pictures the export makes, every note's under its own name, as
  * they will stand in their files, beside the choices that change them:
- * whether a long note is cut, how tall a picture may be, the author's
- * line, and the watermark with how its words are set. What is typed is
- * drawn a moment after, a slider is followed as it moves, and nothing is
- * written until Export is pressed, when the choices in hand go with the
- * answer.
+ * whether a long note is cut, how tall its pictures are and whether they
+ * say which they are, the author's line, and the watermark with how its
+ * words are set. What is typed is drawn a moment after, a slider is
+ * followed as it moves, and nothing is written until Export is pressed,
+ * when the choices in hand go with the answer.
  *
  * The choices stand a row each, the name on the left and the control at
  * the row's end, as the settings page and the typography popover lay the
@@ -35,7 +35,7 @@ import {
 	isImageSplitHeight,
 	previewTileSpan,
 	type ExportDocument,
-	type ExportMarks,
+	type PageMarks,
 	type WatermarkStyle,
 } from '../domain';
 import { SnowflakeModal } from './dialog-base';
@@ -67,8 +67,10 @@ import { nameControl } from './presentation-controls';
 export interface ImageExportChoice {
 	/** Whether a long note is cut into several pictures. */
 	splitImages: boolean;
-	/** The tallest a cut note's picture may be, in the picture's own pixels. */
+	/** How tall each of a cut note's pictures is, in the picture's own pixels. */
 	splitHeight: number;
+	/** Whether each picture of a cut note says at its foot which it is and of how many. */
+	pageNumbers: boolean;
 	/** Words laid across each picture, or the empty string for none. */
 	watermark: string;
 	/** A line at the foot of each picture, or the empty string for none. */
@@ -117,6 +119,7 @@ const sameSizes = (
 class ImageExportModal extends SnowflakeModal {
 	private split: boolean;
 	private height: string;
+	private pageNumbers: boolean;
 	private readonly fields: MarkFields;
 	private faces: NoteFace[] = [];
 	/** Counts the choices that change how a note is cut, so a layout made by an older one is known for old. */
@@ -132,6 +135,7 @@ class ImageExportModal extends SnowflakeModal {
 	private frame: PreviewFrame | null = null;
 	private stageEl: HTMLElement | null = null;
 	private heightEl: HTMLElement | null = null;
+	private numbersEl: HTMLElement | null = null;
 	private heightInput: HTMLInputElement | null = null;
 	private errorEl: HTMLElement | null = null;
 	private exportEl: HTMLButtonElement | null = null;
@@ -150,6 +154,7 @@ class ImageExportModal extends SnowflakeModal {
 		const { choice } = prompt;
 		this.split = choice.splitImages;
 		this.height = String(choice.splitHeight);
+		this.pageNumbers = choice.pageNumbers;
 		this.fields = {
 			watermark: choice.watermark,
 			author: choice.author,
@@ -205,9 +210,9 @@ class ImageExportModal extends SnowflakeModal {
 	}
 
 	/**
-	 * The choices, a row each: whether a long note is cut and how tall a
-	 * picture may be, the author's line, then the watermark and how it is
-	 * set.
+	 * The choices, a row each: whether a long note is cut, how tall its
+	 * pictures are and whether they are numbered, the author's line, then
+	 * the watermark and how it is set.
 	 */
 	private buildRows(rows: HTMLElement): void {
 		const { t } = this;
@@ -216,6 +221,7 @@ class ImageExportModal extends SnowflakeModal {
 			toggle.setValue(this.split).onChange((on) => {
 				this.split = on;
 				this.heightEl?.toggle(on);
+				this.numbersEl?.toggle(on);
 				this.judgeHeight();
 				this.settleSoon('layout', 0);
 			});
@@ -246,6 +252,19 @@ class ImageExportModal extends SnowflakeModal {
 		this.errorEl.hide();
 		this.heightEl = heightRow.settingEl;
 		this.heightEl.toggle(this.split);
+
+		// Only a note cut into several pictures has any to number. A number takes
+		// no room, so it is drawn as a mark is, and no note is laid out for it.
+		const numbersRow = new Setting(rows).setName(t('settings.exportPageNumbers.name'));
+		numbersRow.addToggle((toggle) => {
+			toggle.setValue(this.pageNumbers).onChange((on) => {
+				this.pageNumbers = on;
+				this.settleSoon('marks', 0);
+			});
+			nameControl(numbersRow, toggle.toggleEl.querySelector('input') ?? toggle.toggleEl);
+		});
+		this.numbersEl = numbersRow.settingEl;
+		this.numbersEl.toggle(this.split);
 
 		// Only the marks are drawn again for a mark, and not the notes.
 		buildMarkRows(rows, t, this.fields, (wait) => {
@@ -287,8 +306,8 @@ class ImageExportModal extends SnowflakeModal {
 	}
 
 	/** What every picture carries, as it will be drawn. */
-	private marks(): ExportMarks {
-		return marksOf(this.fields);
+	private marks(): PageMarks {
+		return { ...marksOf(this.fields), pageNumbers: this.pageNumbers };
 	}
 
 	/** What the author has in hand, as it is kept. A height that cannot be read stays as it was. */
@@ -297,6 +316,7 @@ class ImageExportModal extends SnowflakeModal {
 		return {
 			splitImages: this.split,
 			splitHeight: this.typedHeight() ?? this.prompt.choice.splitHeight,
+			pageNumbers: this.pageNumbers,
 			watermark,
 			author,
 			watermarkStyle: style,
@@ -542,7 +562,7 @@ class ImageExportModal extends SnowflakeModal {
 		face: NoteFace,
 		preview: ImagePreview,
 		view: DOMRect,
-		marks: ExportMarks,
+		marks: PageMarks,
 		wanted: Set<string>,
 	): void {
 		for (const [index, sheet] of face.sheets.entries()) {
@@ -616,6 +636,7 @@ class ImageExportModal extends SnowflakeModal {
 		this.faces = [];
 		this.stageEl = null;
 		this.heightEl = null;
+		this.numbersEl = null;
 		this.heightInput = null;
 		this.errorEl = null;
 		this.exportEl = null;

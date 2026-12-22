@@ -9840,6 +9840,7 @@ export default class SnowflakeMethodPlugin
 			choice: {
 				splitImages: options.splitImages,
 				splitHeight: options.splitHeight,
+				pageNumbers: options.pageNumbers,
 				watermark: options.watermark,
 				author: options.author,
 				watermarkStyle: options.watermarkStyle,
@@ -9851,10 +9852,12 @@ export default class SnowflakeMethodPlugin
 		if (
 			marked ||
 			settings.exportSplitImages !== choice.splitImages ||
-			settings.exportSplitHeight !== choice.splitHeight
+			settings.exportSplitHeight !== choice.splitHeight ||
+			settings.exportPageNumbers !== choice.pageNumbers
 		) {
 			settings.exportSplitImages = choice.splitImages;
 			settings.exportSplitHeight = choice.splitHeight;
+			settings.exportPageNumbers = choice.pageNumbers;
 			this.armSettingsSave();
 		}
 		return { ...options, ...choice };

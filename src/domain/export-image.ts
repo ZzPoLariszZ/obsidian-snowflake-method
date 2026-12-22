@@ -150,16 +150,34 @@ export function previewTileSpan(
  */
 export interface ImageDress {
 	/**
-	 * The tallest one picture may be, in its own pixels, where a note too
-	 * long for it is cut into several. Null keeps a note in one picture.
+	 * How tall each picture is, in its own pixels, where a note too long
+	 * for one such picture is cut into several, every one of them that
+	 * tall. Null keeps a note in one picture.
 	 */
 	height: number | null;
 	/** Words laid across each picture again and again, or the empty string for none. */
 	watermark: string;
-	/** A line at the foot of each picture, or the empty string for none. */
+	/** A line at the foot of each picture, at its left, or the empty string for none. */
 	author: string;
 	/** How the watermark's words are set. */
 	style: WatermarkStyle;
+	/**
+	 * Whether each picture of a note cut into several says at its foot, at
+	 * the right, which it is and of how many. A note in one picture has
+	 * nothing to number.
+	 */
+	pageNumbers: boolean;
+}
+
+/**
+ * How tall one picture so wide may be, in its own pixels: what the limits
+ * leave of it, and no more than the height asked for where one is. It is
+ * the very height each picture of a note cut to a height has.
+ */
+export function imageHeight(limits: ImageLimits, width: number, tallest: number | null = null): number {
+	const pixelWidth = Math.max(1, Math.round(width * IMAGE_SCALE));
+	const held = Math.min(limits.side, Math.floor(limits.area / pixelWidth));
+	return tallest === null ? held : Math.min(held, Math.max(1, Math.floor(tallest)));
 }
 
 /**
@@ -173,9 +191,7 @@ export function imageRoom(
 	margin: number,
 	tallest: number | null = null,
 ): number {
-	const pixelWidth = Math.max(1, Math.round(width * IMAGE_SCALE));
-	const held = Math.min(limits.side, Math.floor(limits.area / pixelWidth));
-	const pixelHeight = tallest === null ? held : Math.min(held, Math.max(1, Math.floor(tallest)));
+	const pixelHeight = imageHeight(limits, width, tallest);
 	return Math.floor(pixelHeight / IMAGE_SCALE) - 2 * margin;
 }
 
@@ -266,8 +282,13 @@ export function imageRows(blocks: readonly ImageBlock[]): ImageRow[] {
  * last such place in its lower half. Where there is none, which is a
  * paragraph taller than half a picture, it is cut at the last place a cut
  * may be made at all, and a line taller than the room stands alone.
+ *
+ * Pictures that are all one height are `filled` instead, as the pages of
+ * a book are: each is cut at the last place a cut may be made at all,
+ * between two blocks or two lines alike, so none is left half empty but
+ * the last.
  */
-export function cutImageRows(rows: readonly ImageRow[], room: number): number[] {
+export function cutImageRows(rows: readonly ImageRow[], room: number, filled = false): number[] {
 	const starts: number[] = [];
 	let from = 0;
 	while (from < rows.length) {
@@ -283,6 +304,7 @@ export function cutImageRows(rows: readonly ImageRow[], room: number): number[] 
 			const row = rows[at];
 			if (row === undefined || row.cut === 'never') continue;
 			anywhere ??= at;
+			if (filled) break;
 			if (row.cut === 'block' && row.top - top >= room / 2) {
 				between = at;
 				break;

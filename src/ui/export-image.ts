@@ -14,6 +14,7 @@ import {
 	exportLanguageTag,
 	graphemeSpans,
 	imageFits,
+	imageHeight,
 	imageMargin,
 	imageRoom,
 	imageRows,
@@ -23,6 +24,7 @@ import {
 	lineBands,
 	onOneLine,
 	ownBox,
+	pageNumberText,
 	pictureSpan,
 	pngFile,
 	pngRows,
@@ -33,7 +35,6 @@ import {
 	watermarkInk,
 	watermarkTiles,
 	type DrawUnit,
-	type ExportMarks,
 	type ExportDocument,
 	type ExportLook,
 	type ImageBand,
@@ -41,6 +42,7 @@ import {
 	type ImageBox,
 	type ImageDress,
 	type ImageLimits,
+	type PageMarks,
 	type PngSqueezer,
 	type StandsBefore,
 	type WatermarkGrid,
@@ -86,18 +88,28 @@ import {
  * whole pixels, so no seam shows where two of them meet.
  *
  * Where the author would sooner have several pictures than one tall one,
- * a note is cut between two paragraphs into pictures no taller than the
- * author asked for, and no taller than a canvas. A note taller than a
- * canvas is cut so as well on a device with nothing to write a tall file
- * with, and so is one past what a picture's file may hold at all. How many
- * pictures a note makes is told from the lines alone, which is quick, so
- * the files can be named before anything is drawn.
+ * a note too long for one picture of the height they asked for is cut as
+ * a book is into pages: every picture is that very height, each filled to
+ * the last line it holds, and the last is left empty under its text. A
+ * note that fits one such picture is left as tall as its text. A picture
+ * taller than a canvas is written in strips here too, so the height holds
+ * on every device that can write one, and on another the pictures are as
+ * tall as a canvas.
  *
- * Two marks may be drawn on a picture with its text. A watermark is the
+ * A note kept whole is cut all the same where it is taller than a canvas
+ * on a device with nothing to write a tall file with, or past what a
+ * picture's file may hold at all: between two paragraphs, into pictures
+ * each as tall as its text. How many pictures a note makes is told from
+ * the lines alone, which is quick, so the files can be named before
+ * anything is drawn.
+ *
+ * Three marks may be drawn on a picture with its text. A watermark is the
  * same few words laid across the whole picture, leaning, under the text
- * and light enough to read through. The author's line stands in the middle
- * of the border under the text. Neither takes any room, so a picture is as
- * large with them as without, and a note is cut in the same places.
+ * and light enough to read through. The author's line stands in the
+ * border under the text, at the text's left edge, and at its right edge a
+ * picture of a note cut to a height says which it is and of how many, as
+ * the foot of a page does. None takes any room, so a picture is as large
+ * with them as without, and a note is cut in the same places.
  */
 
 const ROOT = 'snowflake-method-export-image';
@@ -108,7 +120,7 @@ const FONT_WAIT_MS = 3000;
 
 /**
  * What draws a document as pictures. The dress says whether a long note is
- * cut into several and how tall each may be, and what is drawn on each
+ * cut into several and how tall each of them is, and what is drawn on each
  * with its text. The two calls for one document are told the same height.
  */
 export interface ImageDrawer {
@@ -118,7 +130,8 @@ export interface ImageDrawer {
 	draw(document: ExportDocument, index: number, count: number, dress: ImageDress): Promise<ArrayBuffer>;
 	/**
 	 * The document's pictures as they would be written, to be looked at
-	 * before any is: cut to the height given, or kept whole for none.
+	 * before any is: cut into pictures of the height given, or kept whole
+	 * for none.
 	 */
 	preview(document: ExportDocument, height: number | null): Promise<ImagePreview>;
 }
@@ -137,7 +150,7 @@ export interface ImagePreview {
 	 * the caller's, which is made as large as the stretch. No more rows than
 	 * one strip holds are drawn at a time.
 	 */
-	paint(index: number, top: number, tall: number, onto: HTMLCanvasElement, marks: ExportMarks): void;
+	paint(index: number, top: number, tall: number, onto: HTMLCanvasElement, marks: PageMarks): void;
 	/** Gives up what the preview holds. Nothing is drawn after. */
 	release(): void;
 }
@@ -213,6 +226,12 @@ interface Layout {
 	/** The text's own size and family, which a mark is set by. */
 	size: number;
 	family: string;
+	/**
+	 * How tall every picture is, in its own pixels, where the note is cut
+	 * to a height the author asked for. Null where each picture is as tall
+	 * as its text.
+	 */
+	fixed: number | null;
 	pieces: Piece[];
 }
 
@@ -696,12 +715,24 @@ async function layOut(
 		const width = look.width + 2 * margin;
 		const largest = Math.max(look.fontSize, ...look.headings.map((level) => level.fontSize));
 		const reach = Math.ceil(largest * IMAGE_REACH_EM);
-		const starts = cutImageRows(rows, imageRoom(limits, width, margin, tallest));
+		const room = imageRoom(limits, width, margin, tallest);
+		const whole = cutImageRows(rows, room);
+		// A note too long for one picture of the height asked for is cut as a
+		// book is into pages. One that fits is left as tall as its text.
+		const paged = tallest !== null && whole.length > 1;
+		const starts = paged ? cutImageRows(rows, room, true) : whole;
 		const pieces = starts.map((start, index): Piece => {
 			const last = (starts[index + 1] ?? rows.length) - 1;
 			return { ...pictureSpan(rows[start]?.top ?? 0, rows[last]?.bottom ?? 0), strokes: [] };
 		});
-		const laid = { width, margin, reach, size: look.fontSize, family: look.fontFamily, pieces };
+		// A line taller than the room would be cut off by a height held to, so
+		// none is held for it. A stretch is widened to whole pixels, which may
+		// carry it a part of one past the room.
+		const fixed =
+			paged && pieces.every((piece) => piece.bottom - piece.top <= room + 1)
+				? imageHeight(limits, width, tallest)
+				: null;
+		const laid = { width, margin, reach, size: look.fontSize, family: look.fontFamily, fixed, pieces };
 		if (!drawn) return laid;
 		const pen = root.createEl('canvas').getContext('2d');
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
@@ -734,11 +765,15 @@ function pieceAt(pieces: readonly Piece[], y: number): Piece | undefined {
 	return nearest;
 }
 
-/** How large one picture is, in canvas pixels. */
+/**
+ * How large one picture is, in canvas pixels: the height held to where a
+ * note is cut to one, and otherwise as tall as its text and the border
+ * above and below it.
+ */
 function pieceSize(layout: Layout, piece: Piece): { width: number; height: number } {
 	return {
 		width: Math.round(layout.width * IMAGE_SCALE),
-		height: Math.round((piece.bottom - piece.top + 2 * layout.margin) * IMAGE_SCALE),
+		height: layout.fixed ?? Math.round((piece.bottom - piece.top + 2 * layout.margin) * IMAGE_SCALE),
 	};
 }
 
@@ -750,10 +785,23 @@ interface PlannedMarks {
 	 */
 	watermark: { text: string; font: string; ink: string; turn: number; grid: WatermarkGrid } | null;
 	/**
-	 * The author's line and its font, with where its middle stands, in the
-	 * picture's own pixels, and how wide it may run, in CSS pixels.
+	 * The author's line and its font, with where it begins and how high its
+	 * middle stands, in the picture's own pixels, and how wide it may run,
+	 * in CSS pixels.
 	 */
 	author: { text: string; font: string; x: number; y: number; room: number } | null;
+	/**
+	 * Which picture of how many this is, in the author's line's own font,
+	 * with where it ends and how high its middle stands, in the picture's
+	 * own pixels.
+	 */
+	number: { text: string; font: string; x: number; y: number } | null;
+}
+
+/** Which of a document's pictures one is, counted from nought, and of how many. */
+interface Place {
+	index: number;
+	count: number;
 }
 
 /** A canvas's font for a mark: the text's own family, upright and of a plain weight. */
@@ -763,15 +811,19 @@ function markFont(pen: CanvasRenderingContext2D, family: string, size: number): 
 
 /**
  * The marks of one picture so large, in its own pixels. A watermark's grid
- * is laid by how wide the canvas itself draws the words. The author's line
- * stands at the middle of the picture across, and at the middle of the
- * border under the text, both on a whole pixel.
+ * is laid by how wide the canvas itself draws the words. The foot stands
+ * at the middle of the picture's bottom border, on a whole pixel, however
+ * far over it the text ends: the author's line from the text's left edge,
+ * and against its right edge which picture this is, where the note is cut
+ * into pictures of one height and they are numbered. The line is left the
+ * room the number does not take, with a gap between the two.
  */
 function planMarks(
 	pen: CanvasRenderingContext2D,
 	layout: Layout,
 	size: { width: number; height: number },
 	dress: ImageDress,
+	place: Place,
 ): PlannedMarks {
 	let watermark: PlannedMarks['watermark'] = null;
 	if (dress.watermark.length > 0) {
@@ -788,17 +840,29 @@ function planMarks(
 			grid: watermarkGrid(pen.measureText(dress.watermark).width, style),
 		};
 	}
+	const footSize = layout.size * AUTHOR_SIZE;
+	const y = Math.round(size.height - (layout.margin * IMAGE_SCALE) / 2);
+	let number: PlannedMarks['number'] = null;
+	let taken = 0;
+	if (dress.pageNumbers && layout.fixed !== null && place.count > 1) {
+		const font = markFont(pen, layout.family, footSize);
+		const text = pageNumberText(place.index + 1, place.count);
+		pen.font = font;
+		// The gap a PDF's foot keeps between its two ends.
+		taken = pen.measureText(text).width + footSize * 2;
+		number = { text, font, x: Math.round((layout.width - layout.margin) * IMAGE_SCALE), y };
+	}
 	let author: PlannedMarks['author'] = null;
 	if (dress.author.length > 0) {
 		author = {
 			text: dress.author,
-			font: markFont(pen, layout.family, layout.size * AUTHOR_SIZE),
-			x: Math.round(size.width / 2),
-			y: Math.round(size.height - (layout.margin * IMAGE_SCALE) / 2),
-			room: layout.width - 2 * layout.margin,
+			font: markFont(pen, layout.family, footSize),
+			x: Math.round(layout.margin * IMAGE_SCALE),
+			y,
+			room: Math.max(1, layout.width - 2 * layout.margin - taken),
 		};
 	}
-	return { watermark, author };
+	return { watermark, author, number };
 }
 
 /**
@@ -837,25 +901,34 @@ function layWatermark(
 }
 
 /**
- * The author's line over one stretch of a picture, where the stretch is
- * near enough to show any of it. A line too long for the text's own width
- * is drawn narrower, and never past it.
+ * The picture's foot over one stretch of it, where the stretch is near
+ * enough to show any of it: the author's line from the left and the
+ * picture's number from the right. A line too long for the room it is
+ * left is drawn narrower, and never past it.
  */
-function layAuthor(
+function layFoot(
 	pen: CanvasRenderingContext2D,
 	marks: PlannedMarks,
 	top: number,
 	tall: number,
 	reach: number,
 ): void {
-	const line = marks.author;
-	if (line === null || line.y < top - reach || line.y > top + tall + reach) return;
+	const near = (y: number): boolean => y >= top - reach && y <= top + tall + reach;
+	const { author, number } = marks;
+	if ((author === null || !near(author.y)) && (number === null || !near(number.y))) return;
 	pen.save();
 	pen.fillStyle = AUTHOR_INK;
-	pen.font = line.font;
-	pen.textAlign = 'center';
 	pen.textBaseline = 'middle';
-	pen.fillText(line.text, line.x / IMAGE_SCALE, (line.y - top) / IMAGE_SCALE, line.room);
+	if (author !== null && near(author.y)) {
+		pen.font = author.font;
+		pen.textAlign = 'left';
+		pen.fillText(author.text, author.x / IMAGE_SCALE, (author.y - top) / IMAGE_SCALE, author.room);
+	}
+	if (number !== null && near(number.y)) {
+		pen.font = number.font;
+		pen.textAlign = 'right';
+		pen.fillText(number.text, number.x / IMAGE_SCALE, (number.y - top) / IMAGE_SCALE);
+	}
 	pen.restore();
 }
 
@@ -866,6 +939,7 @@ async function drawPiece(
 	layout: Layout,
 	piece: Piece,
 	dress: ImageDress,
+	place: Place,
 ): Promise<ArrayBuffer> {
 	const host = standRoot(doc, document);
 	try {
@@ -875,7 +949,7 @@ async function drawPiece(
 		canvas.height = size.height;
 		const pen = canvas.getContext('2d');
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
-		const marks = planMarks(pen, layout, size, dress);
+		const marks = planMarks(pen, layout, size, dress, place);
 		pen.fillStyle = IMAGE_GROUND;
 		pen.fillRect(0, 0, canvas.width, canvas.height);
 		pen.scale(IMAGE_SCALE, IMAGE_SCALE);
@@ -895,7 +969,7 @@ async function drawPiece(
 			const y = Math.round((layout.margin + stroke.y - piece.top) * IMAGE_SCALE) / IMAGE_SCALE;
 			pen.fillText(stroke.text, layout.margin + stroke.x, y);
 		}
-		layAuthor(pen, marks, 0, size.height, layout.reach * IMAGE_SCALE);
+		layFoot(pen, marks, 0, size.height, layout.reach * IMAGE_SCALE);
 		const blob = await new Promise<Blob | null>((resolve) => {
 			canvas.toBlob(resolve, 'image/png');
 		});
@@ -921,7 +995,7 @@ async function drawPiece(
  * stretch's edge is drawn too, so two stretches that meet show the two
  * halves of one letter. The marks are drawn by the same rule: the
  * watermark's words that could reach the stretch, from the picture's own
- * grid and each on its whole pixel, and the author's line where it is
+ * grid and each on its whole pixel, and the picture's foot where it is
  * near.
  */
 function stretchPainter(
@@ -930,8 +1004,9 @@ function stretchPainter(
 	layout: Layout,
 	piece: Piece,
 	dress: ImageDress,
+	place: Place,
 ): (top: number, tall: number) => void {
-	const marks = planMarks(pen, layout, pieceSize(layout, piece), dress);
+	const marks = planMarks(pen, layout, pieceSize(layout, piece), dress, place);
 	// Each word with the row of the picture its baseline is drawn on, top
 	// to bottom. A page sets every baseline on a whole pixel, as one
 	// picture does, and a stretch begins on one, so a baseline is on a
@@ -976,7 +1051,7 @@ function stretchPainter(
 				(word.row - top) / IMAGE_SCALE,
 			);
 		}
-		layAuthor(pen, marks, top, tall, reach);
+		layFoot(pen, marks, top, tall, reach);
 	};
 }
 
@@ -998,6 +1073,7 @@ async function drawTall(
 	piece: Piece,
 	squeezer: PngSqueezer,
 	dress: ImageDress,
+	place: Place,
 ): Promise<ArrayBuffer> {
 	const host = standRoot(doc, document);
 	const canvas = host.createEl('canvas');
@@ -1008,7 +1084,7 @@ async function drawTall(
 		// Read after every strip, so the canvas is kept where reading is quick.
 		const pen = canvas.getContext('2d', { willReadFrequently: true });
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
-		const paint = stretchPainter(canvas, pen, layout, piece, dress);
+		const paint = stretchPainter(canvas, pen, layout, piece, dress, place);
 		for (let top = 0; top < height; top += IMAGE_STRIP) {
 			const tall = Math.min(IMAGE_STRIP, height - top);
 			paint(top, tall);
@@ -1046,13 +1122,16 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 		}
 		return strips;
 	};
-	/** What one picture may hold: a file's worth where a note is kept whole, and a canvas's where it is cut. */
-	const room = (height: number | null): ImageLimits =>
-		height !== null || !canStrip() ? deps.limits() : deps.file();
+	/**
+	 * What one picture may hold: a file's worth where a tall one can be
+	 * written in strips, and a canvas's where it cannot. So a height the
+	 * author asked for is held to wherever a file that tall can be written.
+	 */
+	const room = (): ImageLimits => (canStrip() ? deps.file() : deps.limits());
 	return {
 		async count(document, dress) {
 			const { height } = dress;
-			const layout = await layOut(deps.doc(), document, deps.look(), room(height), height, false);
+			const layout = await layOut(deps.doc(), document, deps.look(), room(), height, false);
 			return layout.pieces.length;
 		},
 		async draw(document, index, count, dress) {
@@ -1064,7 +1143,7 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 				held = {
 					source: document,
 					height,
-					layout: await layOut(doc, document, deps.look(), room(height), height, true),
+					layout: await layOut(doc, document, deps.look(), room(), height, true),
 				};
 			}
 			const { layout } = held;
@@ -1077,19 +1156,21 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 				held = null;
 				throw new Error('The note no longer fits the pictures planned for it.');
 			}
-			// A picture cut to a canvas is drawn on one, and so is a whole
-			// note that fits one. Only a taller one is written in strips.
+			// A picture a canvas can hold is drawn on one, and a taller one is
+			// written in strips. A device with nothing to write strips with
+			// was laid out for a canvas, and draws on one whatever comes.
 			const size = pieceSize(layout, piece);
-			if (height !== null || imageFits(deps.limits(), size.width, size.height)) {
-				return drawPiece(doc, document, layout, piece, dress);
+			const place = { index, count };
+			if (!canStrip() || imageFits(deps.limits(), size.width, size.height)) {
+				return drawPiece(doc, document, layout, piece, dress, place);
 			}
 			const squeezer = deps.squeezer();
 			if (squeezer === null) throw new Error('The picture could not be made a file.');
-			return drawTall(doc, document, layout, piece, squeezer, dress);
+			return drawTall(doc, document, layout, piece, squeezer, dress, place);
 		},
 		async preview(document, height) {
 			const doc = deps.doc();
-			const layout = await layOut(doc, document, deps.look(), room(height), height, true);
+			const layout = await layOut(doc, document, deps.look(), room(), height, true);
 			return previewOf(doc, document, layout);
 		},
 	};
@@ -1110,7 +1191,7 @@ function previewOf(doc: Document, document: ExportDocument, layout: Layout): Ima
 		Math.min(IMAGE_STRIP, Math.max(1, ...pictures.map((picture) => picture.height))) +
 		2 * IMAGE_STRIP_GUARD;
 	const pen = canvas.getContext('2d', { willReadFrequently: true });
-	let held: { index: number; marks: ExportMarks; paint: (top: number, tall: number) => void } | null =
+	let held: { index: number; marks: PageMarks; paint: (top: number, tall: number) => void } | null =
 		null;
 	let released = false;
 	return {
@@ -1128,12 +1209,21 @@ function previewOf(doc: Document, document: ExportDocument, layout: Layout): Ima
 				held?.index !== index ||
 				held.marks.watermark !== marks.watermark ||
 				held.marks.author !== marks.author ||
+				held.marks.pageNumbers !== marks.pageNumbers ||
 				!sameWatermarkStyle(held.marks.style, marks.style)
 			) {
 				held = {
 					index,
 					marks: { ...marks, style: { ...marks.style } },
-					paint: stretchPainter(canvas, pen, layout, piece, { height: null, ...marks }),
+					// The height is the layout's by now: a painter reads only the marks.
+					paint: stretchPainter(
+						canvas,
+						pen,
+						layout,
+						piece,
+						{ height: null, ...marks },
+						{ index, count: layout.pieces.length },
+					),
 				};
 			}
 			held.paint(from, rows);

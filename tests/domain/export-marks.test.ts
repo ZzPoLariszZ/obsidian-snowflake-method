@@ -379,7 +379,7 @@ describe('the words of a watermark on one page', () => {
 	});
 });
 
-describe('which of several a page is', () => {
+describe('which of several a page or a picture is', () => {
 	it('says its number over the count, with one bar between and nothing else', () => {
 		expect(pageNumberText(3, 12)).toBe('3/12');
 		expect(pageNumberText(1, 1)).toBe('1/1');

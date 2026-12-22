@@ -258,16 +258,16 @@ describe('the manuscript written out to a file', () => {
 		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitHeight']).toBe(8000);
 		// A note kept whole is held to no height, whatever height stands by.
 		await ok(golden, 'exportManuscript', P, { format: 'png', splitHeight: 3000 });
-		expect(dress).toEqual({ height: null, watermark: '', author: '', style: PLAIN });
+		expect(dress).toEqual({ height: null, watermark: '', author: '', style: PLAIN, pageNumbers: true });
 		// A note cut is cut at the author's height, or at the call's own.
 		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, overwrite: true });
-		expect(dress).toEqual({ height: 8000, watermark: '', author: '', style: PLAIN });
+		expect(dress).toEqual({ height: 8000, watermark: '', author: '', style: PLAIN, pageNumbers: true });
 		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, splitHeight: 3000, overwrite: true });
-		expect(dress).toEqual({ height: 3000, watermark: '', author: '', style: PLAIN });
+		expect(dress).toEqual({ height: 3000, watermark: '', author: '', style: PLAIN, pageNumbers: true });
 		golden.host.state.exporting = { ...golden.host.state.exporting, splitImages: true, splitHeight: 5000 };
 		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitHeight']).toBe(5000);
 		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
-		expect(dress).toEqual({ height: 5000, watermark: '', author: '', style: PLAIN });
+		expect(dress).toEqual({ height: 5000, watermark: '', author: '', style: PLAIN, pageNumbers: true });
 		// The two ends are heights still, and nothing past them or between two pixels is.
 		for (const height of [1000, 16000]) {
 			await ok(golden, 'exportManuscript', P, { format: 'png', splitHeight: height, overwrite: true });
@@ -290,14 +290,14 @@ describe('the manuscript written out to a file', () => {
 		expect(await settings()).toEqual(['', '']);
 		// A call's own marks, each kept as one line.
 		await ok(golden, 'exportManuscript', P, { format: 'png', watermark: '  Draft \n copy ', author: 'A. Writer' });
-		expect(dress).toEqual({ height: null, watermark: 'Draft copy', author: 'A. Writer', style: PLAIN });
+		expect(dress).toEqual({ height: null, watermark: 'Draft copy', author: 'A. Writer', style: PLAIN, pageNumbers: true });
 		await ok(golden, 'exportManuscript', P, { format: 'pdf', watermark: 'Proof', author: '\tA. Writer\t' });
 		expect(printed).toEqual({ watermark: 'Proof', author: 'A. Writer', style: PLAIN, pageNumbers: true });
 		// The author's own where the call says nothing, and a call may still leave one off.
 		golden.host.state.exporting = { ...golden.host.state.exporting, watermark: 'Mine', author: 'Me' };
 		expect(await settings()).toEqual(['Mine', 'Me']);
 		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
-		expect(dress).toEqual({ height: null, watermark: 'Mine', author: 'Me', style: PLAIN });
+		expect(dress).toEqual({ height: null, watermark: 'Mine', author: 'Me', style: PLAIN, pageNumbers: true });
 		await ok(golden, 'exportManuscript', P, { format: 'pdf', watermark: '', overwrite: true });
 		expect(printed).toEqual({ watermark: '', author: 'Me', style: PLAIN, pageNumbers: true });
 		// A Word file and plain text are written as they were, with no mark asked of anyone.
@@ -318,7 +318,7 @@ describe('the manuscript written out to a file', () => {
 		expect(bodyOf(dress)['watermark']).toBe('y'.repeat(80));
 	});
 
-	it('numbers the pages of a PDF as the call says, and as the author has it where the call says nothing', async () => {
+	it('numbers the pages of a PDF and the pictures of a cut note as the call says, and as the author has it where the call says nothing', async () => {
 		const golden = await createGolden();
 		const P = { projectId: golden.project.id };
 		dressed(golden);
@@ -336,10 +336,16 @@ describe('the manuscript written out to a file', () => {
 		expect(bodyOf(printed)['pageNumbers']).toBe(false);
 		await ok(golden, 'exportManuscript', P, { format: 'pdf', pageNumbers: true, author: 'A. Writer', overwrite: true });
 		expect(printed).toEqual({ watermark: '', author: 'A. Writer', style: PLAIN, pageNumbers: true });
-		// It says nothing of a format with no pages of its own to number, and is no fault there.
+		// Pictures are told the same, for the ones a note is cut into: the call's own word, or the author's.
 		await ok(golden, 'exportManuscript', P, { format: 'png', pageNumbers: true });
+		expect(dress).toEqual({ height: null, watermark: '', author: '', style: PLAIN, pageNumbers: true });
+		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, overwrite: true });
+		expect(dress).toEqual({ height: 8000, watermark: '', author: '', style: PLAIN, pageNumbers: false });
+		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, pageNumbers: true, overwrite: true });
+		expect(dress).toEqual({ height: 8000, watermark: '', author: '', style: PLAIN, pageNumbers: true });
+		// It says nothing of a format with nothing to number, and is no fault there.
 		await ok(golden, 'exportManuscript', P, { format: 'txt', pageNumbers: false });
-		expect(dress).toEqual({ height: null, watermark: '', author: '', style: PLAIN });
+		await ok(golden, 'exportManuscript', P, { format: 'docx', pageNumbers: true });
 		// A word where a yes or no belongs is no call at all.
 		for (const wrong of ['no', 1, null]) {
 			const reply = await golden.call('exportManuscript', P, { body: { format: 'pdf', pageNumbers: wrong, overwrite: true } });
@@ -366,7 +372,7 @@ describe('the manuscript written out to a file', () => {
 		golden.host.state.exporting = { ...golden.host.state.exporting, watermark: 'Mine', watermarkStyle: mine };
 		expect(await told()).toEqual(mine);
 		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
-		expect(dress).toEqual({ height: null, watermark: 'Mine', author: '', style: mine });
+		expect(dress).toEqual({ height: null, watermark: 'Mine', author: '', style: mine, pageNumbers: true });
 		await ok(golden, 'exportManuscript', P, { format: 'png', watermarkStyle: { rotation: 0 }, overwrite: true });
 		expect(bodyOf(dress)['style']).toEqual({ ...mine, rotation: 0 });
 		await ok(golden, 'exportManuscript', P, { format: 'png', watermarkStyle: {}, overwrite: true });

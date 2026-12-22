@@ -60,8 +60,9 @@ export interface ManuscriptExportOptions {
    */
   splitImages: boolean;
   /**
-   * The tallest one of a cut note's pictures may be, in the picture's own
-   * pixels. A device whose canvas holds less makes them shorter. It says
+   * How tall each picture of a cut note is, in the picture's own pixels:
+   * every one of them that tall, the last left empty under its text. A
+   * note that fits one such picture is as tall as its text. It says
    * nothing where a note is kept in one picture.
    */
   splitHeight: number;
@@ -71,15 +72,16 @@ export interface ManuscriptExportOptions {
    */
   watermark: string;
   /**
-   * A line at the foot of every picture and every page of a PDF, saying
-   * whose the text is, or the empty string for none.
+   * A line at the foot of every picture and every page of a PDF, at its
+   * left, saying whose the text is, or the empty string for none.
    */
   author: string;
   /** How the watermark's words are set: their size, ink, lean and how close they stand. */
   watermarkStyle: WatermarkStyle;
   /**
-   * Whether the foot of every page of a PDF says which page it is. The
-   * other formats have no pages of their own to number.
+   * Whether the foot of every page of a PDF says which page it is and of
+   * how many, and the foot of every picture of a note cut into several
+   * likewise. Nothing else has pages of its own to number.
    */
   pageNumbers: boolean;
 }
@@ -376,6 +378,7 @@ export class ManuscriptExportService {
         watermark: options.watermark,
         author: options.author,
         style: options.watermarkStyle,
+        pageNumbers: options.pageNumbers,
       };
       const count = await draw.images.count(document, dress);
       return imagePieceNames(name, count).map((piece, index) =>

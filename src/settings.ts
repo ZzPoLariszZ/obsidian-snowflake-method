@@ -2746,21 +2746,9 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							},
 						},
 					},
-					// Only a PDF's pages are counted here: a Word file's are its
-					// reader's to number, and nothing else has pages.
-					{
-						name: this.t('settings.exportPageNumbers.name'),
-						desc: this.t('settings.exportPageNumbers.desc'),
-						visible: () => this.owner.settings.exportFormat === 'pdf',
-						control: {
-							type: 'toggle',
-							key: 'exportPageNumbers',
-							defaultValue: DEFAULT_SETTINGS.exportPageNumbers,
-						},
-					},
 					// A picture has no paper. What it has to choose is how a
-					// note too long for one canvas goes out: as one tall
-					// picture, or cut into several. Every export of pictures
+					// long note goes out: as one tall picture, or cut as a book
+					// is into several of one height. Every export of pictures
 					// reads it, the whole manuscript and one note alike.
 					{
 						name: this.t('settings.exportSplitImages.name'),
@@ -2772,7 +2760,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							defaultValue: DEFAULT_SETTINGS.exportSplitImages,
 						},
 					},
-					// How tall each picture of a cut note may be. It says nothing
+					// How tall each picture of a cut note is. It says nothing
 					// while a note is kept whole, so it stands only while notes
 					// are cut.
 					{
@@ -2795,6 +2783,24 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 											min: IMAGE_SPLIT_HEIGHT.min,
 											max: IMAGE_SPLIT_HEIGHT.max,
 										}),
+						},
+					},
+					// What is numbered here: a PDF's pages, and the pictures a note
+					// is cut into, which are its pages. A Word file's are its
+					// reader's to number, and a note in one picture has none. So
+					// the row stands under the paper for a PDF, and under the
+					// height for pictures while notes are cut.
+					{
+						name: this.t('settings.exportPageNumbers.name'),
+						desc: this.t('settings.exportPageNumbers.desc'),
+						visible: () =>
+							this.owner.settings.exportFormat === 'pdf' ||
+							(this.owner.settings.exportFormat === 'png' &&
+								this.owner.settings.exportSplitImages),
+						control: {
+							type: 'toggle',
+							key: 'exportPageNumbers',
+							defaultValue: DEFAULT_SETTINGS.exportPageNumbers,
 						},
 					},
 					// The marks a page and a picture carry. Plain text has nowhere

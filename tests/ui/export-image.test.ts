@@ -11,10 +11,10 @@ import {
 	type ExportBlock,
 	type ExportDocument,
 	type ExportLook,
-	type ExportMarks,
 	type ExportRun,
 	type ImageDress,
 	type ImageLimits,
+	type PageMarks,
 	type PngSqueezer,
 	type WatermarkStyle,
 } from '../../src/domain';
@@ -366,14 +366,16 @@ describe('drawing a document as pictures', () => {
 	/** What one picture's file may hold, and whether the author would have a long note cut. */
 	let file: ImageLimits;
 	let split: boolean;
-	/** The tallest a cut note's picture may be, in its own pixels, and the marks every picture carries. */
+	/** How tall each picture of a cut note is, in its own pixels, and the marks every picture carries. */
 	let tallest: number;
 	let watermark: string;
 	let author: string;
 	let style: WatermarkStyle;
+	/** Whether the pictures of a cut note say which of how many each is. */
+	let numbered: boolean;
 	/** The drawer itself, for what a test asks of it besides the two calls. */
 	let pictures: ImageDrawer;
-	const dress = (): ImageDress => ({ height: split ? tallest : null, watermark, author, style });
+	const dress = (): ImageDress => ({ height: split ? tallest : null, watermark, author, style, pageNumbers: numbered });
 	/** Whether this device has anything to squeeze a picture with, and everything it opened to. */
 	let squeezes: boolean;
 	let squeezers: Squeezed[];
@@ -427,11 +429,12 @@ describe('drawing a document as pictures', () => {
 		limits = roomFor(10_000);
 		file = roomFor(1_000_000);
 		split = false;
-		// Taller than any canvas a test has, so a cut note is cut to its canvas unless a test says less.
+		// Taller than any note a test has, so a cut note is one picture unless a test says less.
 		tallest = Number.MAX_SAFE_INTEGER;
 		watermark = '';
 		author = '';
 		style = { ...DEFAULT_WATERMARK_STYLE };
+		numbered = false;
 		squeezes = true;
 		squeezers = [];
 		given = [];
@@ -875,21 +878,31 @@ describe('drawing a document as pictures', () => {
 		expect(seen?.properties['--snowflake-method-image-align']).toBe('start');
 	});
 
-	it('cuts a note too tall for one canvas between two paragraphs where the author would have it cut, and draws each stretch from its own top', async () => {
+	it('cuts a note too long for one picture of the height asked for as a book is into pages, and draws each stretch from its own top', async () => {
 		// Three paragraphs of three lines: sixty each, ten apart.
 		const note = document([
 			paragraph('一二三四五六七八九十一二三四五六七八九十一二三四五'),
 			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
 			paragraph('子丑寅卯辰巳午未申酉子丑寅卯辰巳午未申酉子丑寅卯辰'),
 		]);
-		limits = roomFor(140);
+		// A picture of 440 pixels leaves its text 140 of room under and over the border.
 		split = true;
+		tallest = 440;
 		expect(await drawer.count(note)).toBe(2);
 		const before = asked;
 		const files = [await drawer.draw(note, 0, 2), await drawer.draw(note, 1, 2)];
 		expect(await Promise.all(files.map(text))).toEqual(['image/png 1', 'image/png 2']);
-		// Two paragraphs and the gap between them, then the third alone.
-		expect(made.map((picture) => picture.height)).toEqual([(130 + 80) * 2, (60 + 80) * 2]);
+		// Two paragraphs and the gap between them, then the third alone: 130 of text and 60.
+		// Each picture is the very height asked for, and the second is left empty under its text.
+		expect(made.map((picture) => [picture.width, picture.height])).toEqual([
+			[360, 440],
+			[360, 440],
+		]);
+		// The ground is laid over the whole of each, the empty part with the rest.
+		expect(made.map((picture) => picture.pen.ground.map((laid) => laid.split(' ').slice(1).join(' ')))).toEqual([
+			['0,0 360x440'],
+			['0,0 360x440'],
+		]);
 		expect(strokes(made[0]).slice(0, 2)).toEqual(['一@40,54', '二@50,54']);
 		expect(strokes(made[0])).toHaveLength(50);
 		expect(strokes(made[0])[49]).toBe('戊@80,164');
@@ -901,8 +914,9 @@ describe('drawing a document as pictures', () => {
 		await drawer.count(note);
 		expect(once).toBeGreaterThan(75);
 		expect(once).toBeLessThan(75 + 20);
-		// A picture cut to a canvas is drawn on one: nothing was opened to squeeze with.
-		expect(squeezers).toEqual([]);
+		// A picture a canvas holds is drawn on one. What was opened to ask whether a taller
+		// one could be written was given up unused, and nothing else was opened.
+		expect(squeezers.map((each) => each.ended)).toEqual(['given up']);
 	});
 
 	/** So many paragraphs of three lines, sixty tall each and ten apart. */
@@ -1030,6 +1044,7 @@ describe('drawing a document as pictures', () => {
 		const note = document(paragraphs(3));
 		limits = roomFor(140);
 		split = true;
+		tallest = 440;
 		expect(await drawer.count(note)).toBe(2);
 		await drawer.draw(note, 0, 2);
 		split = false;
@@ -1043,8 +1058,9 @@ describe('drawing a document as pictures', () => {
 			paragraph('一二三四五六七八九十一二三四五六七八九十一二三四五'),
 			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
 		]);
-		limits = roomFor(100);
+		// A picture of 360 pixels leaves its text a hundred of room: one paragraph, and not two.
 		split = true;
+		tallest = 360;
 		expect(await drawer.count(note)).toBe(2);
 		const ranges = vi.spyOn(window.document, 'createRange');
 		await drawer.draw(note, 0, 2);
@@ -1065,11 +1081,12 @@ describe('drawing a document as pictures', () => {
 			paragraph('一二三四五六七八九十一二三四五六七八九十一二三四五'),
 			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
 		]);
-		limits = roomFor(100);
+		// What one picture's file may hold is one paragraph here, and not two.
+		file = roomFor(100);
 		split = true;
 		expect(await drawer.count(note)).toBe(2);
-		// The look moved while the author was being asked about the files.
-		limits = roomFor(10_000);
+		// The page moved while the author was being asked about the files.
+		file = roomFor(10_000);
 		await expect(drawer.draw(note, 0, 2)).rejects.toThrow('no longer fits');
 		await expect(drawer.draw(note, 1, 2)).rejects.toThrow('no longer fits');
 		expect(made).toEqual([]);
@@ -1114,8 +1131,8 @@ describe('drawing a document as pictures', () => {
 		expect(made[0]?.pen.strokes.map((stroke) => stroke.font)).toEqual(['600 16px sans-serif']);
 	});
 
-	it('cuts a note at the height the author asks for, where a canvas would hold more', async () => {
-		// Three paragraphs of sixty, ten apart: a canvas here holds them all.
+	it('makes every picture of a cut note the very height the author asks for, to the pixel', async () => {
+		// Three paragraphs of sixty, ten apart: 200 of text.
 		const note = document(paragraphs(3));
 		split = true;
 		expect(await drawer.count(note)).toBe(1);
@@ -1124,21 +1141,155 @@ describe('drawing a document as pictures', () => {
 		expect(await drawer.count(note)).toBe(2);
 		await drawer.draw(note, 0, 2);
 		await drawer.draw(note, 1, 2);
-		expect(made.map((picture) => picture.height)).toEqual([(130 + 80) * 2, (60 + 80) * 2]);
-		expect(made.every((picture) => picture.height <= 420)).toBe(true);
+		// The second holds sixty of text, and is as tall as the first all the same.
+		expect(made.map((picture) => picture.height)).toEqual([420, 420]);
 		expect(strokes(made[1]).slice(0, 2)).toEqual(['一@40,54', '二@50,54']);
-		// A pixel under what two paragraphs take, each stands alone.
+		// A pixel under what two paragraphs take, each stands alone, in a picture of that odd height.
 		tallest = 419;
 		expect(await drawer.count(note)).toBe(3);
-		// A height past what a canvas holds is held to the canvas.
-		limits = roomFor(140);
+		await drawer.draw(note, 0, 3);
+		await drawer.draw(note, 1, 3);
+		await drawer.draw(note, 2, 3);
+		expect(made.slice(2).map((picture) => picture.height)).toEqual([419, 419, 419]);
+		// A note that fits one picture of the height asked for is no book: it is as tall as its text.
 		tallest = 16_000;
-		expect(await drawer.count(note)).toBe(2);
+		expect(await drawer.count(note)).toBe(1);
+		await drawer.draw(note, 0, 1);
+		expect(made[5]?.height).toBe((200 + 80) * 2);
 		// Kept whole, a note is held to no height, whatever height stands by.
 		split = false;
 		tallest = 420;
-		limits = roomFor(10_000);
 		expect(await drawer.count(note)).toBe(1);
+	});
+
+	it('writes a picture of a cut note taller than a canvas in strips, at the height asked for, its foot drawn by the strip that reaches it', async () => {
+		// Forty paragraphs: 2,790 of text. A picture of three thousand pixels leaves its text 1,420 of room, twenty paragraphs.
+		const note = document(paragraphs(40));
+		limits = roomFor(140);
+		split = true;
+		tallest = 3000;
+		numbered = true;
+		author = 'A. Writer';
+		expect(await drawer.count(note)).toBe(2);
+		const files = [await drawer.draw(note, 0, 2), await drawer.draw(note, 1, 2)].map(readPicture);
+		// A canvas here holds 440 rows, and the height holds all the same.
+		expect(files.map((each) => [each.width, each.height])).toEqual([
+			[360, 3000],
+			[360, 3000],
+		]);
+		// No canvas made a file: each picture was read strip by strip, 2,048 rows and then the 952 left.
+		expect(made).toEqual([]);
+		const read = given.filter((pen) => pen.reads.length > 0);
+		expect(read.map((pen) => pen.reads.map((strip) => strip.height))).toEqual([
+			[2048, 952],
+			[2048, 952],
+		]);
+		// The foot stands forty pixels over the picture's own foot, far under the first strip: the last draws it.
+		const foot = (pen: FakePen | undefined, at: number): (string | number)[][] =>
+			(pen?.reads[at]?.strokes ?? [])
+				.filter((stroke) => stroke.baseline === 'middle')
+				.map((stroke) => [stroke.text, stroke.x, stroke.y]);
+		expect(foot(read[0], 0)).toEqual([]);
+		expect(foot(read[0], 1)).toEqual([
+			['A. Writer', 40, 456],
+			['1/2', 140, 456],
+		]);
+		expect(foot(read[1], 1)).toEqual([
+			['A. Writer', 40, 456],
+			['2/2', 140, 456],
+		]);
+		// The text of each ends 2,860 rows down, and the 140 under it are bare ground, read and written like any other.
+		expect(read.map((pen) => pen.reads.map((strip) => strip.top))).toEqual([
+			[8, 8],
+			[8, 8],
+		]);
+		expect(squeezers.map((each) => each.ended)).toEqual(['given up', 'finished', 'finished']);
+	});
+
+	it('holds the pictures of a cut note to what a canvas holds on a device with nothing to write a taller one with', async () => {
+		const note = document(paragraphs(3));
+		limits = roomFor(140);
+		squeezes = false;
+		split = true;
+		tallest = 16_000;
+		expect(await drawer.count(note)).toBe(2);
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		// As tall as this canvas holds, each of them, and alike.
+		expect(made.map((picture) => picture.height)).toEqual([440, 440]);
+	});
+
+	it('says at the foot which picture of how many each is, where a note is cut into several and they are numbered', async () => {
+		const note = document(paragraphs(3));
+		split = true;
+		tallest = 420;
+		numbered = true;
+		author = 'A. Writer';
+		expect(await drawer.count(note)).toBe(2);
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		const feet = made.map((picture) => picture.pen.strokes.slice(-2));
+		// The last thing drawn: against the text's right edge, on the author's own line, in its face and ink.
+		expect(feet[0]?.[1]).toEqual({
+			text: '1/2',
+			x: 140,
+			y: 190,
+			font: '400 12.8px "Test Serif", serif',
+			ink: '#888888',
+			shift: [0, 0],
+			turn: 0,
+			align: 'right',
+			baseline: 'middle',
+		});
+		expect(feet.map((foot) => foot.map((line) => [line.text, line.x, line.y, line.align]))).toEqual([
+			[
+				['A. Writer', 40, 190, 'left'],
+				['1/2', 140, 190, 'right'],
+			],
+			[
+				['A. Writer', 40, 190, 'left'],
+				['2/2', 140, 190, 'right'],
+			],
+		]);
+		// The line keeps clear of the number: the text's width, less the number and two of the foot's own ems.
+		expect(feet[0]?.[0]?.room).toBeCloseTo(100 - 30 - 25.6, 9);
+		// The pen is as the text left it.
+		const pen = made[0]?.pen;
+		expect([pen?.textBaseline, pen?.textAlign, pen?.fillStyle]).toEqual(['alphabetic', 'left', '#222222']);
+		expect([pen?.saves, pen?.restores]).toEqual([1, 1]);
+		const numbers = (picture: Made | undefined): string[] =>
+			(picture?.pen.strokes ?? []).map((stroke) => stroke.text).filter((words) => /^\d+\/\d+$/u.test(words));
+
+		// With no author the number stands alone, where it stood.
+		author = '';
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		expect(made[2]?.pen.strokes.slice(-1).map((line) => [line.text, line.x, line.y])).toEqual([['1/2', 140, 190]]);
+		expect([numbers(made[2]), numbers(made[3])]).toEqual([['1/2'], ['2/2']]);
+
+		// Not numbered where the author would not have it, and the line has the text's whole width again.
+		numbered = false;
+		author = 'A. Writer';
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		expect([numbers(made[4]), numbers(made[5])]).toEqual([[], []]);
+		expect(made[4]?.pen.strokes.slice(-1)[0]?.room).toBe(100);
+
+		// A note that fits one picture says no number.
+		numbered = true;
+		tallest = 16_000;
+		expect(await drawer.count(note)).toBe(1);
+		await drawer.draw(note, 0, 1);
+		expect(numbers(made[6])).toEqual([]);
+
+		// Nor does a note kept whole, cut all the same for what one file may hold: its pictures are no pages.
+		split = false;
+		file = roomFor(140);
+		expect(await drawer.count(note)).toBe(2);
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		expect(made.slice(7).map((picture) => picture.height)).toEqual([(130 + 80) * 2, (60 + 80) * 2]);
+		expect(made.slice(7).map(numbers)).toEqual([[], []]);
 	});
 
 	it('lays a note out again where the height it is cut at has changed', async () => {
@@ -1245,22 +1396,22 @@ describe('drawing a document as pictures', () => {
 		expect(new Set(drawnOf(made[3]?.pen, 'Draft').marks.map((mark) => mark.font))).toEqual(new Set(['400 16px sans-serif']));
 	});
 
-	it('sets the author’s line in the middle of the border under the text, smaller and paler, and no wider than the text', async () => {
+	it('sets the author’s line in the border under the text, from the text’s left edge, smaller and paler, and no wider than the text', async () => {
 		const note = document(paragraphs(3));
 		author = 'A. Writer';
 		expect(await drawer.count(note)).toBe(1);
 		await drawer.draw(note, 0, 1);
 		const pen = made[0]?.pen;
-		// The last thing drawn: in the middle across, and twenty over the foot, where the border of forty is halved.
+		// The last thing drawn: from where the text begins, forty in, and twenty over the foot, where the border of forty is halved.
 		expect(pen?.strokes[pen.strokes.length - 1]).toEqual({
 			text: 'A. Writer',
-			x: 90,
+			x: 40,
 			y: 260,
 			font: '400 12.8px "Test Serif", serif',
 			ink: '#888888',
 			shift: [0, 0],
 			turn: 0,
-			align: 'center',
+			align: 'left',
 			baseline: 'middle',
 			// Told to keep to the text's own width, so a long line is drawn narrower and never past it.
 			room: 100,
@@ -1270,7 +1421,7 @@ describe('drawing a document as pictures', () => {
 		expect([pen?.textBaseline, pen?.textAlign, pen?.fillStyle]).toEqual(['alphabetic', 'left', '#222222']);
 		expect([pen?.saves, pen?.restores]).toEqual([1, 1]);
 		expect([made[0]?.width, made[0]?.height]).toEqual([360, 560]);
-		// Every picture of a cut note carries it, at its own foot.
+		// Every picture of a cut note carries it at its own foot, the last far under its text.
 		split = true;
 		tallest = 420;
 		expect(await drawer.count(note)).toBe(2);
@@ -1281,8 +1432,8 @@ describe('drawing a document as pictures', () => {
 			return [line?.text, line?.x, line?.y, picture.height / 2];
 		});
 		expect(feet).toEqual([
-			['A. Writer', 90, 190, 210],
-			['A. Writer', 90, 120, 140],
+			['A. Writer', 40, 190, 210],
+			['A. Writer', 40, 190, 210],
 		]);
 	});
 
@@ -1327,7 +1478,7 @@ describe('drawing a document as pictures', () => {
 			(pen?.reads[at]?.strokes ?? [])
 				.filter((stroke) => stroke.text === 'A. Writer')
 				.map((stroke) => [stroke.x, stroke.y, stroke.room]);
-		expect(lines(1)).toEqual([[90, 76, 100]]);
+		expect(lines(1)).toEqual([[40, 76, 100]]);
 		// A strip it could reach draws it too, from the same place, and one further off would not.
 		expect(lines(0).every((line) => line[1] === 1100)).toBe(true);
 		// The words keep their ink and their face from strip to strip.
@@ -1345,11 +1496,11 @@ describe('drawing a document as pictures', () => {
 		const cut = await pictures.preview(note, 420);
 		expect(cut.pictures).toEqual([
 			{ width: 360, height: 420 },
-			{ width: 360, height: 280 },
+			{ width: 360, height: 420 },
 		]);
 		// Nothing was made a file, and nothing is until an export draws.
 		expect(made).toEqual([]);
-		const marks: ExportMarks = { watermark: 'Draft', author: 'A. Writer', style };
+		const marks: PageMarks = { watermark: 'Draft', author: 'A. Writer', style, pageNumbers: false };
 		// A canvas of nobody's, as the dialog's own tiles are before they are placed.
 		const onto = createEl('canvas');
 		cut.paint(1, 0, 280, onto, marks);
@@ -1368,7 +1519,8 @@ describe('drawing a document as pictures', () => {
 			]),
 		);
 		const line = drawn.text[drawn.text.length - 1];
-		expect([line?.text, line?.x, line?.y, line?.room]).toEqual(['A. Writer', 90, 120, 100]);
+		// The author's line stands at the picture's foot, under the stretch asked for and near enough to be drawn with it.
+		expect([line?.text, line?.x, line?.y, line?.room]).toEqual(['A. Writer', 40, 190, 100]);
 		expect(drawn.text.slice(0, 2).map((word) => `${word.text}@${String(word.x)},${String(word.y)}`)).toEqual(['一@40,54', '二@50,54']);
 
 		// One picture is planned once for the stretches drawn of it, and again for other marks or another picture.
@@ -1383,20 +1535,37 @@ describe('drawing a document as pictures', () => {
 		expect(planned()).toBe(3);
 		cut.paint(0, 0, 100, onto, { ...marks, author: '', style: { ...style, opacity: 40 } });
 		expect(planned()).toBe(4);
+		cut.paint(0, 0, 100, onto, { ...marks, author: '', pageNumbers: true, style: { ...style, opacity: 40 } });
+		expect(planned()).toBe(5);
 		// With no watermark there is nothing to measure, and none is drawn.
 		const before = drawnOf(kept, 'Draft').marks.length;
-		cut.paint(0, 0, 100, onto, { watermark: '', author: '', style });
-		expect([planned(), drawnOf(kept, 'Draft').marks.length]).toEqual([4, before]);
+		cut.paint(0, 0, 100, onto, { watermark: '', author: '', style, pageNumbers: false });
+		expect([planned(), drawnOf(kept, 'Draft').marks.length]).toEqual([5, before]);
+
+		// Numbered, each picture of a cut note says at its foot which of the two it is.
+		const said = (pen: FakePen | undefined): Drawn[] =>
+			(pen?.strokes ?? []).filter((stroke) => /^\d+\/\d+$/u.test(stroke.text));
+		expect(said(kept)).toEqual([]);
+		cut.paint(0, 0, 420, onto, { ...marks, pageNumbers: true });
+		cut.paint(1, 300, 120, onto, { ...marks, pageNumbers: true });
+		// Against the text's right edge, on the author's line, the stretch's own top taken away.
+		expect(said(kept).map((number) => [number.text, number.x, number.y, number.align])).toEqual([
+			['1/2', 140, 190, 'right'],
+			['2/2', 140, 40, 'right'],
+		]);
+		// A note in one picture says nothing, numbered or not.
+		whole.paint(0, 0, 560, onto, { ...marks, pageNumbers: true });
+		expect(given.flatMap((pen) => said(pen)).map((number) => number.text)).toEqual(['1/2', '2/2']);
 
 		// A stretch is held to the picture: what is asked past its foot is not drawn, and nothing is for nothing.
 		cut.paint(1, 200, 500, onto, marks);
-		expect([onto.width, onto.height]).toEqual([360, 80]);
+		expect([onto.width, onto.height]).toEqual([360, 220]);
 		const copies = pens.get(onto)?.copies.length;
-		cut.paint(1, 280, 100, onto, marks);
+		cut.paint(1, 420, 100, onto, marks);
 		cut.paint(1, 0, 0, onto, marks);
 		cut.paint(5, 0, 100, onto, marks);
 		expect(pens.get(onto)?.copies.length).toBe(copies);
-		expect([onto.width, onto.height]).toEqual([360, 80]);
+		expect([onto.width, onto.height]).toEqual([360, 220]);
 
 		// Given up, a preview draws nothing more and leaves nothing in the page.
 		expect(window.document.querySelectorAll(`.${ROOT}`)).toHaveLength(2);
