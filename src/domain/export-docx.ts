@@ -74,15 +74,30 @@ function languageXml(document: ExportDocument): string {
  */
 const EAST_ASIAN_HINT = '<w:rFonts w:hint="eastAsia"/>';
 
+/**
+ * What Word keeps as an element of its own and never as a character of the
+ * text: a tab, and a soft hyphen. Met as a character, the soft hyphen is
+ * drawn as a boxed mark in the middle of the word, and the line cannot
+ * break at it.
+ */
+const ELEMENTS: ReadonlyMap<string, string> = new Map([
+	['\t', '<w:tab/>'],
+	['\u00ad', '<w:softHyphen/>'],
+]);
+const ELEMENT = /([\t\u00ad])/u;
+
 function runXml(run: ExportRun, eastAsian: boolean): string {
 	const dress = `${eastAsian ? EAST_ASIAN_HINT : ''}${run.bold === true ? '<w:b/><w:bCs/>' : ''}${
 		run.italic === true ? '<w:i/><w:iCs/>' : ''
 	}`;
-	// A tab is an element of its own in Word, never a character of the text.
 	const words = run.text
-		.split('\t')
-		.map((part) => (part.length > 0 ? `<w:t xml:space="preserve">${markupText(part)}</w:t>` : ''))
-		.join('<w:tab/>');
+		.split(ELEMENT)
+		.map(
+			(part) =>
+				ELEMENTS.get(part) ??
+				(part.length > 0 ? `<w:t xml:space="preserve">${markupText(part)}</w:t>` : ''),
+		)
+		.join('');
 	return `<w:r>${dress.length > 0 ? `<w:rPr>${dress}</w:rPr>` : ''}${words}</w:r>`;
 }
 

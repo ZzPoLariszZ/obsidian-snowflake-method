@@ -266,6 +266,44 @@ describe('a Word file', () => {
 		expect(wellFormed(styles)).toBe(true);
 	});
 
+	it('sets a soft hyphen as the place a word may break, never as a character', () => {
+		const document: ExportDocument = {
+			...documentOf([]),
+			notes: [
+				{
+					title: 'Soft',
+					blocks: [
+						{
+							kind: 'paragraph',
+							level: 0,
+							gap: 0,
+							lines: [
+								{
+									lead: '',
+									runs: [
+										{ text: 'extra\u00adordinary\u00ad' },
+										{ text: '\u00ad\u00adun\u00adlikely\tso', italic: true },
+									],
+									broken: false,
+								},
+							],
+						},
+					],
+				},
+			],
+		};
+		const parts = docxParts(document, lookOf(), 'a4');
+		const body = paragraphs(parts)[0] ?? '';
+		expect(body).toContain(
+			'<w:t xml:space="preserve">extra</w:t><w:softHyphen/><w:t xml:space="preserve">ordinary</w:t><w:softHyphen/></w:r>',
+		);
+		expect(body).toContain(
+			'<w:softHyphen/><w:softHyphen/><w:t xml:space="preserve">un</w:t><w:softHyphen/><w:t xml:space="preserve">likely</w:t><w:tab/><w:t xml:space="preserve">so</w:t>',
+		);
+		expect(part(parts, 'word/document.xml')).not.toContain('\u00ad');
+		expect(wellFormed(part(parts, 'word/document.xml'))).toBe(true);
+	});
+
 	it('sets what the separator says between two notes', () => {
 		const bodies = ['# One\n\nFirst.\n', '# Two\n\nSecond.\n', 'Third.\n'];
 		const between = (separator: ExportDocument['separator']): string[] =>
