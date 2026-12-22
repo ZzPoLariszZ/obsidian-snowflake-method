@@ -66,6 +66,7 @@ export function installObsidianDom(win: Window & typeof globalThis): void {
 	element.hide = function (this: HTMLElement): void { this.hidden = true; };
 	element.show = function (this: HTMLElement): void { this.hidden = false; };
 	element.isShown = function (this: HTMLElement): boolean { return this.isConnected && !this.hidden; };
+	element.toggle = function (this: HTMLElement, show: boolean): void { this.hidden = !show; };
 	element.onWindowMigrated = function (this: Element, listener: MigrationListener): () => void {
 		const heard = migrations.get(this) ?? new Set<MigrationListener>();
 		migrations.set(this, heard);

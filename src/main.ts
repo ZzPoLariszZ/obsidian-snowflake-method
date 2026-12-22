@@ -178,6 +178,7 @@ import {
 	docxFile,
 	exportSheet,
 	exportSheetFooter,
+	sameWatermarkStyle,
 	type ExportDocument,
 	type ExportLook,
 	type ExportMarks,
@@ -391,7 +392,8 @@ import {
 	type NoteMentionFeed,
 } from './ui/note-mentions';
 import { NotePresentation, type DressableNote } from './ui/note-presentation';
-import { imageDrawer } from './ui/export-image';
+import { imageDrawer, type ImageDrawer } from './ui/export-image';
+import { previewImageExport } from './ui/export-preview';
 import { measureExportLook } from './ui/export-look';
 import { NoteToolbars, type ToolbarNote } from './ui/note-toolbar';
 import { PROSE_BOX_CLASS, isProseBox, proseBoxSelection, proseBoxText } from './ui/prose-box';
@@ -9751,11 +9753,7 @@ export default class SnowflakeMethodPlugin
 	 * printed by the desktop's own shell, asked for at each export, so a
 	 * device that has none answers that it cannot. Its watermark is part
 	 * of the sheet, and its author's line is the print's own footer, since
-	 * nothing of a sheet can stand in a page's margin. A picture is drawn
-	 * in the main window's own page, on any device: on one canvas where
-	 * that device's canvas can hold it, and a strip at a time where it
-	 * cannot, its file written by hand and squeezed by the platform's own
-	 * stream.
+	 * nothing of a sheet can stand in a page's margin.
 	 */
 	private richExportPort(): RichExportPort {
 		const print =
@@ -9786,15 +9784,84 @@ export default class SnowflakeMethodPlugin
 				const parts = shell();
 				return parts === null ? null : print(parts);
 			},
-			images: imageDrawer({
-				doc: () => this.app.workspace.containerEl.doc,
-				look: () => this.exportLook(),
-				limits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),
-				file: () =>
-					isMobileDevice() ? IMAGE_FILE_LIMITS.mobile : IMAGE_FILE_LIMITS.desktop,
-				squeezer: pngSqueezer,
-			}),
+			images: this.pictureDrawer(),
 		};
+	}
+
+	/**
+	 * What draws a note as pictures, the one drawer for the files an export
+	 * writes and for the dialog that shows them first. A picture is drawn in
+	 * the main window's own page, on any device: on one canvas where that
+	 * device's canvas can hold it, and a strip at a time where it cannot,
+	 * its file written by hand and squeezed by the platform's own stream.
+	 */
+	private pictureDrawer(): ImageDrawer {
+		this.pictures ??= imageDrawer({
+			doc: () => this.app.workspace.containerEl.doc,
+			look: () => this.exportLook(),
+			limits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),
+			file: () => (isMobileDevice() ? IMAGE_FILE_LIMITS.mobile : IMAGE_FILE_LIMITS.desktop),
+			squeezer: pngSqueezer,
+		});
+		return this.pictures;
+	}
+
+	private pictures: ImageDrawer | null = null;
+
+	/**
+	 * Shows the pictures an export would write, beside the choices that
+	 * change them, and answers the export as the author chose it there.
+	 * Null where they closed the dialog, and nothing is to be written. What
+	 * they exported with is kept as the settings, so the page that sets
+	 * them and the next export say the same. An export with nothing to
+	 * draw is not asked about: it goes on, to be told so.
+	 */
+	private async chooseImageExport(
+		project: ProjectSnapshot | null,
+		scope: ManuscriptExportScope,
+		options: ManuscriptExportOptions,
+		t: (key: string, vars?: Record<string, string | number>) => string,
+	): Promise<ManuscriptExportOptions | null> {
+		let sample: { shown: ExportDocument; notes: number } | null;
+		try {
+			sample = await this.projects.exporter.sample(project, scope);
+		} catch {
+			// A note that cannot be read is said by the export itself.
+			return options;
+		}
+		if (sample === null) return options;
+		const choice = await previewImageExport(this.app, t, this.pictureDrawer(), {
+			shown: sample.shown,
+			notes: sample.notes,
+			choice: {
+				splitImages: options.splitImages,
+				splitHeight: options.splitHeight,
+				watermark: options.watermark,
+				author: options.author,
+				watermarkStyle: options.watermarkStyle,
+			},
+		});
+		if (choice === null) return null;
+		const { settings } = this;
+		if (
+			settings.exportSplitImages !== choice.splitImages ||
+			settings.exportSplitHeight !== choice.splitHeight ||
+			settings.exportWatermark !== choice.watermark ||
+			settings.exportAuthor !== choice.author ||
+			!sameWatermarkStyle(exportWatermarkStyle(settings), choice.watermarkStyle)
+		) {
+			settings.exportSplitImages = choice.splitImages;
+			settings.exportSplitHeight = choice.splitHeight;
+			settings.exportWatermark = choice.watermark;
+			settings.exportAuthor = choice.author;
+			settings.exportWatermarkSize = choice.watermarkStyle.size;
+			settings.exportWatermarkColor = choice.watermarkStyle.color;
+			settings.exportWatermarkOpacity = choice.watermarkStyle.opacity;
+			settings.exportWatermarkRotation = choice.watermarkStyle.rotation;
+			settings.exportWatermarkDensity = choice.watermarkStyle.density;
+			this.armSettingsSave();
+		}
+		return { ...options, ...choice };
 	}
 
 	async exportManuscript(projectPath: string | null): Promise<void> {
@@ -9922,7 +9989,14 @@ export default class SnowflakeMethodPlugin
 	): Promise<void> {
 		const t = (key: string, vars?: Record<string, string | number>): string =>
 			this.translateForProject(project?.locale ?? null, key, vars);
-		const options = this.exportOptions();
+		let options = this.exportOptions();
+		// Pictures are looked at before they are written. Nothing is
+		// written unless the author says so in the dialog that shows them.
+		if (options.format === 'png') {
+			const chosen = await this.chooseImageExport(project, scope, options, t);
+			if (chosen === null) return;
+			options = chosen;
+		}
 		let plan: ManuscriptExportPlan;
 		try {
 			plan = await this.projects.exporter.plan(project, scope, options);

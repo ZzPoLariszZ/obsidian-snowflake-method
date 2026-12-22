@@ -11,13 +11,14 @@ import {
 	type ExportBlock,
 	type ExportDocument,
 	type ExportLook,
+	type ExportMarks,
 	type ExportRun,
 	type ImageDress,
 	type ImageLimits,
 	type PngSqueezer,
 	type WatermarkStyle,
 } from '../../src/domain';
-import { imageDrawer } from '../../src/ui/export-image';
+import { imageDrawer, type ImageDrawer } from '../../src/ui/export-image';
 import styles from '../../styles.css?raw';
 import { installObsidianDom } from '../helpers/obsidian-dom';
 
@@ -175,6 +176,8 @@ class FakePen {
 	readonly transforms: number[][] = [];
 	/** Each time the canvas was read: from which row, how much of it, and the words drawn since its ground was last laid. */
 	readonly reads: { top: number; width: number; height: number; strokes: Drawn[] }[] = [];
+	/** Every time another canvas was copied onto this one: all that the copy was told but the canvas. */
+	readonly copies: number[][] = [];
 	/** Every line of words the pen was asked the width of. */
 	readonly measured: string[] = [];
 	/** How often the pen's state was kept, and how often given back. */
@@ -231,6 +234,10 @@ class FakePen {
 
 	rotate(angle: number): void {
 		this.turn += angle;
+	}
+
+	drawImage(_from: unknown, ...told: number[]): void {
+		this.copies.push(told);
 	}
 
 	fillRect(x: number, y: number, width: number, height: number): void {
@@ -364,6 +371,8 @@ describe('drawing a document as pictures', () => {
 	let watermark: string;
 	let author: string;
 	let style: WatermarkStyle;
+	/** The drawer itself, for what a test asks of it besides the two calls. */
+	let pictures: ImageDrawer;
 	const dress = (): ImageDress => ({ height: split ? tallest : null, watermark, author, style });
 	/** Whether this device has anything to squeeze a picture with, and everything it opened to. */
 	let squeezes: boolean;
@@ -427,7 +436,7 @@ describe('drawing a document as pictures', () => {
 		squeezers = [];
 		given = [];
 		askedFor = [];
-		const pictures = imageDrawer({
+		pictures = imageDrawer({
 			doc: () => window.document,
 			look: () => look,
 			limits: () => limits,
@@ -1326,6 +1335,77 @@ describe('drawing a document as pictures', () => {
 			new Set(['400 20px "Test Serif", serif #d9d9d9 0']),
 		);
 		expect(pen?.saves).toBe(pen?.restores);
+	});
+
+	it('shows a document’s pictures before any is written, a stretch at a time on the caller’s canvas', async () => {
+		const note = document(paragraphs(3));
+		// Kept whole, one picture as tall as the note. Cut, as the files would be.
+		const whole = await pictures.preview(note, null);
+		expect(whole.pictures).toEqual([{ width: 360, height: 560 }]);
+		const cut = await pictures.preview(note, 420);
+		expect(cut.pictures).toEqual([
+			{ width: 360, height: 420 },
+			{ width: 360, height: 280 },
+		]);
+		// Nothing was made a file, and nothing is until an export draws.
+		expect(made).toEqual([]);
+		const marks: ExportMarks = { watermark: 'Draft', author: 'A. Writer', style };
+		// A canvas of nobody's, as the dialog's own tiles are before they are placed.
+		const onto = createEl('canvas');
+		cut.paint(1, 0, 280, onto, marks);
+		// The caller's canvas is made as large as the stretch, and the stretch copied onto it
+		// from under the spare rows of the one canvas the preview keeps.
+		expect([onto.width, onto.height]).toEqual([360, 280]);
+		expect(pens.get(onto)?.copies).toEqual([[0, 8, 360, 280, 0, 0, 360, 280]]);
+		const kept = given.find((pen) => pen.strokes.some((stroke) => stroke.text === 'Draft'));
+		expect(kept).toBeDefined();
+		// The second picture's own text, from its own top, with the marks a file would carry.
+		const drawn = drawnOf(kept, 'Draft');
+		expect(drawn.marks.map((mark) => mark.shift)).toEqual(
+			watermarkTiles(watermarkGrid(50, style), 180, 0, 140).map((tile) => [
+				Math.round(tile.x * 2) / 2,
+				Math.round(tile.y * 2) / 2,
+			]),
+		);
+		const line = drawn.text[drawn.text.length - 1];
+		expect([line?.text, line?.x, line?.y, line?.room]).toEqual(['A. Writer', 90, 120, 100]);
+		expect(drawn.text.slice(0, 2).map((word) => `${word.text}@${String(word.x)},${String(word.y)}`)).toEqual(['一@40,54', '二@50,54']);
+
+		// One picture is planned once for the stretches drawn of it, and again for other marks or another picture.
+		const planned = (): number => (kept?.measured ?? []).filter((words) => words === 'Draft').length;
+		expect(planned()).toBe(1);
+		cut.paint(1, 100, 100, onto, { ...marks, style: { ...style } });
+		expect(planned()).toBe(1);
+		expect([onto.width, onto.height]).toEqual([360, 100]);
+		cut.paint(1, 0, 100, onto, { ...marks, style: { ...style, opacity: 40 } });
+		expect(planned()).toBe(2);
+		cut.paint(0, 0, 100, onto, { ...marks, style: { ...style, opacity: 40 } });
+		expect(planned()).toBe(3);
+		cut.paint(0, 0, 100, onto, { ...marks, author: '', style: { ...style, opacity: 40 } });
+		expect(planned()).toBe(4);
+		// With no watermark there is nothing to measure, and none is drawn.
+		const before = drawnOf(kept, 'Draft').marks.length;
+		cut.paint(0, 0, 100, onto, { watermark: '', author: '', style });
+		expect([planned(), drawnOf(kept, 'Draft').marks.length]).toEqual([4, before]);
+
+		// A stretch is held to the picture: what is asked past its foot is not drawn, and nothing is for nothing.
+		cut.paint(1, 200, 500, onto, marks);
+		expect([onto.width, onto.height]).toEqual([360, 80]);
+		const copies = pens.get(onto)?.copies.length;
+		cut.paint(1, 280, 100, onto, marks);
+		cut.paint(1, 0, 0, onto, marks);
+		cut.paint(5, 0, 100, onto, marks);
+		expect(pens.get(onto)?.copies.length).toBe(copies);
+		expect([onto.width, onto.height]).toEqual([360, 80]);
+
+		// Given up, a preview draws nothing more and leaves nothing in the page.
+		expect(window.document.querySelectorAll(`.${ROOT}`)).toHaveLength(2);
+		cut.release();
+		cut.release();
+		expect(window.document.querySelectorAll(`.${ROOT}`)).toHaveLength(1);
+		cut.paint(1, 0, 100, onto, marks);
+		expect(pens.get(onto)?.copies.length).toBe(copies);
+		whole.release();
 	});
 
 	it('says so, and leaves nothing behind, where the page has no canvas or the canvas makes no file', async () => {

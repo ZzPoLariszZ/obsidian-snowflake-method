@@ -7386,14 +7386,250 @@ body {
 	vertical-align: baseline;
 }
 
+/* The dialog that shows an export's pictures before they are written: the
+   pictures on the left, in a pane that scrolls, and beside them the choices
+   that change them, a row each. */
+.snowflake-method-export-preview-modal {
+	width: min(66rem, calc(100vw - 2rem));
+	max-width: 66rem;
+	height: auto;
+	min-height: 0;
+}
+
+/* One row, as tall as the choices beside the pictures are, and never less
+   than a pane worth looking into. Where the window is too low for all the
+   choices, the row stops at what the dialog can hold and the choices scroll
+   in it, so the pictures and the buttons under them stay in sight. */
+.snowflake-method-export-preview {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 25rem;
+	grid-template-rows: minmax(0, 1fr);
+	gap: var(--size-4-4);
+	min-width: 0;
+	min-height: min(60vh, 36rem);
+	max-height: calc(var(--dialog-max-height, 85vh) - 9rem);
+}
+
+/* What holds the pane: nothing of its own to say how tall it is, so the
+   row is as tall as the choices make it and the pane fills that. */
+.snowflake-method-export-preview-view {
+	position: relative;
+	min-width: 0;
+}
+
+/* The pane the pictures stand in, on a ground that is no picture's own, so
+   where one ends and the next begins is plain. */
+.snowflake-method-export-preview-stage {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-4);
+	box-sizing: border-box;
+	padding: var(--size-4-3);
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	/* The pane is named for a screen reader, and the app raises a hint over
+	   anything named: a pointer resting on a picture would wear the pane's
+	   name for as long as it rested. The app's own word for an element that
+	   shows none is said here. */
+	--no-tooltip: true;
+}
+
+.snowflake-method-export-preview-stage.is-drawing > .snowflake-method-export-preview-picture {
+	opacity: 0.5;
+}
+
+.snowflake-method-export-preview-status {
+	margin: auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	text-align: center;
+}
+
+.snowflake-method-export-preview-picture {
+	display: flex;
+	flex: 0 0 auto;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	align-items: center;
+	min-width: 0;
+}
+
+.snowflake-method-export-preview-caption {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
+/* One picture, empty until its tiles are drawn: as wide as it is on a
+   page, or as the pane where that is narrower, and of the picture's own
+   shape. Its ground is the picture's own white, whatever the theme. */
+.snowflake-method-export-preview-sheet {
+	position: relative;
+	flex: 0 0 auto;
+	width: min(100%, var(--snowflake-method-export-preview-width, 100%));
+	aspect-ratio: var(--snowflake-method-export-preview-shape, 1 / 1);
+	overflow: hidden;
+	background-color: #ffffff;
+	box-shadow: var(--shadow-s);
+}
+
+.snowflake-method-export-preview-tile {
+	position: absolute;
+	inset-inline-start: 0;
+	top: var(--snowflake-method-export-preview-top, 0);
+	display: block;
+	width: 100%;
+	height: var(--snowflake-method-export-preview-tall, auto);
+}
+
+/* The choices, a row each as the settings page and the typography popover
+   lay theirs out: the name on the left, the control at the row's end, on
+   one centre line, in the card the app draws a setting in. A dialog takes
+   that card away and rules its settings off from one another instead, by a
+   rule four classes deep, so the rows are named through the dialog and its
+   content and given the card back. */
+.snowflake-method-export-preview-rows,
+.snowflake-method-export-preview-look {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.snowflake-method-export-preview-rows {
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.modal.snowflake-method-export-preview-modal
+	.modal-content
+	.snowflake-method-export-preview-rows
+	.setting-item {
+	flex: 0 0 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	row-gap: var(--size-4-2);
+	margin: 0;
+	padding: var(--size-4-3);
+	border: var(--setting-items-border-width, 0) solid var(--setting-items-border-color, transparent);
+	border-radius: var(--setting-items-radius, var(--radius-m));
+	background-color: var(--setting-items-background, var(--background-secondary));
+}
+
+.modal.snowflake-method-export-preview-modal
+	.modal-content
+	.snowflake-method-export-preview-rows
+	.setting-item-info {
+	flex: 1 1 0;
+	min-width: min-content;
+	margin-inline-end: var(--size-4-3);
+}
+
+/* A name is never cut and never broken inside a word: where it cannot stand
+   beside its control it takes a second line, and where even its longest
+   word cannot, the control goes under it, at the row's end. */
+.snowflake-method-export-preview-rows .setting-item-name {
+	word-break: keep-all;
+}
+
+.modal.snowflake-method-export-preview-modal
+	.modal-content
+	.snowflake-method-export-preview-rows
+	.setting-item-control {
+	flex: 0 0 auto;
+	margin-inline-start: auto;
+}
+
+/* The two lines of words have one width, and the height's box is as wide
+   as a rail, so every control with a width of its own ends on one column
+   and the three boxes stand on it. */
+.snowflake-method-export-preview-rows input[type='text'] {
+	box-sizing: border-box;
+	width: 13rem;
+	max-width: 100%;
+}
+
+.snowflake-method-export-preview-rows input[type='number'] {
+	box-sizing: border-box;
+	width: 102px;
+}
+
+.snowflake-method-export-preview-rows input[aria-invalid='true'] {
+	border-color: var(--text-error);
+}
+
+/* What is wrong with the height, on a line of its own under the name and
+   the box alike. It stands only while there is something to say. */
+.snowflake-method-export-preview-rows .snowflake-method-field-warning {
+	flex: 0 0 100%;
+	min-height: 0;
+}
+
 /* A measure's value in words is as wide as its longest answer and no
-   wider in the export section's rows: the names beside these are longer
-   than the typography's, and on a tablet's narrow settings pane the
-   typography rows' five and a half ems left such a name less room than
-   its first word needs. */
+   wider, here and in the settings page's own rows for the same measures:
+   the names beside these are longer than the typography's, and on a
+   tablet's narrow settings pane the typography rows' five and a half ems
+   left such a name less room than its first word needs. */
+.snowflake-method-export-preview-rows .snowflake-method-presentation-value,
 .snowflake-method-export-settings .snowflake-method-presentation-value {
 	min-width: 0;
 	font-variant-numeric: tabular-nums;
+}
+
+/* What the pictures are of, where an export draws more notes than one. */
+.snowflake-method-export-preview-note {
+	margin: 0 0 var(--size-4-3);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: 1.4;
+}
+
+/* A narrow dialog stands the pictures over the choices, and keeps them in
+   sight while the choices are scrolled under them, so a choice is still
+   seen as it is made. */
+@media (max-width: 900px) {
+	/* As tall as what it holds and never less: a phone lays a dialog's
+	   content out as a column that would press the choices under the
+	   buttons below them, were the grid let shrink. */
+	.snowflake-method-export-preview {
+		flex: 0 0 auto;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto;
+		min-height: auto;
+		max-height: none;
+	}
+
+	.snowflake-method-export-preview-view {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		height: min(36vh, 20rem);
+	}
+
+	/* The pictures hold their place a dialog's padding below its edge, and a
+	   choice that scrolls past them would show in that strip: a band of the
+	   dialog's own ground rides over it. */
+	.snowflake-method-export-preview-view::before {
+		content: '';
+		position: absolute;
+		inset: calc(-1 * var(--size-4-4)) 0 100%;
+		background-color: var(--modal-background, var(--background-primary));
+	}
+
+	.snowflake-method-export-preview-note {
+		margin-bottom: var(--size-4-4);
+	}
+
+	.snowflake-method-export-preview-rows {
+		overflow-y: visible;
+	}
 }
 
 /* Entity mentions, both halves in one dress: the editor's mark decorations
@@ -22300,6 +22536,63 @@ body.is-mobile .snowflake-method-presentation-panel {
    of the two. */
 body.is-phone .suggestion-container.snowflake-method-option-picker-suggestions {
 	z-index: var(--layer-menu);
+}
+
+/* -- Phone: the image preview ------------------------------------------- */
+
+/* On a phone the app stands each setting of a dialog as a column of its
+   own: the name on a line, the control under it across the row. The rows
+   follow, and a measure's rail takes the line it is given, with its value
+   and the button that puts it back at the line's end, so every rail starts
+   and ends where the others do and is long enough for a finger. The yes or
+   no stays on one line, as the app leaves it. */
+body.is-phone
+	.modal.snowflake-method-export-preview-modal
+	.modal-content
+	.snowflake-method-export-preview-rows
+	.setting-item:not(.mod-toggle) {
+	flex-wrap: nowrap;
+	align-items: stretch;
+	gap: var(--size-4-2);
+}
+
+body.is-phone
+	.modal.snowflake-method-export-preview-modal
+	.modal-content
+	.snowflake-method-export-preview-rows
+	.setting-item:not(.mod-toggle)
+	.setting-item-info {
+	flex: 0 0 auto;
+	min-width: 0;
+	margin-inline-end: 0;
+}
+
+body.is-phone
+	.modal.snowflake-method-export-preview-modal
+	.modal-content
+	.snowflake-method-export-preview-rows
+	.setting-item:not(.mod-toggle)
+	.setting-item-control {
+	flex: 0 0 auto;
+	width: 100%;
+	margin-inline-start: 0;
+}
+
+body.is-phone .snowflake-method-export-preview-rows input[type='text'],
+body.is-phone .snowflake-method-export-preview-rows input[type='number'] {
+	width: 100%;
+}
+
+body.is-phone .snowflake-method-export-preview-rows input.slider,
+body.is-phone .snowflake-method-export-preview-rows .snowflake-method-color-well {
+	order: -1;
+	flex: 1 1 auto;
+	width: auto;
+	margin-inline-start: 0;
+}
+
+body.is-phone .snowflake-method-export-preview-rows .snowflake-method-presentation-value {
+	min-width: 3.5em;
 }
 
 /* A row's color well is a little taller where it is opened with a finger. */

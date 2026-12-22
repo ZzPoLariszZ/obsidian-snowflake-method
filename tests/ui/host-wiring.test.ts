@@ -69,8 +69,12 @@ describe('what the plugin hangs on the app as it starts', () => {
 		// taller picture is written a strip at a time, to no more than one
 		// file may hold on this device, and squeezed by the platform's stream.
 		expect(main).toContain(
-			'\t\t\timages: imageDrawer({\n\t\t\t\tdoc: () => this.app.workspace.containerEl.doc,\n\t\t\t\tlook: () => this.exportLook(),\n\t\t\t\tlimits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),\n\t\t\t\tfile: () =>\n\t\t\t\t\tisMobileDevice() ? IMAGE_FILE_LIMITS.mobile : IMAGE_FILE_LIMITS.desktop,\n\t\t\t\tsqueezer: pngSqueezer,\n\t\t\t}),',
+			'\t\tthis.pictures ??= imageDrawer({\n\t\t\tdoc: () => this.app.workspace.containerEl.doc,\n\t\t\tlook: () => this.exportLook(),\n\t\t\tlimits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),\n\t\t\tfile: () => (isMobileDevice() ? IMAGE_FILE_LIMITS.mobile : IMAGE_FILE_LIMITS.desktop),\n\t\t\tsqueezer: pngSqueezer,\n\t\t});',
 		);
+		// The one drawer writes the files and shows them first, so what the
+		// dialog shows is what is written.
+		expect(main).toContain('\t\t\timages: this.pictureDrawer(),');
+		expect(main).toContain('previewImageExport(this.app, t, this.pictureDrawer(), {');
 		// The author's choice to cut a long note goes with every export, and
 		// so do the height it is cut at, the two marks and how the watermark
 		// is set.
@@ -88,6 +92,20 @@ describe('what the plugin hangs on the app as it starts', () => {
 		expect(main).toContain(
 			'\t\t\t\t\texportSheet(document, look, paper, marks.watermark, marks.style),\n\t\t\t\t\tPAPER_SHEETS[paper].margin / 25.4,\n\t\t\t\t\texportSheetFooter(marks.author, look, paper),',
 		);
+		// Pictures are looked at before they are written: closing the dialog
+		// writes nothing, and what it answered is what the export goes by.
+		expect(main).toContain(
+			"\t\tif (options.format === 'png') {\n\t\t\tconst chosen = await this.chooseImageExport(project, scope, options, t);\n\t\t\tif (chosen === null) return;\n\t\t\toptions = chosen;\n\t\t}",
+		);
+		// What they exported with is kept as the settings, and saved only
+		// where it differs from what stood.
+		expect(main).toContain(
+			'\t\t\t!sameWatermarkStyle(exportWatermarkStyle(settings), choice.watermarkStyle)\n\t\t) {',
+		);
+		expect(main).toContain('\t\t\tthis.armSettingsSave();\n\t\t}\n\t\treturn { ...options, ...choice };');
+		// A caller of the local API is shown nothing: its export is planned
+		// from what it named and never passes the dialog.
+		expect(main.split('this.chooseImageExport(').length - 1).toBe(1);
 		// The pictures are counted while the files are planned, so a page
 		// that cannot lay a note out is said, and not thrown at nobody.
 		expect(main).toContain(

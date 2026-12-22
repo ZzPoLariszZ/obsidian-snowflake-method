@@ -834,6 +834,72 @@ describe("ManuscriptExportService, dressed formats", () => {
     expect(plain.targets.map(textOf).join("\n")).not.toContain("Draft copy");
   });
 
+  it("gives the note an export of pictures would draw first, with how many it draws in all, and writes nothing for it", async () => {
+    await fakeVault.seedFile("Loose/随笔.md", "钟声响了三下。\n");
+    const bare = await service.createProject({ title: "Bare", locale: "en" });
+    await service.manuscript.writeSegment("Snowflake Projects/Bare/50_Manuscript/Draft.md", "\n");
+    const files = (): string[] => fakeVault.getFiles().map((file) => file.path).sort();
+    const before = files();
+    // A manuscript: its first note with anything to say stands for it, and the emptied one is not counted.
+    const whole = await service.exporter.sample(project, { kind: "manuscript" });
+    expect(whole?.notes).toBe(2);
+    expect(whole?.shown.notes).toHaveLength(1);
+    expect(whole === null ? null : said(whole.shown)).toEqual([
+      ["One", "First bold words. / Same paragraph."],
+    ]);
+    expect([whole?.shown.title, whole?.shown.notes[0]?.title]).toEqual(["Draft", "Draft"]);
+    expect([whole?.shown.language, whole?.shown.script, whole?.shown.separator]).toEqual([
+      "en",
+      "latin",
+      "blank",
+    ]);
+    // One note is its own sample, under its own name.
+    const second = "Snowflake Projects/Novel/50_Manuscript/Two.md";
+    const note = await service.exporter.sample(project, { kind: "segment", path: second });
+    expect([note?.notes, note?.shown.title]).toEqual([1, "Two"]);
+    expect(note === null ? null : said(note.shown)).toEqual([["Two", "See Alice now."]]);
+    // A passage goes by the first name it would be given.
+    const passage = await service.exporter.sample(project, {
+      kind: "passage",
+      name: (number) => `Draft (excerpt ${String(number)})`,
+      text: "Only *these* words.\n",
+    });
+    expect([passage?.notes, passage?.shown.title]).toEqual([1, "Draft (excerpt 1)"]);
+    expect(passage === null ? null : said(passage.shown)).toEqual([["Only these words."]]);
+    // A note of no project is set from its own words.
+    const loose = await service.exporter.sample(null, { kind: "segment", path: "Loose/随笔.md" });
+    expect([loose?.shown.title, loose?.shown.language, loose?.shown.script]).toEqual([
+      "随笔",
+      null,
+      "cjk",
+    ]);
+    // Nothing to draw is said by null: an emptied note, a passage of nothing, a manuscript of neither.
+    expect(
+      await service.exporter.sample(project, {
+        kind: "segment",
+        path: "Snowflake Projects/Novel/50_Manuscript/Empty.md",
+      }),
+    ).toBeNull();
+    expect(
+      await service.exporter.sample(project, {
+        kind: "passage",
+        name: () => "Nothing",
+        text: "%% hidden %%\n",
+      }),
+    ).toBeNull();
+    expect(await service.exporter.sample(bare, { kind: "manuscript" })).toBeNull();
+    expect(await service.exporter.sample(null, { kind: "manuscript" })).toBeNull();
+    // A note that is not there is said by throwing, as the export itself says it.
+    await expect(
+      service.exporter.sample(project, { kind: "segment", path: "Loose/Nowhere.md" }),
+    ).rejects.toBeInstanceOf(Error);
+    // Nothing was drawn, counted or written for any of it, and it asks for nothing that draws.
+    expect([drawn, counted, pictures]).toEqual([[], [], []]);
+    service.exporter.rich = null;
+    expect((await service.exporter.sample(project, { kind: "manuscript" }))?.notes).toBe(2);
+    expect(files()).toEqual(before);
+  });
+
   it("hands every picture of a note the one document, so it is laid out once for them all", async () => {
     cut = { Draft: 2 };
     const asked: ExportDocument[] = [];

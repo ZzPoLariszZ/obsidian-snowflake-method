@@ -376,20 +376,12 @@ export class ManuscriptExportService {
         target(pathOf(piece), () => draw.images.draw(document, index, count, dress)),
       );
     };
-    // The words say how they are set where no project's language does.
     const documentOf = (
       title: string,
       notes: ExportNote[],
       words: string,
       separator: ExportSeparator,
-    ): ExportDocument => ({
-      title,
-      notes,
-      separator,
-      language: project?.locale ?? null,
-      script:
-        project === null ? exportScriptOf(words) : exportScriptOfLanguage(project.locale),
-    });
+    ): ExportDocument => this.documentFor(project, title, notes, words, separator);
     if (scope.kind === "segment") {
       const { body, kind } = await this.noteBody(scope.path);
       const blocks = exportBlocks(body, pluginWrittenRanges(body, kind));
@@ -474,6 +466,71 @@ export class ManuscriptExportService {
       );
     }
     return { targets };
+  }
+
+  /** A document of a project's, or of none. The words say how they are set where no project's language does. */
+  private documentFor(
+    project: ProjectRef | null,
+    title: string,
+    notes: ExportNote[],
+    words: string,
+    separator: ExportSeparator,
+  ): ExportDocument {
+    return {
+      title,
+      notes,
+      separator,
+      language: project?.locale ?? null,
+      script:
+        project === null ? exportScriptOf(words) : exportScriptOfLanguage(project.locale),
+    };
+  }
+
+  /**
+   * The first note an export of pictures would draw, as the document it is
+   * drawn from, with how many notes the export draws in all: what is shown
+   * to the author before anything is written. Null where there is nothing
+   * to draw. A manuscript's pictures are a note each, so its first note
+   * with any text stands for it.
+   */
+  async sample(
+    project: ProjectRef | null,
+    scope: ManuscriptExportScope,
+  ): Promise<{ shown: ExportDocument; notes: number } | null> {
+    if (scope.kind === "segment") {
+      const { body, kind } = await this.noteBody(scope.path);
+      const blocks = exportBlocks(body, pluginWrittenRanges(body, kind));
+      if (blocks.length === 0) return null;
+      const title = fileStem(normalizePath(scope.path));
+      return {
+        shown: this.documentFor(project, title, [{ title, blocks }], body, "blank"),
+        notes: 1,
+      };
+    }
+    if (scope.kind === "passage") {
+      const blocks = exportBlocks(scope.text, []);
+      if (blocks.length === 0) return null;
+      const title = scope.name(1);
+      return {
+        shown: this.documentFor(project, title, [{ title, blocks }], scope.text, "blank"),
+        notes: 1,
+      };
+    }
+    if (project === null) return null;
+    let first: ExportNote | null = null;
+    let notes = 0;
+    for (const segment of await this.manuscript.listSegments(project)) {
+      const content = await this.manuscript.readSegment(segment.path);
+      const blocks = exportBlocks(content.body, pluginWrittenRanges(content.body, "draft"));
+      if (blocks.length === 0) continue;
+      notes += 1;
+      first ??= { title: segment.title, blocks };
+    }
+    if (first === null) return null;
+    return {
+      shown: this.documentFor(project, first.title, [first], "", "blank"),
+      notes,
+    };
   }
 
   /**

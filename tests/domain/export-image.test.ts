@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	IMAGE_LIMITS,
+	IMAGE_PREVIEW_TILE,
 	IMAGE_SCALE,
 	IMAGE_SPLIT_HEIGHT,
 	cutImageRows,
@@ -21,6 +22,7 @@ import {
 	onOneLine,
 	ownBox,
 	pictureSpan,
+	previewTileSpan,
 	stretchBefore,
 	trimmedShift,
 	type ImageBlock,
@@ -96,6 +98,36 @@ describe('how large a picture may be', () => {
 		for (const value of ['3000', null, undefined, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
 			expect(imageSplitHeight(value)).toBe(8000);
 		}
+	});
+});
+
+describe('the tiles a picture is looked at in', () => {
+	it('shows a picture in tiles of a thousand and twenty-four rows', () => {
+		expect(IMAGE_PREVIEW_TILE).toBe(1024);
+	});
+
+	it('names the tiles that show any of the rows asked for', () => {
+		expect(previewTileSpan(5000, 1024, 0, 1024)).toEqual({ first: 0, last: 0 });
+		expect(previewTileSpan(5000, 1024, 0, 1025)).toEqual({ first: 0, last: 1 });
+		expect(previewTileSpan(5000, 1024, 1023, 1025)).toEqual({ first: 0, last: 1 });
+		expect(previewTileSpan(5000, 1024, 1024, 2048)).toEqual({ first: 1, last: 1 });
+		expect(previewTileSpan(5000, 1024, 2100, 4200)).toEqual({ first: 2, last: 4 });
+	});
+
+	it('stops at the picture, whose last tile is as short as is left', () => {
+		// 5,000 rows are four tiles and 904 rows of a fifth.
+		expect(previewTileSpan(5000, 1024, -800, 90_000)).toEqual({ first: 0, last: 4 });
+		expect(previewTileSpan(5000, 1024, 4990, 9000)).toEqual({ first: 4, last: 4 });
+		expect(previewTileSpan(900, 1024, 0, 500)).toEqual({ first: 0, last: 0 });
+	});
+
+	it('names none where the rows are none of the picture', () => {
+		expect(previewTileSpan(5000, 1024, 5000, 6000)).toBeNull();
+		expect(previewTileSpan(5000, 1024, -500, 0)).toBeNull();
+		expect(previewTileSpan(5000, 1024, 300, 300)).toBeNull();
+		expect(previewTileSpan(0, 1024, 0, 100)).toBeNull();
+		expect(previewTileSpan(5000, 0, 0, 100)).toBeNull();
+		expect(previewTileSpan(5000, 1024, Number.NaN, 100)).toBeNull();
 	});
 });
 

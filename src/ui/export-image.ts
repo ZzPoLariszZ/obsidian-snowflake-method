@@ -28,10 +28,12 @@ import {
 	pngRows,
 	stretchBefore,
 	trimmedShift,
+	sameWatermarkStyle,
 	watermarkGrid,
 	watermarkInk,
 	watermarkTiles,
 	type DrawUnit,
+	type ExportMarks,
 	type ExportDocument,
 	type ExportLook,
 	type ImageBand,
@@ -114,6 +116,30 @@ export interface ImageDrawer {
 	count(document: ExportDocument, dress: ImageDress): Promise<number>;
 	/** One of them, by its place, of as many as `count` said. */
 	draw(document: ExportDocument, index: number, count: number, dress: ImageDress): Promise<ArrayBuffer>;
+	/**
+	 * The document's pictures as they would be written, to be looked at
+	 * before any is: cut to the height given, or kept whole for none.
+	 */
+	preview(document: ExportDocument, height: number | null): Promise<ImagePreview>;
+}
+
+/**
+ * A document's pictures laid out and not yet written. A picture may be far
+ * taller than anything that can be held as pixels, so it is never drawn
+ * whole: whoever shows it asks for the stretch in view. The marks are told
+ * at each drawing, since they take no room and the same layout serves any.
+ */
+export interface ImagePreview {
+	/** Each picture's size, in its own pixels. */
+	readonly pictures: readonly { width: number; height: number }[];
+	/**
+	 * Draws the rows of one picture from `top` for `tall` onto a canvas of
+	 * the caller's, which is made as large as the stretch. No more rows than
+	 * one strip holds are drawn at a time.
+	 */
+	paint(index: number, top: number, tall: number, onto: HTMLCanvasElement, marks: ExportMarks): void;
+	/** Gives up what the preview holds. Nothing is drawn after. */
+	release(): void;
 }
 
 export interface ImageDrawerDeps {
@@ -1060,6 +1086,71 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 			const squeezer = deps.squeezer();
 			if (squeezer === null) throw new Error('The picture could not be made a file.');
 			return drawTall(doc, document, layout, piece, squeezer, dress);
+		},
+		async preview(document, height) {
+			const doc = deps.doc();
+			const layout = await layOut(doc, document, deps.look(), room(height), height, true);
+			return previewOf(doc, document, layout);
+		},
+	};
+}
+
+/**
+ * A layout's pictures, each drawn a stretch at a time on one canvas kept
+ * for the purpose and copied to the caller's. The canvas stands in a root
+ * of the document's own language, as every canvas of an export does, so
+ * the same faces are chosen as the files will have.
+ */
+function previewOf(doc: Document, document: ExportDocument, layout: Layout): ImagePreview {
+	const pictures = layout.pieces.map((piece) => pieceSize(layout, piece));
+	const host = standRoot(doc, document);
+	const canvas = host.createEl('canvas');
+	canvas.width = Math.max(1, ...pictures.map((picture) => picture.width));
+	canvas.height =
+		Math.min(IMAGE_STRIP, Math.max(1, ...pictures.map((picture) => picture.height))) +
+		2 * IMAGE_STRIP_GUARD;
+	const pen = canvas.getContext('2d', { willReadFrequently: true });
+	let held: { index: number; marks: ExportMarks; paint: (top: number, tall: number) => void } | null =
+		null;
+	let released = false;
+	return {
+		pictures,
+		paint(index, top, tall, onto, marks) {
+			const piece = layout.pieces[index];
+			const size = pictures[index];
+			if (released || pen === null || piece === undefined || size === undefined) return;
+			const from = Math.max(0, Math.min(size.height, Math.floor(top)));
+			const rows = Math.max(0, Math.min(IMAGE_STRIP, Math.floor(tall), size.height - from));
+			if (rows === 0) return;
+			// One picture is drawn stretch after stretch, so what was planned
+			// for it is kept until another picture or other marks are asked for.
+			if (
+				held?.index !== index ||
+				held.marks.watermark !== marks.watermark ||
+				held.marks.author !== marks.author ||
+				!sameWatermarkStyle(held.marks.style, marks.style)
+			) {
+				held = {
+					index,
+					marks: { ...marks, style: { ...marks.style } },
+					paint: stretchPainter(canvas, pen, layout, piece, { height: null, ...marks }),
+				};
+			}
+			held.paint(from, rows);
+			onto.width = size.width;
+			onto.height = rows;
+			onto
+				.getContext('2d')
+				?.drawImage(canvas, 0, IMAGE_STRIP_GUARD, size.width, rows, 0, 0, size.width, rows);
+		},
+		release() {
+			if (released) return;
+			released = true;
+			held = null;
+			// A phone counts every canvas against one small store until its size is given back.
+			canvas.width = 0;
+			canvas.height = 0;
+			host.remove();
 		},
 	};
 }

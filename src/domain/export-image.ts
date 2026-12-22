@@ -116,6 +116,35 @@ export function imageSplitHeight(value: unknown): number {
 }
 
 /**
+ * How many rows of a picture one tile shows where a picture is looked at
+ * before it is written. A picture may be far taller than can be held as
+ * pixels, so it is shown as tiles, and only those in view are drawn.
+ */
+export const IMAGE_PREVIEW_TILE = 1024;
+
+/**
+ * The tiles of a picture so tall that show any of the rows from one to
+ * another: the first and the last, counted from none, or null where the
+ * rows are none of the picture's.
+ */
+export function previewTileSpan(
+	height: number,
+	tile: number,
+	from: number,
+	to: number,
+): { first: number; last: number } | null {
+	if (!(height > 0) || !(tile > 0) || !(to > from)) return null;
+	const top = Math.max(0, from);
+	const bottom = Math.min(height, to);
+	if (bottom <= top) return null;
+	const tiles = Math.ceil(height / tile);
+	return {
+		first: Math.min(tiles - 1, Math.floor(top / tile)),
+		last: Math.min(tiles - 1, Math.ceil(bottom / tile) - 1),
+	};
+}
+
+/**
  * How a document's pictures are made, besides the look: whether a long
  * note is cut, and what is drawn on each picture with its text.
  */
