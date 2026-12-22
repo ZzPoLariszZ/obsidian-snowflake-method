@@ -98,17 +98,33 @@ describe('what the plugin hangs on the app as it starts', () => {
 		// Pictures are looked at before they are written: closing the dialog
 		// writes nothing, and what it answered is what the export goes by.
 		expect(main).toContain(
-			"\t\tif (options.format === 'png') {\n\t\t\tconst chosen = await this.chooseImageExport(project, scope, options, t);\n\t\t\tif (chosen === null) return;\n\t\t\toptions = chosen;\n\t\t}",
+			"\t\tif (options.format === 'png') {\n\t\t\tconst chosen = await this.chooseImageExport(project, scope, options, t);\n\t\t\tif (chosen === null) return;\n\t\t\toptions = chosen;\n\t\t} else if (options.format === 'pdf') {\n\t\t\tconst chosen = await this.choosePdfExport(project, scope, options, t);\n\t\t\tif (chosen === null) return;\n\t\t\toptions = chosen;\n\t\t}",
 		);
-		// What they exported with is kept as the settings, and saved only
-		// where it differs from what stood.
+		// The pages of a PDF are printed for the dialog by the print that
+		// writes the file, and read by the app's own reader. A device with
+		// nothing to print with is not asked: the export goes on, to say so.
 		expect(main).toContain(
-			'\t\t\t!sameWatermarkStyle(exportWatermarkStyle(settings), choice.watermarkStyle)\n\t\t) {',
+			'\t\tconst print = this.richExportPort().pdf;\n\t\tif (print === null) return options;',
 		);
-		expect(main).toContain('\t\t\tthis.armSettingsSave();\n\t\t}\n\t\treturn { ...options, ...choice };');
+		expect(main).toContain('\t\t\t{ print, read: readPdf },');
+		// What they exported with is kept as the settings, and saved only
+		// where it differs from what stood: the marks by the one keeper both
+		// dialogs share, and each dialog's own choices beside them.
+		expect(main).toContain(
+			'\t\t\tsameWatermarkStyle(exportWatermarkStyle(settings), choice.watermarkStyle)\n\t\t) {\n\t\t\treturn false;\n\t\t}',
+		);
+		expect(main.split('const marked = this.keepExportMarks(choice);').length - 1).toBe(2);
+		expect(main).toContain(
+			'\t\t\tmarked ||\n\t\t\tsettings.exportSplitImages !== choice.splitImages ||\n\t\t\tsettings.exportSplitHeight !== choice.splitHeight\n\t\t) {',
+		);
+		expect(main).toContain(
+			'\t\t\tmarked ||\n\t\t\tsettings.exportPaperSize !== choice.paper ||\n\t\t\tsettings.exportPageNumbers !== choice.pageNumbers\n\t\t) {\n\t\t\tsettings.exportPaperSize = choice.paper;\n\t\t\tsettings.exportPageNumbers = choice.pageNumbers;\n\t\t\tthis.armSettingsSave();\n\t\t}\n\t\treturn { ...options, ...choice };',
+		);
+		expect(main.split('\t\t\tthis.armSettingsSave();\n\t\t}\n\t\treturn { ...options, ...choice };').length - 1).toBe(2);
 		// A caller of the local API is shown nothing: its export is planned
-		// from what it named and never passes the dialog.
+		// from what it named and never passes either dialog.
 		expect(main.split('this.chooseImageExport(').length - 1).toBe(1);
+		expect(main.split('this.choosePdfExport(').length - 1).toBe(1);
 		// The pictures are counted while the files are planned, so a page
 		// that cannot lay a note out is said, and not thrown at nobody.
 		expect(main).toContain(

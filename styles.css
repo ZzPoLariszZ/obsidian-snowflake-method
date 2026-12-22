@@ -7386,9 +7386,9 @@ body {
 	vertical-align: baseline;
 }
 
-/* The dialog that shows an export's pictures before they are written: the
-   pictures on the left, in a pane that scrolls, and beside them the choices
-   that change them, a row each. */
+/* The dialog that shows an export before it is written, a note's pictures
+   or the pages of its PDF: what is shown on the left, in a pane that
+   scrolls, and beside it the choices that change it, a row each. */
 .snowflake-method-export-preview-modal {
 	width: min(66rem, calc(100vw - 2rem));
 	max-width: 66rem;
@@ -7559,6 +7559,15 @@ body {
 .snowflake-method-export-preview-rows input[type='number'] {
 	box-sizing: border-box;
 	width: 102px;
+}
+
+/* The paper's list is one of the column's boxes too. The app fits a list
+   to the answer chosen, which would leave it narrower than the two lines of
+   words under it and another width at each paper. */
+.snowflake-method-export-preview-rows .setting-item-control select.dropdown {
+	box-sizing: border-box;
+	width: 13rem;
+	max-width: 100%;
 }
 
 .snowflake-method-export-preview-rows input[aria-invalid='true'] {

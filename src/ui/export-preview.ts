@@ -21,29 +21,31 @@
 import { Setting, type App } from 'obsidian';
 
 import {
-	DEFAULT_WATERMARK_STYLE,
-	EXPORT_MARK_MAX,
 	IMAGE_PREVIEW_TILE,
 	IMAGE_SCALE,
 	IMAGE_SPLIT_HEIGHT,
-	exportMarkText,
 	isImageSplitHeight,
 	previewTileSpan,
-	watermarkColor,
-	watermarkMeasureText,
-	watermarkStops,
 	type ExportDocument,
-	type ExportMarks,
-	type WatermarkMeasure,
 	type WatermarkStyle,
 } from '../domain';
 import { SnowflakeModal } from './dialog-base';
 import { DIALOG_CLASS } from './dialog-class';
 import type { ImageDrawer, ImagePreview } from './export-image';
+import {
+	PREVIEW_BLOCK as BLOCK,
+	SETTLE_MS,
+	buildMarkRows,
+	buildPreviewFrame,
+	marksOf,
+	showPreviewFailure,
+	whenTyped,
+	type MarkFields,
+	type PreviewFrame,
+	type Translate,
+} from './export-preview-parts';
 import { submitOnModEnter } from './modal-keys';
-import { addColorWell, addStopSlider, nameControl } from './presentation-controls';
-
-type Translate = (key: string, vars?: Record<string, string | number>) => string;
+import { nameControl } from './presentation-controls';
 
 /** What an export of pictures is made with, besides the look. */
 export interface ImageExportChoice {
@@ -69,40 +71,10 @@ export interface ImageExportPrompt {
 	choice: ImageExportChoice;
 }
 
-/** How long after the last key what was typed is drawn, in milliseconds. */
-const SETTLE_MS = 300;
-
-/** The key of the name each of the watermark's measures has, which is its name on the settings page. */
-const MEASURE_NAMES: Readonly<Record<WatermarkMeasure, string>> = {
-	size: 'settings.exportWatermarkSize.name',
-	opacity: 'settings.exportWatermarkOpacity.name',
-	rotation: 'settings.exportWatermarkRotation.name',
-	density: 'settings.exportWatermarkDensity.name',
-};
-
-const BLOCK = 'snowflake-method-export-preview';
-
-/**
- * Tells what is typed into a box as it is typed. What an input method is
- * still composing is not yet what was typed.
- */
-function whenTyped(input: HTMLInputElement, onInput: (value: string) => void): void {
-	input.addEventListener('input', (event) => {
-		// Read off the event as it is, whichever window made it.
-		if ('isComposing' in event && event.isComposing === true) return;
-		onInput(input.value);
-	});
-	input.addEventListener('compositionend', () => {
-		onInput(input.value);
-	});
-}
-
 class ImageExportModal extends SnowflakeModal {
 	private split: boolean;
 	private height: string;
-	private watermark: string;
-	private author: string;
-	private style: WatermarkStyle;
+	private readonly fields: MarkFields;
 	private preview: ImagePreview | null = null;
 	/** Counts the layouts asked for, so one that comes back late is dropped. */
 	private turn = 0;
@@ -110,12 +82,10 @@ class ImageExportModal extends SnowflakeModal {
 	/** What is to be done when the moment is up: the note laid out again, or only its marks drawn. */
 	private owed: 'layout' | 'marks' | null = null;
 	private syncing: number | null = null;
-	private watcher: ResizeObserver | null = null;
+	private frame: PreviewFrame | null = null;
 	private stageEl: HTMLElement | null = null;
-	private statusEl: HTMLElement | null = null;
 	private heightEl: HTMLElement | null = null;
 	private heightInput: HTMLInputElement | null = null;
-	private lookEl: HTMLElement | null = null;
 	private errorEl: HTMLElement | null = null;
 	private exportEl: HTMLButtonElement | null = null;
 	private sheets: HTMLElement[] = [];
@@ -134,9 +104,11 @@ class ImageExportModal extends SnowflakeModal {
 		const { choice } = prompt;
 		this.split = choice.splitImages;
 		this.height = String(choice.splitHeight);
-		this.watermark = choice.watermark;
-		this.author = choice.author;
-		this.style = { ...choice.watermarkStyle };
+		this.fields = {
+			watermark: choice.watermark,
+			author: choice.author,
+			style: { ...choice.watermarkStyle },
+		};
 		this.setTitle(t('modal.exportImage.title'));
 		this.modalEl.addClass(DIALOG_CLASS, `${BLOCK}-modal`);
 		submitOnModEnter(this, () => {
@@ -146,63 +118,27 @@ class ImageExportModal extends SnowflakeModal {
 
 	onOpen(): void {
 		this.shown = true;
-		const { contentEl, t } = this;
-		contentEl.empty();
-		if (this.prompt.notes > 1) {
-			contentEl.createEl('p', {
-				cls: `${BLOCK}-note`,
-				text: t('modal.exportImage.first', {
-					note: this.prompt.shown.title,
-					count: this.prompt.notes,
-				}),
-			});
-		}
-		const frame = contentEl.createDiv({ cls: BLOCK });
-		// The holder is as tall as the row it stands in, and the pictures scroll inside it.
-		const view = frame.createDiv({ cls: `${BLOCK}-view` });
-		const stage = view.createDiv({
-			cls: `${BLOCK}-stage`,
-			attr: { role: 'group', 'aria-label': t('modal.exportImage.preview'), tabindex: '0' },
-		});
-		this.stageEl = stage;
-		this.statusEl = stage.createDiv({
-			cls: `${BLOCK}-status`,
-			text: t('modal.exportImage.drawing'),
-		});
-		// A sheet is drawn where it comes into view, and again where the dialog is made another size.
-		stage.addEventListener(
-			'scroll',
-			() => {
-				this.syncSoon();
+		const { prompt } = this;
+		const frame = buildPreviewFrame(
+			this.contentEl,
+			this.t,
+			{ title: prompt.shown.title, notes: prompt.notes },
+			{
+				moved: () => {
+					this.syncSoon();
+				},
+				cancel: () => {
+					this.close();
+				},
+				confirm: () => {
+					this.proceed();
+				},
 			},
-			{ passive: true },
 		);
-		if (typeof ResizeObserver !== 'undefined') {
-			this.watcher = new ResizeObserver(() => {
-				this.syncSoon();
-			});
-			this.watcher.observe(stage);
-		}
-
-		this.buildRows(frame.createDiv({ cls: `${BLOCK}-rows` }));
-
-		const actions = contentEl.createDiv({ cls: 'snowflake-method-modal-actions' });
-		const cancel = actions.createEl('button', {
-			text: t('common.cancel'),
-			attr: { type: 'button' },
-		});
-		cancel.addEventListener('click', () => {
-			this.close();
-		});
-		const yes = actions.createEl('button', {
-			cls: 'mod-cta',
-			text: t('modal.exportImage.confirm'),
-			attr: { type: 'button' },
-		});
-		yes.addEventListener('click', () => {
-			this.proceed();
-		});
-		this.exportEl = yes;
+		this.frame = frame;
+		this.stageEl = frame.stage;
+		this.buildRows(frame.rows);
+		this.exportEl = frame.confirm;
 		this.judgeHeight();
 		void this.layOut();
 	}
@@ -250,90 +186,9 @@ class ImageExportModal extends SnowflakeModal {
 		this.heightEl = heightRow.settingEl;
 		this.heightEl.toggle(this.split);
 
-		const authorRow = new Setting(rows).setName(t('settings.exportAuthor.name'));
-		authorRow.addText((text) => {
-			text.inputEl.maxLength = EXPORT_MARK_MAX;
-			nameControl(authorRow, text.inputEl);
-			text.setValue(this.author);
-			whenTyped(text.inputEl, (value) => {
-				this.author = value;
-				this.settleSoon('marks', SETTLE_MS);
-			});
-		});
-
-		const watermarkRow = new Setting(rows).setName(t('settings.exportWatermark.name'));
-		watermarkRow.addText((text) => {
-			text.inputEl.maxLength = EXPORT_MARK_MAX;
-			nameControl(watermarkRow, text.inputEl);
-			text.setValue(this.watermark);
-			whenTyped(text.inputEl, (value) => {
-				this.watermark = value;
-				// How a watermark is set stands only while there is one to set.
-				this.lookEl?.toggle(exportMarkText(value).length > 0);
-				this.settleSoon('marks', SETTLE_MS);
-			});
-		});
-		this.lookEl = this.buildLook(rows);
-		this.lookEl.toggle(exportMarkText(this.watermark).length > 0);
-	}
-
-	/**
-	 * How the watermark is set, a row a measure in the order the settings
-	 * page has them, each with the button that puts its own measure back. A
-	 * slider is followed as it moves, and so is the color while the
-	 * system's picker is turned, since only the marks are drawn again and
-	 * not the note.
-	 */
-	private buildLook(rows: HTMLElement): HTMLElement {
-		const { t } = this;
-		const look = rows.createDiv({ cls: `${BLOCK}-look` });
-		const resetLabel = t('settings.manuscriptAppearance.reset');
-		const restyle = (next: WatermarkStyle): void => {
-			this.style = next;
-			this.settleSoon('marks', 0);
-		};
-		const measureRow = (measure: WatermarkMeasure): void => {
-			const row = new Setting(look).setName(t(MEASURE_NAMES[measure]));
-			addStopSlider(row, {
-				stops: watermarkStops(measure),
-				value: this.style[measure],
-				resetValue: DEFAULT_WATERMARK_STYLE[measure],
-				resetLabel,
-				format: (value) => watermarkMeasureText(measure, value),
-				onPick: (value) => {
-					if (value !== this.style[measure]) restyle({ ...this.style, [measure]: value });
-				},
-			});
-			nameControl(row, row.controlEl.querySelector('input[type="range"]'));
-		};
-		measureRow('size');
-		this.buildColorRow(look, resetLabel, restyle);
-		measureRow('opacity');
-		measureRow('rotation');
-		measureRow('density');
-		return look;
-	}
-
-	/**
-	 * The watermark's color: the button that puts it back, as a slider's row
-	 * has one, then a well as wide as the rails above and below it. The
-	 * pictures follow the picker as it is turned.
-	 */
-	private buildColorRow(
-		look: HTMLElement,
-		resetLabel: string,
-		restyle: (next: WatermarkStyle) => void,
-	): void {
-		const row = new Setting(look).setName(this.t('settings.exportWatermarkColor.name'));
-		addColorWell(row, {
-			value: this.style.color,
-			resetValue: DEFAULT_WATERMARK_STYLE.color,
-			resetLabel,
-			live: true,
-			onPick: (picked) => {
-				const color = watermarkColor(picked);
-				if (color !== this.style.color) restyle({ ...this.style, color });
-			},
+		// Only the marks are drawn again for a mark, and not the note.
+		buildMarkRows(rows, t, this.fields, (wait) => {
+			this.settleSoon('marks', wait);
 		});
 	}
 
@@ -370,18 +225,9 @@ class ImageExportModal extends SnowflakeModal {
 		return sound;
 	}
 
-	/** The marks as they will be drawn. */
-	private marks(): ExportMarks {
-		return {
-			watermark: exportMarkText(this.watermark),
-			author: exportMarkText(this.author),
-			style: { ...this.style },
-		};
-	}
-
 	/** What the author has in hand, as it is kept. A height that cannot be read stays as it was. */
 	private choice(): ImageExportChoice {
-		const { watermark, author, style } = this.marks();
+		const { watermark, author, style } = marksOf(this.fields);
 		return {
 			splitImages: this.split,
 			splitHeight: this.typedHeight() ?? this.prompt.choice.splitHeight,
@@ -459,15 +305,11 @@ class ImageExportModal extends SnowflakeModal {
 		this.preview?.release();
 		this.preview = next;
 		this.sheets = [];
-		stage.empty();
-		this.statusEl = null;
 		if (next === null || next.pictures.length === 0) {
-			this.statusEl = stage.createDiv({
-				cls: `${BLOCK}-status`,
-				text: this.t('modal.exportImage.failed'),
-			});
+			showPreviewFailure(stage, this.t);
 			return;
 		}
+		stage.empty();
 		const count = next.pictures.length;
 		for (const [index, size] of next.pictures.entries()) {
 			const picture = stage.createDiv({ cls: `${BLOCK}-picture` });
@@ -511,7 +353,7 @@ class ImageExportModal extends SnowflakeModal {
 		if (stage === null || preview === null || !this.shown) return;
 		const view = stage.getBoundingClientRect();
 		if (view.height <= 0) return;
-		const marks = this.marks();
+		const marks = marksOf(this.fields);
 		const wanted = new Set<string>();
 		for (const [index, sheet] of this.sheets.entries()) {
 			const size = preview.pictures[index];
@@ -568,18 +410,16 @@ class ImageExportModal extends SnowflakeModal {
 		this.settling = null;
 		this.owed = null;
 		this.syncing = null;
-		this.watcher?.disconnect();
-		this.watcher = null;
+		this.frame?.release();
+		this.frame = null;
 		const choice = this.agreed ? this.choice() : null;
 		this.dropTiles();
 		this.preview?.release();
 		this.preview = null;
 		this.sheets = [];
 		this.stageEl = null;
-		this.statusEl = null;
 		this.heightEl = null;
 		this.heightInput = null;
-		this.lookEl = null;
 		this.errorEl = null;
 		this.exportEl = null;
 		this.contentEl.empty();

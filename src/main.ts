@@ -183,6 +183,7 @@ import {
 	type ExportLook,
 	type ExportPaper,
 	type PageMarks,
+	type WatermarkStyle,
 } from './domain';
 import { intlLocaleOf, resolveGlobalLocale, resolveLocale, t as translate } from './i18n';
 import { numberFormat } from './i18n/numbers';
@@ -394,6 +395,8 @@ import {
 import { NotePresentation, type DressableNote } from './ui/note-presentation';
 import { imageDrawer, type ImageDrawer } from './ui/export-image';
 import { previewImageExport } from './ui/export-preview';
+import { previewPdfExport } from './ui/export-pdf-preview';
+import { readPdf } from './ui/pdf-reader';
 import { measureExportLook } from './ui/export-look';
 import { NoteToolbars, type ToolbarNote } from './ui/note-toolbar';
 import { PROSE_BOX_CLASS, isProseBox, proseBoxSelection, proseBoxText } from './ui/prose-box';
@@ -9845,25 +9848,97 @@ export default class SnowflakeMethodPlugin
 		});
 		if (choice === null) return null;
 		const { settings } = this;
+		const marked = this.keepExportMarks(choice);
 		if (
+			marked ||
 			settings.exportSplitImages !== choice.splitImages ||
-			settings.exportSplitHeight !== choice.splitHeight ||
-			settings.exportWatermark !== choice.watermark ||
-			settings.exportAuthor !== choice.author ||
-			!sameWatermarkStyle(exportWatermarkStyle(settings), choice.watermarkStyle)
+			settings.exportSplitHeight !== choice.splitHeight
 		) {
 			settings.exportSplitImages = choice.splitImages;
 			settings.exportSplitHeight = choice.splitHeight;
-			settings.exportWatermark = choice.watermark;
-			settings.exportAuthor = choice.author;
-			settings.exportWatermarkSize = choice.watermarkStyle.size;
-			settings.exportWatermarkColor = choice.watermarkStyle.color;
-			settings.exportWatermarkOpacity = choice.watermarkStyle.opacity;
-			settings.exportWatermarkRotation = choice.watermarkStyle.rotation;
-			settings.exportWatermarkDensity = choice.watermarkStyle.density;
 			this.armSettingsSave();
 		}
 		return { ...options, ...choice };
+	}
+
+	/**
+	 * Shows the pages an export to PDF would write, beside the choices that
+	 * change them, and answers the export as the author chose it there, as
+	 * the pictures' dialog does for pictures. A device with nothing to
+	 * print with is not asked: the export goes on, to say that it cannot.
+	 */
+	private async choosePdfExport(
+		project: ProjectSnapshot | null,
+		scope: ManuscriptExportScope,
+		options: ManuscriptExportOptions,
+		t: (key: string, vars?: Record<string, string | number>) => string,
+	): Promise<ManuscriptExportOptions | null> {
+		const print = this.richExportPort().pdf;
+		if (print === null) return options;
+		let sample: { shown: ExportDocument; notes: number } | null;
+		try {
+			sample = await this.projects.exporter.sample(project, scope);
+		} catch {
+			// A note that cannot be read is said by the export itself.
+			return options;
+		}
+		if (sample === null) return options;
+		const choice = await previewPdfExport(
+			this.app,
+			t,
+			{ print, read: readPdf },
+			{
+				shown: sample.shown,
+				notes: sample.notes,
+				choice: {
+					paper: options.paper,
+					pageNumbers: options.pageNumbers,
+					watermark: options.watermark,
+					author: options.author,
+					watermarkStyle: options.watermarkStyle,
+				},
+			},
+		);
+		if (choice === null) return null;
+		const { settings } = this;
+		const marked = this.keepExportMarks(choice);
+		if (
+			marked ||
+			settings.exportPaperSize !== choice.paper ||
+			settings.exportPageNumbers !== choice.pageNumbers
+		) {
+			settings.exportPaperSize = choice.paper;
+			settings.exportPageNumbers = choice.pageNumbers;
+			this.armSettingsSave();
+		}
+		return { ...options, ...choice };
+	}
+
+	/**
+	 * Keeps the marks an export was made with as the settings, and answers
+	 * whether any of them was another. Whoever calls saves.
+	 */
+	private keepExportMarks(choice: {
+		watermark: string;
+		author: string;
+		watermarkStyle: WatermarkStyle;
+	}): boolean {
+		const { settings } = this;
+		if (
+			settings.exportWatermark === choice.watermark &&
+			settings.exportAuthor === choice.author &&
+			sameWatermarkStyle(exportWatermarkStyle(settings), choice.watermarkStyle)
+		) {
+			return false;
+		}
+		settings.exportWatermark = choice.watermark;
+		settings.exportAuthor = choice.author;
+		settings.exportWatermarkSize = choice.watermarkStyle.size;
+		settings.exportWatermarkColor = choice.watermarkStyle.color;
+		settings.exportWatermarkOpacity = choice.watermarkStyle.opacity;
+		settings.exportWatermarkRotation = choice.watermarkStyle.rotation;
+		settings.exportWatermarkDensity = choice.watermarkStyle.density;
+		return true;
 	}
 
 	async exportManuscript(projectPath: string | null): Promise<void> {
@@ -9992,10 +10067,15 @@ export default class SnowflakeMethodPlugin
 		const t = (key: string, vars?: Record<string, string | number>): string =>
 			this.translateForProject(project?.locale ?? null, key, vars);
 		let options = this.exportOptions();
-		// Pictures are looked at before they are written. Nothing is
-		// written unless the author says so in the dialog that shows them.
+		// Pictures and the pages of a PDF are looked at before they are
+		// written. Nothing is written unless the author says so in the
+		// dialog that shows them.
 		if (options.format === 'png') {
 			const chosen = await this.chooseImageExport(project, scope, options, t);
+			if (chosen === null) return;
+			options = chosen;
+		} else if (options.format === 'pdf') {
+			const chosen = await this.choosePdfExport(project, scope, options, t);
 			if (chosen === null) return;
 			options = chosen;
 		}
