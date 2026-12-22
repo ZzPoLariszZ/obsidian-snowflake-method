@@ -209,34 +209,71 @@ describe('the marks a sheet carries', () => {
 		exportSheet(documentOf(['Words.\n']), lookOf(), paper, watermark, styled(over));
 	/** The watermark's layer, where a sheet has one: what stands between the body's tag and the text. */
 	const layerOf = (sheet: string): string => /<body>(.*)<main>/su.exec(sheet)?.[1] ?? '';
-	/** Every word of the layer: where its middle stands, and what it says. */
-	const tilesOf = (sheet: string): { x: number; y: number; words: string }[] =>
-		[...layerOf(sheet).matchAll(/<span style="left:([-\d.]+)px;top:([-\d.]+)px">(.*?)<\/span>/gu)].map((found) => ({
+	/** The drawing the layer shows: what the address of its one picture says, read back as the print reads it. */
+	const drawingOf = (sheet: string): string => {
+		const address =
+			/^<div class="water" aria-hidden="true"><img alt="" width="[\d.]+" height="[\d.]+" src="data:image\/svg\+xml,([^"]*)"><\/div>$/u.exec(
+				layerOf(sheet),
+			)?.[1];
+		return address === undefined ? '' : decodeURIComponent(address);
+	};
+	/** Every word of the drawing: where its middle stands, how far it is turned and about which point, and what it says. */
+	const tilesOf = (sheet: string): { x: number; y: number; lean: number; about: [number, number]; words: string }[] =>
+		[
+			...drawingOf(sheet).matchAll(
+				/<text x="([-\d.]+)" y="([-\d.]+)" transform="rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)">(.*?)<\/text>/gu,
+			),
+		].map((found) => ({
 			x: Number(found[1]),
 			y: Number(found[2]),
-			words: found[3] ?? '',
+			lean: Number(found[3]),
+			about: [Number(found[4]), Number(found[5])],
+			words: found[6] ?? '',
 		}));
 	const PIXELS_PER_MM = 96 / 25.4;
 	/** A length as the sheet writes it: to the thousandth of a pixel. */
 	const written = (value: number): number => Math.round(value * 1000) / 1000;
+	/** Words as an attribute's double quotes carry them. */
+	const quoted = (text: string): string =>
+		text.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
+	/** The sheet's policy, up to where it ends or goes on. */
+	const POLICY = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'';
 
-	it('has no layer and no rule for one where there is no watermark', () => {
+	it('has no layer, no rule for one and no leave for a picture where there is no watermark', () => {
 		const plain = exportSheet(documentOf(['Words.\n']), lookOf(), 'a4');
 		expect(plain).toContain('<body><main><p class="top">Words.</p></main></body>');
 		expect(plain).not.toContain('water');
+		expect(plain).not.toContain('img');
 		expect(stylesOf(plain)).not.toContain('position');
+		expect(plain).toContain(`${POLICY}">`);
 		// An empty watermark is none, however it is set.
 		expect(marked('', { size: 40, color: '#ff0000', rotation: -60, density: 9 })).toBe(plain);
 	});
 
 	it('lays the watermark under the text, in whole words over the text’s own area of the paper', () => {
 		const sheet = marked('Draft');
-		// The layer comes first, so the text is drawn after it, and says nothing to a reader that reads aloud.
-		expect(layerOf(sheet).startsWith('<div class="water" aria-hidden="true"><span style="left:')).toBe(true);
-		expect(layerOf(sheet).endsWith('</span></div>')).toBe(true);
-		expect(sheet).toContain('</div><main><p class="top">Words.</p></main></body></html>');
 		const width = (210 - 2 * 25.4) * PIXELS_PER_MM;
 		const height = (297 - 2 * 25.4) * PIXELS_PER_MM;
+		expect([written(width), written(height)]).toEqual([601.701, 930.52]);
+		// The layer comes first, so the text is drawn after it, and says nothing to a reader that reads aloud.
+		// It holds one picture the size of the text's area, whose address is the drawing itself.
+		expect(
+			layerOf(sheet).startsWith(
+				'<div class="water" aria-hidden="true"><img alt="" width="601.701" height="930.52" src="data:image/svg+xml,%3Csvg%20',
+			),
+		).toBe(true);
+		expect(sheet).toContain('"></div><main><p class="top">Words.</p></main></body></html>');
+		// The drawing says its size and its frame, the document's language and the look's face, and how
+		// a word stands: by its middle, across and down, in the ink its color and opacity mix to.
+		const drawing = drawingOf(sheet);
+		expect(
+			drawing.startsWith(
+				'<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en-US" width="601.701" height="930.52" viewBox="0 0 601.701 930.52">' +
+					`<g fill="#d9d9d9" font-family="${quoted(lookOf().fontFamily)}" font-size="16" ` +
+					'text-anchor="middle" dominant-baseline="central"><text x="',
+			),
+		).toBe(true);
+		expect(drawing.endsWith('</text></g></svg>')).toBe(true);
 		const tiles = tilesOf(sheet);
 		// As many as the area holds whole, each where the grid of a page stands it.
 		const laid = watermarkPageTiles(markWidth('Draft') * 16, styled(), width, height);
@@ -244,32 +281,59 @@ describe('the marks a sheet carries', () => {
 		expect(tiles.map((tile) => [tile.x, tile.y])).toEqual(laid.map((tile) => [written(tile.x), written(tile.y)]));
 		expect(tiles.every((tile) => tile.words === 'Draft')).toBe(true);
 		expect(tiles.every((tile) => tile.x > 0 && tile.x < width && tile.y > 0 && tile.y < height)).toBe(true);
+		// Each is turned about its own middle, so it stays where the grid stood it.
+		expect(tiles.every((tile) => tile.lean === -30 && tile.about[0] === tile.x && tile.about[1] === tile.y)).toBe(true);
 		const styles = stylesOf(sheet);
 		// The layer stays put, so every page draws it, and the text is raised over it.
-		expect(styles).toContain('.water{position:fixed;top:0;right:0;bottom:0;left:0;overflow:hidden}');
+		expect(styles).toContain('.water{position:fixed;top:0;right:0;bottom:0;left:0;overflow:hidden}.water img{display:block}');
 		expect(styles.endsWith('main{position:relative}')).toBe(true);
-		// Each word is set by its middle, on one line, in the ink its color and opacity mix to, and printed as set.
-		expect(styles).toContain(
-			'.water span{position:absolute;white-space:nowrap;color:#d9d9d9;' +
-				'-webkit-print-color-adjust:exact;print-color-adjust:exact;' +
-				'font-size:16px;line-height:1;font-weight:400;font-style:normal;' +
-				'transform:translate(-50%,-50%) rotate(-30deg)}',
-		);
 		// The text keeps its own rules beside the layer's.
 		expect(styles).toContain('main{overflow-y:clip}');
+		// The sheet's policy gives leave for a picture that is its own address, and for nothing else.
+		expect(sheet).toContain(`${POLICY}; img-src data:">`);
+	});
+
+	it('turns the words inside the picture, and turns nothing of the page', () => {
+		// The print draws the layer again on every page. A turned box of the page a word made a long
+		// manuscript take minutes and then come to no file, and a drawing set in the page itself was
+		// drawn on the first page only. So the page holds one picture, and no drawing or box of its own.
+		for (const over of [{}, { rotation: 0 }, { rotation: -60, density: 15 }]) {
+			const sheet = marked('Draft', over);
+			expect(sheet.match(/<img /gu)).toHaveLength(1);
+			expect(sheet).not.toContain('<svg');
+			expect(layerOf(sheet)).not.toContain('<span');
+			expect(layerOf(sheet)).not.toContain('style=');
+			expect(stylesOf(sheet)).not.toContain('transform');
+			expect(stylesOf(sheet)).not.toContain('rotate');
+			expect(drawingOf(sheet).match(/<svg /gu)).toHaveLength(1);
+		}
+	});
+
+	it('tells the picture the look’s face and the document’s language, as a document of its own needs', () => {
+		const look = { ...lookOf(), fontFamily: '"A&B <C>", serif' };
+		const drawn = (document: ExportDocument): string => drawingOf(exportSheet(document, look, 'a4', 'Draft', styled()));
+		expect(drawn(documentOf(['x\n']))).toContain(' font-family="&quot;A&amp;B &lt;C&gt;&quot;, serif" ');
+		expect(drawn(documentOf(['x\n'], { language: 'zh-CN', script: 'cjk' }))).toContain(
+			'<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="',
+		);
+		expect(drawn(documentOf(['x\n'], { language: null, script: 'kana' }))).toContain(' xml:lang="ja-JP" ');
+		// Where nothing says the language, the picture names none.
+		expect(drawn(documentOf(['x\n'], { language: null }))).toContain('<svg xmlns="http://www.w3.org/2000/svg" width="');
 	});
 
 	it('sets the words as the style says: their size, their ink, and their lean the right way about', () => {
-		const rules = (over: Partial<WatermarkStyle>): string => stylesOf(marked('Draft', over));
-		expect(rules({ size: 40 })).toContain('font-size:40px;line-height:1;');
-		expect(rules({ color: '#ff0000', opacity: 50 })).toContain(`color:${watermarkInk(styled({ color: '#ff0000', opacity: 50 }))};`);
-		expect(rules({ color: '#ff0000', opacity: 50 })).toContain('color:#ff8080;');
-		expect(rules({ opacity: 100 })).toContain('color:#000000;');
+		const drawn = (over: Partial<WatermarkStyle>): string => drawingOf(marked('Draft', over));
+		expect(drawn({ size: 40 })).toContain(' font-size="40" ');
+		expect(drawn({ color: '#ff0000', opacity: 50 })).toContain(`<g fill="${watermarkInk(styled({ color: '#ff0000', opacity: 50 }))}" `);
+		expect(drawn({ color: '#ff0000', opacity: 50 })).toContain('<g fill="#ff8080" ');
+		expect(drawn({ opacity: 100 })).toContain('<g fill="#000000" ');
 		// A page turns clockwise for an angle above nought, and a watermark rises to the right for one.
-		expect(rules({ rotation: 30 })).toContain('rotate(-30deg)');
-		expect(rules({ rotation: -45 })).toContain('rotate(45deg)');
-		expect(rules({ rotation: 90 })).toContain('rotate(-90deg)');
-		expect(rules({ rotation: 0 })).toContain('rotate(0deg)');
+		const leans = (rotation: number): number[] => [...new Set(tilesOf(marked('Draft', { rotation })).map((tile) => tile.lean))];
+		expect(leans(30)).toEqual([-30]);
+		expect(leans(-45)).toEqual([45]);
+		expect(leans(90)).toEqual([-90]);
+		expect(leans(0)).toEqual([0]);
+		expect(drawn({ rotation: 0 })).toContain(' transform="rotate(0 ');
 	});
 
 	it('lays more words the closer they are set and fewer the larger, on the paper the sheet is cut for', () => {
@@ -282,25 +346,47 @@ describe('the marks a sheet carries', () => {
 		expect(count({}, 'a5')).toBeLessThan(count({}, 'a4'));
 		// Never none: words too large for two across still stand once in every row.
 		expect(count({ size: 96, density: 1 }, 'a5')).toBeGreaterThan(0);
-		// A smaller paper's words stand inside its own smaller area.
+		// A smaller paper's words stand inside its own smaller area, and its picture is that area's size.
 		const width = (148 - 2 * 20) * PIXELS_PER_MM;
 		const height = (210 - 2 * 20) * PIXELS_PER_MM;
-		expect(tilesOf(marked('Draft', {}, 'a5')).every((tile) => tile.x < width && tile.y < height)).toBe(true);
+		const small = marked('Draft', {}, 'a5');
+		expect(tilesOf(small).every((tile) => tile.x < width && tile.y < height)).toBe(true);
+		const size = `width="${String(written(width))}" height="${String(written(height))}"`;
+		expect(layerOf(small)).toContain(`<img alt="" ${size} src="`);
+		expect(drawingOf(small)).toContain(` ${size} viewBox="0 0 ${String(written(width))} ${String(written(height))}">`);
 		// Longer words take more room, so fewer of them are laid.
 		expect(tilesOf(marked('Draft copy, do not share')).length).toBeLessThan(count({}));
 	});
 
 	it('says the words as markup carries them, and still can run or load nothing', () => {
-		const sheet = marked('A & <B></div><script>x</script>');
+		const sheet = marked('A & <B></text></svg><script>x</script> "q\' 100%');
 		const words = tilesOf(sheet).map((tile) => tile.words);
-		expect(new Set(words)).toEqual(new Set(['A &amp; &lt;B&gt;&lt;/div&gt;&lt;script&gt;x&lt;/script&gt;']));
-		// The one layer still ends where the sheet ends it.
-		expect(sheet.match(/<div class="water"/gu)).toHaveLength(1);
-		for (const never of ['<script', '<link', '<img', '<iframe', 'url(', '@import', 'http:', 'https:', 'javascript:']) {
+		expect(new Set(words)).toEqual(
+			new Set(['A &amp; &lt;B&gt;&lt;/text&gt;&lt;/svg&gt;&lt;script&gt;x&lt;/script&gt; "q\' 100%']),
+		);
+		// The one drawing still ends where the sheet ends it, and each word where the drawing ends it.
+		expect(drawingOf(sheet).match(/<\/svg>/gu)).toHaveLength(1);
+		expect(drawingOf(sheet).match(/<\/text>/gu)).toHaveLength(words.length);
+		// The page holds its one picture and nothing else that could run or load.
+		expect(sheet.match(/<img /gu)).toHaveLength(1);
+		for (const never of ['<script', '<link', '<iframe', 'url(', '@import', 'http:', 'https:', 'javascript:']) {
 			expect(sheet.toLowerCase(), never).not.toContain(never);
+		}
+		// Nor could the drawing: it names its own kind of markup, and nothing outside itself.
+		const drawing = drawingOf(sheet).toLowerCase();
+		expect(drawing.match(/https?:/gu)).toEqual(['http:']);
+		expect(drawing).toContain('<svg xmlns="http://www.w3.org/2000/svg" ');
+		for (const never of ['<script', '<image', '<use', '<foreignobject', '<style', 'href', 'url(', '@import', 'javascript:']) {
+			expect(drawing, never).not.toContain(never);
 		}
 		// Words of another writing are said as they are.
 		expect(tilesOf(marked('初稿 · 请勿外传'))[0]?.words).toBe('初稿 · 请勿外传');
+	});
+
+	it('leaves out of the words what no markup can carry, so the picture can still be read', () => {
+		// One such letter would leave the print a picture it cannot read, and half of a pair alone has no address.
+		const sheet = marked('Dra\u0001ft\uD800 \uFFFE1');
+		expect(new Set(tilesOf(sheet).map((tile) => tile.words))).toEqual(new Set(['Draft 1']));
 	});
 });
 

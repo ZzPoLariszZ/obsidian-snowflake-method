@@ -22,7 +22,8 @@
  *   is named twice among the bookmarks. The print clips each page at the
  *   same edges already, so the clip cuts nothing that was not cut.
  * - Nothing on it can run or be fetched. It carries no script, and its own
- *   policy forbids everything but the styles it holds.
+ *   policy forbids everything but the styles it holds and, where it has a
+ *   watermark, the one picture it carries inside itself.
  *
  * A sheet may carry two marks. A watermark is a layer that stays where it
  * is while the text runs on, which the print draws again on every page: it
@@ -59,8 +60,11 @@ import {
 } from './export-marks';
 import type { ExportBlock, ExportLine, ExportRun } from './export-prose';
 
-/** A length of the look as the sheet's styles say it, to a thousandth of a pixel. */
-const px = (value: number): string => `${String(Math.round(value * 1000) / 1000)}px`;
+/** A length as the sheet writes it, to a thousandth of a pixel. */
+const figure = (value: number): string => String(Math.round(value * 1000) / 1000);
+
+/** A length of the look as the sheet's styles say it. */
+const px = (value: number): string => `${figure(value)}px`;
 
 /**
  * A value as it stands in the sheet's own style element. Nothing in a
@@ -141,43 +145,86 @@ const PRINT_FOOT = 20.5;
  * page, each set by its middle and leaning. A sheet cannot ask how wide
  * its words will stand, so they are laid by a judgement of it. The layer
  * says nothing to a reader that reads the file aloud.
+ *
+ * The words are one drawing, and the layer shows it as a picture whose
+ * address is the drawing itself. Two plainer ways fail in the print, which
+ * draws the layer again on every page:
+ *
+ * - A box of the page a word, each turned. The time such boxes take grows
+ *   with the square of the pages: 45 words took eight seconds over 190
+ *   pages, and over 390 pages no file came at all.
+ * - The drawing set in the page as it is. The print draws that on the
+ *   first page and on no other.
+ *
+ * A picture costs each page the same: 1150 pages print in a second and a
+ * half, much as they do with no watermark. A picture is a document of its
+ * own, so it is told the look's font and the document's language itself,
+ * and it can neither run nor fetch a thing.
  */
-function watermarkMarkup(watermark: string, style: WatermarkStyle, paper: ExportPaper): string {
+function watermarkMarkup(
+	watermark: string,
+	style: WatermarkStyle,
+	paper: ExportPaper,
+	look: ExportLook,
+	language: string | null,
+): string {
 	if (watermark.length === 0) return '';
 	const sheet = PAPER_SHEETS[paper];
 	const width = (sheet.width - 2 * sheet.margin) * PIXELS_PER_MM;
 	const height = (sheet.height - 2 * sheet.margin) * PIXELS_PER_MM;
 	const words = markupText(watermark);
+	// A page turns clockwise for a positive angle, and a watermark leans
+	// up to the right for one, so the angle is told the other way about.
+	const lean = String(-style.rotation);
 	const tiles = watermarkPageTiles(markWidth(watermark) * style.size, style, width, height)
-		.map((tile) => `<span style="left:${px(tile.x)};top:${px(tile.y)}">${words}</span>`)
+		.map((tile) => {
+			const x = figure(tile.x);
+			const y = figure(tile.y);
+			return `<text x="${x}" y="${y}" transform="rotate(${lean} ${x} ${y})">${words}</text>`;
+		})
 		.join('');
-	return `<div class="water" aria-hidden="true">${tiles}</div>`;
+	const size = `width="${figure(width)}" height="${figure(height)}"`;
+	const drawing =
+		`<svg xmlns="http://www.w3.org/2000/svg"${language === null ? '' : ` xml:lang="${markupAttribute(language)}"`} ` +
+		// The frame as well as the size, so the drawing fills its picture.
+		`${size} viewBox="0 0 ${figure(width)} ${figure(height)}">` +
+		// A word stands by its middle, across and down, where it is put,
+		// in the ink its color and opacity mix to.
+		`<g fill="${watermarkInk(style)}" font-family="${markupAttribute(look.fontFamily)}" ` +
+		`font-size="${figure(style.size)}" text-anchor="middle" dominant-baseline="central">${tiles}</g></svg>`;
+	return (
+		`<div class="water" aria-hidden="true">` +
+		`<img alt="" ${size} src="data:image/svg+xml,${encodeURIComponent(drawing)}"></div>`
+	);
 }
 
 /**
  * A print darkens pale words, so they can be read on paper whatever they
- * stood on. A mark is pale on purpose, so it asks to be printed as it is.
+ * stood on. The foot's line is pale on purpose, so it asks to be printed
+ * as it is.
  */
 const PRINT_AS_SET = '-webkit-print-color-adjust:exact;print-color-adjust:exact';
 
 /**
  * The styles of the watermark's layer, and of the text that stands over
- * it. A page turns clockwise for a positive angle, and a watermark leans
- * up to the right for one, so the angle is told the other way about.
+ * it. The layer stays put, so every page draws it, and the text is raised,
+ * so it is drawn after the layer and stands over it. The print leaves a
+ * picture's ink as it is, so a watermark's needs no rule to keep it pale.
  */
-function watermarkStyles(style: WatermarkStyle): string {
-	return (
-		// The layer stays put, so every page draws it, and the text is
-		// raised, so it is drawn after the layer and stands over it.
-		'.water{position:fixed;top:0;right:0;bottom:0;left:0;overflow:hidden}' +
-		`.water span{position:absolute;white-space:nowrap;color:${watermarkInk(style)};${PRINT_AS_SET};` +
-		`font-size:${px(style.size)};line-height:1;font-weight:400;font-style:normal;` +
-		`transform:translate(-50%,-50%) rotate(${String(-style.rotation)}deg)}` +
-		'main{position:relative}'
-	);
+const WATERMARK_STYLES =
+	'.water{position:fixed;top:0;right:0;bottom:0;left:0;overflow:hidden}' +
+	'.water img{display:block}' +
+	'main{position:relative}';
+
+/**
+ * What the sheet may hold, as its own policy says it: the styles inside
+ * it, and with a watermark a picture whose address is the picture itself.
+ */
+function sheetPolicy(watermarked: boolean): string {
+	return `default-src 'none'; style-src 'unsafe-inline'${watermarked ? '; img-src data:' : ''}`;
 }
 
-function sheetStyles(look: ExportLook, paper: ExportPaper, water: WatermarkStyle | null): string {
+function sheetStyles(look: ExportLook, paper: ExportPaper, watermarked: boolean): string {
 	const sheet = PAPER_SHEETS[paper];
 	// Under a heading the page keeps the heading's own room, and the
 	// paragraph below keeps its gap above itself. The two fall into one
@@ -211,7 +258,7 @@ function sheetStyles(look: ExportLook, paper: ExportPaper, water: WatermarkStyle
 		'.top{margin-top:0}.fresh{break-before:page}' +
 		'.mark{text-align:center}.mark::before{content:none}' +
 		`.blank{height:${px(look.lineHeight)}}` +
-		(water === null ? '' : watermarkStyles(water))
+		(watermarked ? WATERMARK_STYLES : '')
 	);
 }
 
@@ -228,13 +275,14 @@ export function exportSheet(
 	style: WatermarkStyle = DEFAULT_WATERMARK_STYLE,
 ): string {
 	const language = exportLanguageTag(document.language, document.script);
-	const water = watermarkMarkup(watermark, style, paper);
+	const water = watermarkMarkup(watermark, style, paper, look, language);
+	const watermarked = water.length > 0;
 	return (
 		`<!DOCTYPE html><html${language === null ? '' : ` lang="${markupAttribute(language)}"`}><head>` +
 		'<meta charset="utf-8">' +
-		'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' +
+		`<meta http-equiv="Content-Security-Policy" content="${sheetPolicy(watermarked)}">` +
 		`<title>${markupText(document.title)}</title>` +
-		`<style>${sheetStyles(look, paper, water.length > 0 ? style : null)}</style></head>` +
+		`<style>${sheetStyles(look, paper, watermarked)}</style></head>` +
 		`<body>${water}<main>${bodyMarkup(document)}</main></body></html>`
 	);
 }
