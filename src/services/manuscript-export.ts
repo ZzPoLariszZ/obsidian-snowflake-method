@@ -14,7 +14,6 @@ import {
   joinChapters,
   layoutFor,
   safeFileName,
-  separatorFor,
   type DocumentType,
   type ExportDocument,
   type ExportFormat,
@@ -57,18 +56,6 @@ export type ManuscriptExportScope =
   | { kind: "manuscript" }
   | { kind: "segment"; path: string }
   | { kind: "passage"; name: (number: number) => string; text: string };
-
-/**
- * The options as someone who writes plain files alone is told them: a
- * dressed format reads as plain text, and a new page as the blank line
- * plain text has in its place.
- */
-export function plainExportOptions(
-  options: ManuscriptExportOptions,
-): ManuscriptExportOptions {
-  const format = isPlainExportFormat(options.format) ? options.format : "txt";
-  return { ...options, format, separator: separatorFor(format, options.separator) };
-}
 
 interface ExportTargetPlace {
   path: string;

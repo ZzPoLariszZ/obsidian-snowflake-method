@@ -4789,10 +4789,20 @@ paths:
       tags: [Manuscript]
       summary: Export the manuscript to a file
       description: |
-        Writes the manuscript, or one of its notes, as plain text or
-        Markdown into the folder the author keeps exports in, or a folder below
-        it. What the call leaves out is taken from the author's own export
-        settings. The manuscript itself is not changed.
+        Writes the manuscript, or one of its notes, into the folder the author
+        keeps exports in, or a folder below it: as plain text or Markdown, as
+        a Word document, as a PDF, or as pictures. What the call leaves out is
+        taken from the author's own export settings. The manuscript itself is
+        not changed.
+
+        A Word document, a PDF and a picture wear the dress of the manuscript's
+        page, which `page.appearance` in the settings tells and sets. They keep
+        headings, bold and italic, and say everything else as plain text does.
+        A picture is always written a note at a time, and a note too tall to
+        draw in one is cut between two paragraphs into numbered pictures. A
+        PDF is printed by the desktop's own shell. Where that cannot be
+        reached the call is refused with `format-unavailable`, which names the
+        `format`, and nothing is written.
 
         A file that already stands where one would be written is left alone and
         the call refused, unless it says `overwrite`.
@@ -4803,7 +4813,7 @@ paths:
       x-snowflake-access: write
       x-snowflake-availability: { status: available, round: 4 }
       x-snowflake-tier: advanced
-      x-snowflake-errors: [not-found, ambiguous-project, invalid-managed-document, read-only, project-archived, path-conflict]
+      x-snowflake-errors: [not-found, ambiguous-project, invalid-managed-document, read-only, project-archived, path-conflict, format-unavailable]
       requestBody:
         required: true
         content:
@@ -11249,22 +11259,39 @@ components:
           description: A folder below the author's export folder to write into, named from inside it. Left out, the export folder itself.
         format:
           type: string
-          enum: [md, txt]
-          description: The ending of the files' names. The text is the same in both.
+          enum: [md, txt, docx, pdf, png]
+          description: |
+            The kind of file. `md` and `txt` hold the same plain text under two
+            endings. `docx` is a Word document, `pdf` a PDF and `png` pictures.
         layout:
           type: string
           enum: [single, folder]
-          description: One file for the whole manuscript, or one file a note in a folder.
+          description: |
+            One file for the whole manuscript, or one file a note in a folder.
+            Pictures are written a note at a time whatever this says.
         separator:
           type: string
-          enum: [blank, rule, asterisks]
-          description: What stands between two notes in a single file.
+          enum: [blank, rule, asterisks, page]
+          description: |
+            What stands between two notes in a single file. `page` begins each
+            note on a new page of a Word document or a PDF, and is read as
+            `blank` in plain text and Markdown.
         indent:
           type: boolean
-          description: Whether each paragraph begins with the indent of the project's language.
+          description: |
+            Whether each paragraph begins with the indent of the project's
+            language, in plain text and Markdown. The other formats take their
+            indent from the page's dress.
         paragraphSpacing:
           type: boolean
-          description: Whether the blank lines between paragraphs are kept.
+          description: |
+            Whether the blank lines between paragraphs are kept, in plain text
+            and Markdown. The other formats take their spacing from the page's
+            dress.
+        paper:
+          type: string
+          enum: [a4, letter, a5, b5]
+          description: The paper a Word document or a PDF is laid out for.
         overwrite:
           type: boolean
           default: false
@@ -11415,7 +11442,7 @@ components:
         export:
           type: object
           description: How the manuscript is exported where a call does not say.
-          required: [folder, format, layout, separator, indent, paragraphSpacing]
+          required: [folder, format, layout, separator, indent, paragraphSpacing, paper]
           additionalProperties: false
           properties:
             folder:
@@ -11423,17 +11450,21 @@ components:
               description: The folder exports go into, as a path in the vault.
             format:
               type: string
-              enum: [md, txt]
+              enum: [md, txt, docx, pdf, png]
             layout:
               type: string
               enum: [single, folder]
             separator:
               type: string
-              enum: [blank, rule, asterisks]
+              enum: [blank, rule, asterisks, page]
             indent:
               type: boolean
             paragraphSpacing:
               type: boolean
+            paper:
+              type: string
+              enum: [a4, letter, a5, b5]
+              description: The paper a Word document or a PDF is laid out for.
 
     SettingsPatch:
       type: object
@@ -11978,6 +12009,9 @@ x-snowflake-problems:
   session-on-break:
     status: 409
     title: The session is in a break that ends by itself.
+  format-unavailable:
+    status: 409
+    title: This device cannot make a file of that format.
   internal-error:
     status: 500
     title: The operation failed.

@@ -47,13 +47,13 @@ describe('what the plugin hangs on the app as it starts', () => {
 		);
 	});
 
-	it('draws the dressed exports, and tells a caller the author\u2019s choices as plain text keeps them', () => {
+	it('draws the dressed exports, and tells a caller the author\u2019s choices as they stand', () => {
 		// The service says what stands in a Word file and never touches a
 		// window: without this line every such export is refused.
 		expect(main).toContain('this.projects.exporter.rich = this.richExportPort();');
-		// The local API writes plain files alone, and its contract names no
-		// other format: what it is told must never be one.
-		expect(main).toContain('exportDefaults: () => plainExportOptions(this.exportOptions()),');
+		// The local API writes every format the plugin does, so a call that
+		// names none is told the author's own, whichever it is.
+		expect(main).toContain('exportDefaults: () => this.exportOptions(),');
 		// What prints a PDF is asked for at each export and not kept, so a
 		// phone answers that it has none, and a print that gave no file is
 		// a failure the author is told of, never an empty file.

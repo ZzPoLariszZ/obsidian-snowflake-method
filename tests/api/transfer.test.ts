@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { exportLineText, type ExportDocument } from '../../src/domain';
 import { seedBoards } from './helpers/golden-boards';
 import { CHAPTER_ONE, createGolden, faults, vaultState, type Golden } from './helpers/golden-project';
 
@@ -115,6 +116,31 @@ describe('things copied in from another project', () => {
 
 describe('the manuscript written out to a file', () => {
 	const text = (golden: Golden, path: string): string => golden.host.environment.fakeVault.contents.get(path) ?? '';
+	const binary = (golden: Golden, path: string): string =>
+		new TextDecoder().decode(golden.host.environment.fakeVault.binaryContents.get(path) ?? new ArrayBuffer(0));
+	const bytes = (words: string): ArrayBuffer => new TextEncoder().encode(words).buffer;
+	/**
+	 * Gives the golden project's exporter something to draw with, as the
+	 * plugin does at load: each file says what it is, whose, on which paper
+	 * and with what between its notes. A note is one picture unless `cut`
+	 * says more. Returns every document handed over for a file, in order.
+	 */
+	const dressed = (golden: Golden, cut: Record<string, number> = {}, prints = true): ExportDocument[] => {
+		const drawn: ExportDocument[] = [];
+		const file = (kind: string) => async (document: ExportDocument, paper: string): Promise<ArrayBuffer> => {
+			drawn.push(document);
+			return bytes(`${kind} ${document.title} ${paper} ${document.separator}`);
+		};
+		golden.host.projects.exporter.rich = {
+			word: file('word'),
+			pdf: prints ? file('pdf') : null,
+			images: {
+				count: async (document) => cut[document.title] ?? 1,
+				draw: async (document, index, count) => bytes(`picture ${document.title} ${String(index + 1)} of ${String(count)}`),
+			},
+		};
+		return drawn;
+	};
 
 	it('goes into the author’s export folder as the author has exports laid out, and writes over nothing unasked', async () => {
 		const golden = await createGolden();
@@ -133,32 +159,79 @@ describe('the manuscript written out to a file', () => {
 		expect(golden.host.editors.filter((line) => line.startsWith('release'))).toEqual([]);
 	});
 
-	it('writes plain text where the author exports as Word, a blank line where theirs is a new page', async () => {
+	it('writes a Word file, a PDF or pictures where the author exports so, and where the call says so', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		const drawn = dressed(golden);
+		golden.host.state.exporting = { ...golden.host.state.exporting, format: 'docx', separator: 'page', paper: 'b5' };
+		// The settings are told as they stand, the paper among them.
+		const told = bodyOf((await ok(golden, 'getSettings', {}))['export']);
+		expect([told['format'], told['separator'], told['paper']]).toEqual(['docx', 'page', 'b5']);
+		// A call that names nothing gets the author's own: one Word file, each note on a new page, on the author's paper.
+		expect(await ok(golden, 'exportManuscript', P, {})).toEqual({ written: [`${EXPORTS}/North Wind.docx`], unchanged: [] });
+		expect(binary(golden, `${EXPORTS}/North Wind.docx`)).toBe('word North Wind b5 page');
+		// A file that stands is written over only when asked, and nothing is drawn for a call refused.
+		const before = drawn.length;
+		const standing = await golden.call('exportManuscript', P, { body: {} });
+		expect([refusal(standing), faults(standing), drawn.length]).toEqual([[409, 'path-conflict'], [], before]);
+		// A caller that names a format and a paper of its own gets them.
+		expect(await ok(golden, 'exportManuscript', P, { format: 'pdf', paper: 'letter', separator: 'rule' })).toEqual({
+			written: [`${EXPORTS}/North Wind.pdf`],
+			unchanged: [],
+		});
+		expect(binary(golden, `${EXPORTS}/North Wind.pdf`)).toBe('pdf North Wind letter rule');
+		// One note of it, in a folder below.
+		expect(await ok(golden, 'exportManuscript', P, { note: FIRST, format: 'docx', folder: 'drafts' })).toEqual({
+			written: [`${EXPORTS}/drafts/North Wind/Chapter 1.docx`],
+			unchanged: [],
+		});
+		// The words drawn are the notes' own, read as the plain export reads them.
+		const whole = drawn[0]?.notes.flatMap((note) => note.blocks.flatMap((block) => block.lines.map(exportLineText))) ?? [];
+		expect([whole.includes('The clock stopped at midnight.'), whole.includes('Nobody asked why.')]).toEqual([true, true]);
+	});
+
+	it('writes pictures a note at a time, a tall note as numbered pictures, whatever layout is asked', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		dressed(golden, { 'Chapter 2': 2 });
+		const done = await ok(golden, 'exportManuscript', P, { format: 'png', layout: 'single' });
+		const written = done['written'] as string[];
+		expect(written.every((path) => path.startsWith(`${EXPORTS}/North Wind/`) && path.endsWith('.png'))).toBe(true);
+		expect(written.filter((path) => path.includes('Chapter 1'))).toHaveLength(1);
+		const second = written.filter((path) => path.includes('Chapter 2'));
+		expect(second).toHaveLength(2);
+		expect(second.map((path) => binary(golden, path))).toEqual(['picture Chapter 2 1 of 2', 'picture Chapter 2 2 of 2']);
+		expect(faults(await golden.call('exportManuscript', P, { body: { format: 'png', overwrite: true } }))).toEqual([]);
+	});
+
+	it('reads a new page as a blank line in plain text, and keeps the two plain choices for plain text alone', async () => {
 		const golden = await createGolden();
 		const P = { projectId: golden.project.id };
 		golden.host.state.exporting = { ...golden.host.state.exporting, format: 'docx', separator: 'page' };
-		// The contract names two formats and three separators, and the settings are told inside it.
-		const told = bodyOf((await ok(golden, 'getSettings', {}))['export']);
-		expect([told['format'], told['separator']]).toEqual(['txt', 'blank']);
-		expect(await ok(golden, 'exportManuscript', P, {})).toEqual({ written: [`${EXPORTS}/North Wind.txt`], unchanged: [] });
-		const whole = text(golden, `${EXPORTS}/North Wind.txt`);
-		expect([whole.includes('The clock stopped at midnight.'), whole.includes('Nobody asked why.')]).toEqual([true, true]);
-		// A caller that names a format of its own still gets it.
-		expect(await ok(golden, 'exportManuscript', P, { format: 'md', separator: 'rule' })).toEqual({
-			written: [`${EXPORTS}/North Wind.md`],
-			unchanged: [],
-		});
-		expect(text(golden, `${EXPORTS}/North Wind.md`)).toContain('----------');
-		// A PDF is told as plain text too, and no caller may name it.
-		golden.host.state.exporting = { ...golden.host.state.exporting, format: 'pdf', separator: 'page' };
-		const printed = bodyOf((await ok(golden, 'getSettings', {}))['export']);
-		expect([printed['format'], printed['separator']]).toEqual(['txt', 'blank']);
-		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'pdf' } }))).toEqual([400, 'invalid-request']);
-		// Pictures likewise, and the layout chosen for the other files is told as it stands.
-		golden.host.state.exporting = { ...golden.host.state.exporting, format: 'png', separator: 'rule' };
-		const pictured = bodyOf((await ok(golden, 'getSettings', {}))['export']);
-		expect([pictured['format'], pictured['separator'], pictured['layout']]).toEqual(['txt', 'rule', 'single']);
-		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'png' } }))).toEqual([400, 'invalid-request']);
+		expect(await ok(golden, 'exportManuscript', P, { format: 'md' })).toEqual({ written: [`${EXPORTS}/North Wind.md`], unchanged: [] });
+		const whole = text(golden, `${EXPORTS}/North Wind.md`);
+		expect([whole.includes('The clock stopped at midnight.'), whole.includes('Nobody asked why.'), whole.includes('----------')]).toEqual([true, true, false]);
+		expect(await ok(golden, 'exportManuscript', P, { format: 'txt', separator: 'rule' })).toEqual({ written: [`${EXPORTS}/North Wind.txt`], unchanged: [] });
+		expect(text(golden, `${EXPORTS}/North Wind.txt`)).toContain('----------');
+	});
+
+	it('is refused a format nothing here can make, with the format named and nothing written', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		const before = vaultState(golden.host);
+		// A desktop whose shell cannot be reached prints nothing, and still writes Word.
+		dressed(golden, {}, false);
+		const unprinted = await golden.call('exportManuscript', P, { body: { format: 'pdf' } });
+		expect([refusal(unprinted), faults(unprinted), bodyOf(unprinted.body)['format']]).toEqual([[409, 'format-unavailable'], [], 'pdf']);
+		// The author's own choice is refused the same way where a call names none.
+		golden.host.state.exporting = { ...golden.host.state.exporting, format: 'pdf' };
+		const fallen = await golden.call('exportManuscript', P, { body: {} });
+		expect([refusal(fallen), bodyOf(fallen.body)['format']]).toEqual([[409, 'format-unavailable'], 'pdf']);
+		expect(vaultState(golden.host)).toEqual(before);
+		expect(await ok(golden, 'exportManuscript', P, { format: 'docx' })).toEqual({ written: [`${EXPORTS}/North Wind.docx`], unchanged: [] });
+		// A format the contract does not name is no call at all.
+		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'rtf' } }))).toEqual([400, 'invalid-request']);
+		expect(refusal(await golden.call('exportManuscript', P, { body: { paper: 'a3' } }))).toEqual([400, 'invalid-request']);
 	});
 
 	it('writes one note, or a file a note, in a folder below the export folder', async () => {
@@ -183,7 +256,7 @@ describe('the manuscript written out to a file', () => {
 			expect(refusal(await golden.call('exportManuscript', P, { body: { folder } })), folder).toEqual([400, 'invalid-request']);
 		}
 		expect(refusal(await golden.call('exportManuscript', P, { body: { note: '50_Manuscript/Nowhere.md' } }))).toEqual([400, 'invalid-request']);
-		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'docx' } }))).toEqual([400, 'invalid-request']);
+		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'html' } }))).toEqual([400, 'invalid-request']);
 		golden.host.state.exporting = { ...golden.host.state.exporting, folder: `${golden.project.rootPath}/80_Material` };
 		expect(refusal(await golden.call('exportManuscript', P, { body: {} }))).toEqual([400, 'invalid-request']);
 		expect(vaultState(golden.host)).toEqual(before);

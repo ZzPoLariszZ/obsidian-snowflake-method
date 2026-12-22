@@ -19,7 +19,6 @@ import {
 	WritingSessionService,
 	entitiesOf,
 	isStickyNotePath,
-	plainExportOptions,
 	toWikiLink,
 	type ManuscriptExportOptions,
 	type NoteCountOptions,
@@ -333,8 +332,7 @@ export function createFakeHost(start: Partial<FakeHost['state']> = {}): FakeHost
 				history.endImport(landed);
 			}
 		},
-		// As the plugin's own host tells them: the author's choices as plain text keeps them.
-		exportDefaults: () => plainExportOptions(state.exporting),
+		exportDefaults: () => state.exporting,
 		settings: () => ({
 			counting: state.counting,
 			chapterNumbering: state.numbering.style,

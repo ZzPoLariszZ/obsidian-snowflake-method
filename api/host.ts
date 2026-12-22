@@ -211,8 +211,9 @@ export interface ApiHost {
 	importing(run: () => Promise<ImportReport>): Promise<ImportReport>;
 	/**
 	 * How the author has the manuscript exported: the folder exports go
-	 * into, the kind of file, and how the text is laid out. A call that
-	 * leaves one of them out gets the author's own.
+	 * into, the kind of file, how the text is laid out, and the paper a
+	 * Word file or a PDF is cut for. A call that leaves one of them out
+	 * gets the author's own.
 	 */
 	exportDefaults(): ManuscriptExportOptions;
 	/** The words an exported canvas carries that no author wrote, in the project's language, as the boards themselves say them. */

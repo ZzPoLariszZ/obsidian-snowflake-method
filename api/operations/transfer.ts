@@ -9,12 +9,14 @@ import {
 	type EntityKindId,
 	type ExportFormat,
 	type ExportLayout,
+	type ExportPaper,
 	type ExportSeparator,
 	type GalleryDraft,
 	type ImportInspection,
 	type ImportPart,
 } from '../../src/domain';
 import {
+	ExportFormatUnavailableError,
 	ExportIntoManuscriptError,
 	ExportOverSourceError,
 	ImportRefusedError,
@@ -245,7 +247,7 @@ export const transferOperations: OperationGroup = {
 			separator: typeof body['separator'] === 'string' ? (body['separator'] as ExportSeparator) : settings.separator,
 			indent: typeof body['indent'] === 'boolean' ? body['indent'] : settings.indent,
 			paragraphSpacing: typeof body['paragraphSpacing'] === 'boolean' ? body['paragraphSpacing'] : settings.paragraphSpacing,
-			paper: settings.paper,
+			paper: typeof body['paper'] === 'string' ? (body['paper'] as ExportPaper) : settings.paper,
 		};
 		const segments = await context.host.projects.manuscript.listSegmentsFromFiles(project);
 		const scope: ManuscriptExportScope =
@@ -260,6 +262,13 @@ export const transferOperations: OperationGroup = {
 				throw misfit('/folder', "The author's export folder lies inside the project, where a file written would be read as one of its notes. The author sets the folder in the plugin's settings.");
 			}
 			if (error instanceof ExportOverSourceError) throw misfit('/note', 'The export of that note would be written over the note itself.');
+			if (error instanceof ExportFormatUnavailableError) {
+				throw new ApiError(
+					'format-unavailable',
+					"This device cannot make a file of that format now. A PDF is printed by the desktop's own shell, which could not be reached. Name another format, or ask again.",
+					{ format: error.format },
+				);
+			}
 			throw error;
 		}
 		// The author may keep exports beside the projects or above them, and a folder below theirs can then

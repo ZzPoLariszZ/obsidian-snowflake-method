@@ -12,7 +12,6 @@ import {
   ExportIntoManuscriptError,
   ExportOverSourceError,
   SnowflakeProjectService,
-  plainExportOptions,
   projectExportRoot,
   type ManuscriptExportOptions,
   type ManuscriptExportTarget,
@@ -821,52 +820,5 @@ describe("ManuscriptExportService, dressed formats", () => {
     // Kept whole with nothing to squeeze it, so the words can be read where they stand.
     expect(text).toContain("First </w:t>");
     expect(text).toContain("<w:pageBreakBefore/>");
-  });
-});
-
-describe("the options a writer of plain files is told", () => {
-  const options: ManuscriptExportOptions = {
-    folder: "Out",
-    format: "docx",
-    indent: false,
-    paragraphSpacing: true,
-    layout: "folder",
-    separator: "page",
-    paper: "a4",
-  };
-
-  it("reads a dressed format as plain text and a new page as a blank line, and keeps the rest", () => {
-    expect(plainExportOptions(options)).toEqual({
-      folder: "Out",
-      format: "txt",
-      indent: false,
-      paragraphSpacing: true,
-      layout: "folder",
-      separator: "blank",
-      paper: "a4",
-    });
-    const plain: ManuscriptExportOptions = { ...options, format: "md", separator: "asterisks" };
-    expect(plainExportOptions(plain)).toEqual(plain);
-    // Pictures read as plain text too, in the layout chosen for the files that have one.
-    expect(plainExportOptions({ ...options, format: "png", layout: "single", separator: "rule" })).toEqual({
-      folder: "Out",
-      format: "txt",
-      indent: false,
-      paragraphSpacing: true,
-      layout: "single",
-      separator: "rule",
-      paper: "a4",
-    });
-    // Markdown asked for a new page is told the blank line too.
-    expect(plainExportOptions({ ...options, format: "md" }).separator).toBe("blank");
-    expect(plainExportOptions({ ...options, separator: "rule" })).toMatchObject({
-      format: "txt",
-      separator: "rule",
-    });
-    // A PDF is no plain file either.
-    expect(plainExportOptions({ ...options, format: "pdf" })).toMatchObject({
-      format: "txt",
-      separator: "blank",
-    });
   });
 });

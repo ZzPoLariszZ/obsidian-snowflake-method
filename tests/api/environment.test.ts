@@ -50,7 +50,7 @@ describe('the author’s settings', () => {
 				},
 				marks: { mentions: 'off', sensitiveWords: true, dialogue: 'off', customHighlights: true },
 			},
-			export: { folder: 'Snowflake Projects/Snowflake Export', format: 'txt', layout: 'single', separator: 'blank', indent: true, paragraphSpacing: false },
+			export: { folder: 'Snowflake Projects/Snowflake Export', format: 'txt', layout: 'single', separator: 'blank', indent: true, paragraphSpacing: false, paper: 'a4' },
 		});
 		expect(vaultState(golden.host)).toEqual(before);
 		expect(refusal(await golden.call('updateSettings', {}, { body: { sessionScope: 'manuscript' } }))).toEqual([403, 'access-denied']);

@@ -63,6 +63,7 @@ export function settingsOf(settings: AuthorSettings, exporting: ManuscriptExport
 			separator: exporting.separator,
 			indent: exporting.indent,
 			paragraphSpacing: exporting.paragraphSpacing,
+			paper: exporting.paper,
 		},
 	};
 }

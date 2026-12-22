@@ -235,7 +235,6 @@ import {
 	ExportIntoManuscriptError,
 	ExportOverSourceError,
 	deflateRaw,
-	plainExportOptions,
 	projectExportRoot,
 	type ManuscriptExportOptions,
 	type RichExportPort,
@@ -6143,9 +6142,7 @@ export default class SnowflakeMethodPlugin
 				});
 				return report;
 			},
-			// A caller writes plain files alone, so it is told the author's
-			// choices as plain text keeps them.
-			exportDefaults: () => plainExportOptions(this.exportOptions()),
+			exportDefaults: () => this.exportOptions(),
 			settings: () => this.settingsForCaller(),
 			changeSettings: (change) => this.changeSettingsForCaller(change),
 			startSession: (project, start) => this.startSessionForCaller(project, start),
