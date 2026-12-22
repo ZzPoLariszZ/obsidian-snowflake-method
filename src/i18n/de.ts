@@ -2586,7 +2586,6 @@ export const de = (): Readonly<Record<TranslationKey, string>> => ({
 	'modal.exportPreview.preview': 'Vorschau',
 	'modal.exportPreview.drawing': 'Vorschau wird erstellt…',
 	'modal.exportPreview.failed': 'Die Vorschau konnte nicht erstellt werden.',
-	'modal.exportPreview.first': 'Vorschau von „{note}“, der ersten von {count} Notizen.',
 	'modal.exportImage.title': 'Als Bild exportieren',
 	'modal.exportImage.height': 'Bildhöhe (px)',
 	'modal.exportImage.caption': 'Bild {index} von {count} · {width} × {height} px',

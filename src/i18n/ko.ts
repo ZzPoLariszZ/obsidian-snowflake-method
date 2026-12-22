@@ -2572,7 +2572,6 @@ export const ko = (): Readonly<Record<TranslationKey, string>> => ({
 	'modal.exportPreview.preview': '미리보기',
 	'modal.exportPreview.drawing': '미리보기를 만드는 중…',
 	'modal.exportPreview.failed': '미리보기를 만들 수 없습니다.',
-	'modal.exportPreview.first': '노트 {count}개 중 첫 번째인 “{note}”의 미리보기입니다.',
 	'modal.exportImage.title': '이미지로 내보내기',
 	'modal.exportImage.height': '이미지 높이(px)',
 	'modal.exportImage.caption': '이미지 {index}/{count} · {width} × {height} px',

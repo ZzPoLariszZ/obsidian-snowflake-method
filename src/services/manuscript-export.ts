@@ -423,17 +423,7 @@ export class ManuscriptExportService {
     }
     if (project === null) return { targets: [] };
     const title = safeFileName(project.title);
-    const listed: { path: string; note: ExportNote }[] = [];
-    for (const segment of await this.manuscript.listSegments(project)) {
-      const content = await this.manuscript.readSegment(segment.path);
-      listed.push({
-        path: segment.path,
-        note: {
-          title: segment.title,
-          blocks: exportBlocks(content.body, pluginWrittenRanges(content.body, "draft")),
-        },
-      });
-    }
+    const listed = await this.listedNotes(project);
     if (layoutFor(options.format, options.layout) === "single") {
       const written = listed
         .map((entry) => entry.note)
@@ -492,51 +482,58 @@ export class ManuscriptExportService {
     };
   }
 
+  /** Every note of a project's manuscript in reading order, each as its blocks, whether or not it says anything. */
+  private async listedNotes(project: ProjectRef): Promise<{ path: string; note: ExportNote }[]> {
+    const listed: { path: string; note: ExportNote }[] = [];
+    for (const segment of await this.manuscript.listSegments(project)) {
+      const content = await this.manuscript.readSegment(segment.path);
+      listed.push({
+        path: segment.path,
+        note: {
+          title: segment.title,
+          blocks: exportBlocks(content.body, pluginWrittenRanges(content.body, "draft")),
+        },
+      });
+    }
+    return listed;
+  }
+
   /**
-   * The first note an export of pictures would draw, as the document it is
-   * drawn from, with how many notes the export draws in all: what is shown
-   * to the author before anything is written. Null where there is nothing
-   * to draw. A manuscript's pictures are a note each, so its first note
-   * with any text stands for it.
+   * The documents a dressed export would draw, in their order, each as it
+   * is handed to whoever draws it: what is shown to the author before
+   * anything is written. A note on its own or a passage is one. A
+   * manuscript is one document of all its notes where the format and the
+   * layout keep it in one file, and otherwise a document for each note.
+   * A note that says nothing is in none, and where nothing is said at all
+   * there is no document.
    */
-  async sample(
+  async shown(
     project: ProjectRef | null,
     scope: ManuscriptExportScope,
-  ): Promise<{ shown: ExportDocument; notes: number } | null> {
+    options: Pick<ManuscriptExportOptions, "format" | "layout" | "separator">,
+  ): Promise<ExportDocument[]> {
     if (scope.kind === "segment") {
       const { body, kind } = await this.noteBody(scope.path);
       const blocks = exportBlocks(body, pluginWrittenRanges(body, kind));
-      if (blocks.length === 0) return null;
+      if (blocks.length === 0) return [];
       const title = fileStem(normalizePath(scope.path));
-      return {
-        shown: this.documentFor(project, title, [{ title, blocks }], body, "blank"),
-        notes: 1,
-      };
+      return [this.documentFor(project, title, [{ title, blocks }], body, "blank")];
     }
     if (scope.kind === "passage") {
       const blocks = exportBlocks(scope.text, []);
-      if (blocks.length === 0) return null;
+      if (blocks.length === 0) return [];
       const title = scope.name(1);
-      return {
-        shown: this.documentFor(project, title, [{ title, blocks }], scope.text, "blank"),
-        notes: 1,
-      };
+      return [this.documentFor(project, title, [{ title, blocks }], scope.text, "blank")];
     }
-    if (project === null) return null;
-    let first: ExportNote | null = null;
-    let notes = 0;
-    for (const segment of await this.manuscript.listSegments(project)) {
-      const content = await this.manuscript.readSegment(segment.path);
-      const blocks = exportBlocks(content.body, pluginWrittenRanges(content.body, "draft"));
-      if (blocks.length === 0) continue;
-      notes += 1;
-      first ??= { title: segment.title, blocks };
+    if (project === null) return [];
+    const written = (await this.listedNotes(project))
+      .map((entry) => entry.note)
+      .filter((note) => note.blocks.length > 0);
+    if (written.length === 0) return [];
+    if (layoutFor(options.format, options.layout) === "single") {
+      return [this.documentFor(project, project.title, written, "", options.separator)];
     }
-    if (first === null) return null;
-    return {
-      shown: this.documentFor(project, first.title, [first], "", "blank"),
-      notes,
-    };
+    return written.map((note) => this.documentFor(project, note.title, [note], "", "blank"));
   }
 
   /**

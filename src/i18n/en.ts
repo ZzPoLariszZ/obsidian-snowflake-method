@@ -2898,7 +2898,6 @@ export const en = {
 	'modal.exportPreview.preview': 'Preview',
 	'modal.exportPreview.drawing': 'Drawing the preview…',
 	'modal.exportPreview.failed': 'The preview could not be drawn.',
-	'modal.exportPreview.first': 'Showing "{note}", the first of {count} notes.',
 	'modal.exportImage.title': 'Export as image',
 	'modal.exportImage.height': 'Image height (px)',
 	'modal.exportImage.caption': 'Image {index} of {count} · {width} × {height} px',

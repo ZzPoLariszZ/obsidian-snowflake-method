@@ -2712,7 +2712,6 @@ export const zhCN: Readonly<Record<TranslationKey, string>> = {
 	'modal.exportPreview.preview': '预览',
 	'modal.exportPreview.drawing': '正在生成预览…',
 	'modal.exportPreview.failed': '无法生成预览。',
-	'modal.exportPreview.first': '预览的是 {count} 篇笔记中的第一篇“{note}”。',
 	'modal.exportImage.title': '导出为图片',
 	'modal.exportImage.height': '图片高度（像素）',
 	'modal.exportImage.caption': '第 {index} 张，共 {count} 张 · {width} × {height} 像素',

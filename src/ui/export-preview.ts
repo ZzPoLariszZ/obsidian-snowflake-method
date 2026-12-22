@@ -1,16 +1,24 @@
 /**
  * The dialog an export of pictures opens before anything is written. It
- * shows the pictures one note makes, as they will stand in their files,
- * beside the choices that change them: whether a long note is cut, how
- * tall a picture may be, the author's line, and the watermark with how
- * its words are set. What is typed is drawn a moment after, a slider is
- * followed as it moves, and nothing is written until Export is pressed,
- * when the choices in hand go with the answer.
+ * shows the pictures the export makes, every note's under its own name, as
+ * they will stand in their files, beside the choices that change them:
+ * whether a long note is cut, how tall a picture may be, the author's
+ * line, and the watermark with how its words are set. What is typed is
+ * drawn a moment after, a slider is followed as it moves, and nothing is
+ * written until Export is pressed, when the choices in hand go with the
+ * answer.
  *
  * The choices stand a row each, the name on the left and the control at
  * the row's end, as the settings page and the typography popover lay the
  * same kind of choice out, and a measure is set on the slider those two
  * share: its value in words, the button that puts it back, and the rail.
+ *
+ * A manuscript may be hundreds of notes, and a note is laid out by the
+ * page itself, which takes its time. So a note is laid out only when it
+ * comes near the view, one at a time and the nearest first, under a sheet
+ * that says it is being drawn and is about as tall as the note is guessed
+ * to be. A layout left far behind is given up again, and its sheets stay,
+ * empty and of their own size, so the pane keeps its length.
  *
  * A picture is shown at the size it has on a page, or narrower where the
  * dialog is. It may be far taller than can be held as pixels, so it stands
@@ -27,6 +35,7 @@ import {
 	isImageSplitHeight,
 	previewTileSpan,
 	type ExportDocument,
+	type ExportMarks,
 	type WatermarkStyle,
 } from '../domain';
 import { SnowflakeModal } from './dialog-base';
@@ -37,11 +46,18 @@ import {
 	SETTLE_MS,
 	buildMarkRows,
 	buildPreviewFrame,
+	buildPreviewSections,
+	holdPreviewPlace,
 	marksOf,
+	previewDistance,
+	previewPendingOf,
+	previewWeight,
+	shapePreviewPending,
 	showPreviewFailure,
 	whenTyped,
 	type MarkFields,
 	type PreviewFrame,
+	type PreviewSection,
 	type Translate,
 } from './export-preview-parts';
 import { submitOnModEnter } from './modal-keys';
@@ -63,23 +79,54 @@ export interface ImageExportChoice {
 
 /** What the dialog opens with. */
 export interface ImageExportPrompt {
-	/** The note whose pictures are shown, as the document they are drawn from. */
-	shown: ExportDocument;
-	/** How many notes the export draws in all. */
-	notes: number;
+	/** The notes the export draws, each as the document its pictures are drawn from, in their order. */
+	documents: readonly ExportDocument[];
 	/** The choices as the settings hold them. */
 	choice: ImageExportChoice;
 }
+
+/** How near the view a note is laid out, and how far from it its layout is given up, in the view's own heights. */
+const NEAR = 1;
+const FAR = 3;
+
+/** One note in the pane. */
+interface NoteFace {
+	/** What its pictures are drawn from. */
+	source: ExportDocument;
+	section: PreviewSection;
+	/** How much the note says, which its height is guessed by until it is laid out. */
+	weight: number;
+	/** The layout in hand. Null where the note was never laid out, or its layout was given up for being far away. */
+	preview: ImagePreview | null;
+	/** Which choice of height the sheets that stand were laid out by, and -1 for none yet. */
+	turn: number;
+	/** The choice of height the note could not be laid out by, so it is not asked again until another. */
+	failed: number;
+	/** Each picture's size, in its own pixels, and the sheet it is drawn on. */
+	sizes: readonly { width: number; height: number }[];
+	sheets: HTMLElement[];
+}
+
+const sameSizes = (
+	a: readonly { width: number; height: number }[],
+	b: readonly { width: number; height: number }[],
+): boolean =>
+	a.length === b.length &&
+	a.every((size, at) => size.width === b[at]?.width && size.height === b[at]?.height);
 
 class ImageExportModal extends SnowflakeModal {
 	private split: boolean;
 	private height: string;
 	private readonly fields: MarkFields;
-	private preview: ImagePreview | null = null;
-	/** Counts the layouts asked for, so one that comes back late is dropped. */
+	private faces: NoteFace[] = [];
+	/** Counts the choices that change how a note is cut, so a layout made by an older one is known for old. */
 	private turn = 0;
+	/** A note is being laid out. One is at a time. */
+	private laying = false;
+	/** How many notes were laid out when the others' heights were last guessed. */
+	private guessed = 0;
 	private settling: number | null = null;
-	/** What is to be done when the moment is up: the note laid out again, or only its marks drawn. */
+	/** What is to be done when the moment is up: the notes laid out again, or only their marks drawn. */
 	private owed: 'layout' | 'marks' | null = null;
 	private syncing: number | null = null;
 	private frame: PreviewFrame | null = null;
@@ -88,7 +135,6 @@ class ImageExportModal extends SnowflakeModal {
 	private heightInput: HTMLInputElement | null = null;
 	private errorEl: HTMLElement | null = null;
 	private exportEl: HTMLButtonElement | null = null;
-	private sheets: HTMLElement[] = [];
 	private readonly tiles = new Map<string, HTMLCanvasElement>();
 	private agreed = false;
 	private shown = false;
@@ -118,29 +164,44 @@ class ImageExportModal extends SnowflakeModal {
 
 	onOpen(): void {
 		this.shown = true;
-		const { prompt } = this;
-		const frame = buildPreviewFrame(
-			this.contentEl,
-			this.t,
-			{ title: prompt.shown.title, notes: prompt.notes },
-			{
-				moved: () => {
-					this.syncSoon();
-				},
-				cancel: () => {
-					this.close();
-				},
-				confirm: () => {
-					this.proceed();
-				},
+		const { documents } = this.prompt;
+		const frame = buildPreviewFrame(this.contentEl, this.t, {
+			moved: () => {
+				this.syncSoon();
 			},
-		);
+			cancel: () => {
+				this.close();
+			},
+			confirm: () => {
+				this.proceed();
+			},
+		});
 		this.frame = frame;
 		this.stageEl = frame.stage;
+		const sections = buildPreviewSections(
+			frame.stage,
+			this.t,
+			documents.map((one) => one.title),
+		);
+		this.faces = [];
+		for (const [at, section] of sections.entries()) {
+			const source = documents[at];
+			if (source === undefined) continue;
+			this.faces.push({
+				source,
+				section,
+				weight: previewWeight(source),
+				preview: null,
+				turn: -1,
+				failed: -1,
+				sizes: [],
+				sheets: [],
+			});
+		}
 		this.buildRows(frame.rows);
 		this.exportEl = frame.confirm;
 		this.judgeHeight();
-		void this.layOut();
+		this.sync();
 	}
 
 	/**
@@ -186,7 +247,7 @@ class ImageExportModal extends SnowflakeModal {
 		this.heightEl = heightRow.settingEl;
 		this.heightEl.toggle(this.split);
 
-		// Only the marks are drawn again for a mark, and not the note.
+		// Only the marks are drawn again for a mark, and not the notes.
 		buildMarkRows(rows, t, this.fields, (wait) => {
 			this.settleSoon('marks', wait);
 		});
@@ -225,6 +286,11 @@ class ImageExportModal extends SnowflakeModal {
 		return sound;
 	}
 
+	/** What every picture carries, as it will be drawn. */
+	private marks(): ExportMarks {
+		return marksOf(this.fields);
+	}
+
 	/** What the author has in hand, as it is kept. A height that cannot be read stays as it was. */
 	private choice(): ImageExportChoice {
 		const { watermark, author, style } = marksOf(this.fields);
@@ -245,9 +311,9 @@ class ImageExportModal extends SnowflakeModal {
 
 	/**
 	 * Does what a choice asks a moment from now, the moment begun afresh at
-	 * each call: lays the note out again, or draws only its marks again. A
-	 * layout that is owed draws the marks itself, so it is never traded for
-	 * the lesser work a later choice asks.
+	 * each call: lays the notes out again, or draws only their marks again.
+	 * A layout that is owed draws the marks itself, so it is never traded
+	 * for the lesser work a later choice asks.
 	 */
 	private settleSoon(what: 'layout' | 'marks', wait: number): void {
 		const win = this.contentEl.win;
@@ -257,80 +323,175 @@ class ImageExportModal extends SnowflakeModal {
 			this.settling = null;
 			const owed = this.owed;
 			this.owed = null;
-			if (owed === 'layout') {
-				void this.layOut();
-				return;
-			}
-			this.dropTiles();
+			// Every layout in hand is old from here on. The sheets that stand
+			// stay until the note they show is laid out again.
+			if (owed === 'layout') this.turn += 1;
+			else this.dropTiles();
 			this.sync();
 		}, wait);
 	}
 
 	/**
-	 * Lays the note out by the choices in hand and shows its pictures. The
-	 * pictures shown stay, dimmed, until the new ones are ready, and a
-	 * layout that another has overtaken is given up unseen.
+	 * The note to lay out next: the nearest to the view of those near it
+	 * that have no layout by the choices in hand. Null where there is none,
+	 * or no height to lay one out by.
 	 */
-	private async layOut(): Promise<void> {
+	private nextOwed(): number | null {
 		const stage = this.stageEl;
-		if (stage === null || !this.shown) return;
-		const height = this.split ? this.typedHeight() : null;
-		if (this.split && height === null) return;
-		this.turn += 1;
-		const turn = this.turn;
-		stage.addClass('is-drawing');
-		let next: ImagePreview;
-		try {
-			next = await this.drawer.preview(this.prompt.shown, height);
-		} catch (error) {
-			if (turn !== this.turn || !this.shown) return;
-			console.error('Snowflake: an export could not be shown', error);
-			stage.removeClass('is-drawing');
-			this.showPictures(null);
-			return;
+		if (stage === null || (this.split && this.typedHeight() === null)) return null;
+		const owes = (face: NoteFace): boolean =>
+			face.failed !== this.turn && (face.preview === null || face.turn !== this.turn);
+		const view = stage.getBoundingClientRect();
+		// A pane with no size yet says nothing of what is near: the first note is.
+		if (view.height <= 0) {
+			const first = this.faces[0];
+			return first !== undefined && owes(first) ? 0 : null;
 		}
-		if (turn !== this.turn || !this.shown) {
-			next.release();
-			return;
+		let nearest: number | null = null;
+		let least = Number.POSITIVE_INFINITY;
+		for (const [at, face] of this.faces.entries()) {
+			if (!owes(face)) continue;
+			const away = previewDistance(view, face.section.el.getBoundingClientRect());
+			if (away > NEAR || away >= least) continue;
+			least = away;
+			nearest = at;
 		}
-		stage.removeClass('is-drawing');
-		this.showPictures(next);
+		return nearest;
 	}
 
-	/** Stands an empty sheet for each picture, under a line that says which it is and how large. */
-	private showPictures(next: ImagePreview | null): void {
-		const stage = this.stageEl;
-		if (stage === null) return;
-		this.dropTiles();
-		this.preview?.release();
-		this.preview = next;
-		this.sheets = [];
-		if (next === null || next.pictures.length === 0) {
-			showPreviewFailure(stage, this.t);
+	/** Lays out the notes near the view that are owed a layout, one after another, until none is. */
+	private async layNear(): Promise<void> {
+		if (this.laying) return;
+		this.laying = true;
+		try {
+			let at = this.nextOwed();
+			while (at !== null) {
+				const face = this.faces[at];
+				if (face === undefined) break;
+				await this.layOut(at, face);
+				at = this.shown ? this.nextOwed() : null;
+			}
+		} finally {
+			this.laying = false;
+		}
+	}
+
+	/**
+	 * Lays one note out by the choices in hand and stands its pictures.
+	 * What it showed stays, dimmed, until the new pictures are ready, and a
+	 * layout that another choice has overtaken is given up unseen.
+	 */
+	private async layOut(at: number, face: NoteFace): Promise<void> {
+		const turn = this.turn;
+		const height = this.split ? this.typedHeight() : null;
+		face.section.el.addClass('is-drawing');
+		let next: ImagePreview | null = null;
+		try {
+			next = await this.drawer.preview(face.source, height);
+		} catch (error) {
+			if (this.shown && turn === this.turn) {
+				console.error('Snowflake: an export could not be shown', error);
+			}
+		}
+		face.section.el.removeClass('is-drawing');
+		if (!this.shown || turn !== this.turn) {
+			next?.release();
 			return;
 		}
-		stage.empty();
-		const count = next.pictures.length;
-		for (const [index, size] of next.pictures.entries()) {
-			const picture = stage.createDiv({ cls: `${BLOCK}-picture` });
-			picture.createDiv({
-				cls: `${BLOCK}-caption`,
-				text: this.t('modal.exportImage.caption', {
-					index: index + 1,
-					count,
-					width: size.width,
-					height: size.height,
-				}),
-			});
-			const sheet = picture.createDiv({ cls: `${BLOCK}-sheet` });
-			sheet.setCssProps({
-				'--snowflake-method-export-preview-width': `${String(size.width / IMAGE_SCALE)}px`,
-				'--snowflake-method-export-preview-shape': `${String(size.width)} / ${String(size.height)}`,
-			});
-			this.sheets.push(sheet);
+		this.stand(at, face, next);
+	}
+
+	/**
+	 * Stands a note's pictures in its part: an empty sheet for each, under a
+	 * line that says which it is and how large. The sheets that stand are
+	 * kept where the pictures are the same ones, as they are when a layout
+	 * given up for being far away is made again.
+	 */
+	private stand(at: number, face: NoteFace, next: ImagePreview | null): void {
+		const stage = this.stageEl;
+		if (stage === null) {
+			next?.release();
+			return;
 		}
-		stage.scrollTop = 0;
+		holdPreviewPlace(stage, face.section, () => {
+			this.dropTilesOf(at);
+			face.preview?.release();
+			face.preview = next;
+			face.turn = this.turn;
+			if (next === null || next.pictures.length === 0) {
+				next?.release();
+				face.preview = null;
+				face.failed = this.turn;
+				face.sizes = [];
+				face.sheets = [];
+				showPreviewFailure(face.section, this.t);
+				return;
+			}
+			if (face.sheets.length > 0 && sameSizes(face.sizes, next.pictures)) return;
+			face.sizes = next.pictures;
+			face.sheets = [];
+			face.section.body.empty();
+			const count = next.pictures.length;
+			for (const [index, size] of next.pictures.entries()) {
+				const picture = face.section.body.createDiv({ cls: `${BLOCK}-picture` });
+				picture.createDiv({
+					cls: `${BLOCK}-caption`,
+					text: this.t('modal.exportImage.caption', {
+						index: index + 1,
+						count,
+						width: size.width,
+						height: size.height,
+					}),
+				});
+				const sheet = picture.createDiv({ cls: `${BLOCK}-sheet` });
+				sheet.setCssProps({
+					'--snowflake-method-export-preview-width': `${String(size.width / IMAGE_SCALE)}px`,
+					'--snowflake-method-export-preview-shape': `${String(size.width)} / ${String(size.height)}`,
+				});
+				face.sheets.push(sheet);
+			}
+		});
+		this.guessPending();
 		this.sync();
+	}
+
+	/**
+	 * Makes the sheet each note waits under about as tall as the note will
+	 * be: as tall, for what it says, as the notes laid out so far are for
+	 * what they say. Guessed again only when twice as many are laid out as
+	 * at the last guess, and only for a note at the view or below it, where
+	 * a sheet that grows moves nothing that is being read.
+	 */
+	private guessPending(): void {
+		const stage = this.stageEl;
+		if (stage === null) return;
+		let laid = 0;
+		let weight = 0;
+		let tall = 0;
+		let wide = 0;
+		for (const face of this.faces) {
+			if (face.sizes.length === 0) continue;
+			laid += 1;
+			weight += face.weight;
+			for (const size of face.sizes) {
+				tall += size.height / IMAGE_SCALE;
+				wide = Math.max(wide, size.width / IMAGE_SCALE);
+			}
+		}
+		if (laid < this.guessed * 2 || weight <= 0 || tall <= 0 || wide <= 0) return;
+		this.guessed = Math.max(1, laid);
+		const view = stage.getBoundingClientRect();
+		// Every sheet is asked where it stands before any is made another size.
+		const waiting: { sheet: HTMLElement; face: NoteFace }[] = [];
+		for (const face of this.faces) {
+			if (face.turn !== -1) continue;
+			const sheet = previewPendingOf(face.section);
+			if (sheet === null || face.section.el.getBoundingClientRect().top < view.top) continue;
+			waiting.push({ sheet, face });
+		}
+		for (const { sheet, face } of waiting) {
+			shapePreviewPending(sheet, { width: wide, height: (face.weight * tall) / weight });
+		}
 	}
 
 	private syncSoon(): void {
@@ -343,19 +504,48 @@ class ImageExportModal extends SnowflakeModal {
 	}
 
 	/**
-	 * Draws the tiles in view, with a screen above and below, and gives up
-	 * the ones scrolled further away. A sheet is asked where it stands, so
-	 * nothing here keeps count of how the pictures are scaled.
+	 * Draws the tiles in view, with a screen above and below, gives up the
+	 * ones scrolled further away and the layouts left far behind, and sees
+	 * to it that the notes near the view are laid out. A sheet is asked
+	 * where it stands, so nothing here keeps count of how the pictures are
+	 * scaled.
 	 */
 	private sync(): void {
 		const stage = this.stageEl;
-		const preview = this.preview;
-		if (stage === null || preview === null || !this.shown) return;
+		if (stage === null || !this.shown) return;
 		const view = stage.getBoundingClientRect();
-		if (view.height <= 0) return;
-		const marks = marksOf(this.fields);
-		const wanted = new Set<string>();
-		for (const [index, sheet] of this.sheets.entries()) {
+		if (view.height > 0) {
+			const marks = this.marks();
+			const wanted = new Set<string>();
+			for (const [at, face] of this.faces.entries()) {
+				if (face.preview === null) continue;
+				const away = previewDistance(view, face.section.el.getBoundingClientRect());
+				if (away > FAR) {
+					face.preview.release();
+					face.preview = null;
+					continue;
+				}
+				if (away <= NEAR) this.wantTiles(at, face, face.preview, view, marks, wanted);
+			}
+			for (const [key, canvas] of this.tiles) {
+				if (wanted.has(key)) continue;
+				this.dropTile(canvas);
+				this.tiles.delete(key);
+			}
+		}
+		void this.layNear();
+	}
+
+	/** Draws the tiles of one note's pictures that are in view or a screen from it, and names them as wanted. */
+	private wantTiles(
+		at: number,
+		face: NoteFace,
+		preview: ImagePreview,
+		view: DOMRect,
+		marks: ExportMarks,
+		wanted: Set<string>,
+	): void {
+		for (const [index, sheet] of face.sheets.entries()) {
 			const size = preview.pictures[index];
 			const box = sheet.getBoundingClientRect();
 			if (size === undefined || box.height <= 0) continue;
@@ -368,7 +558,7 @@ class ImageExportModal extends SnowflakeModal {
 			);
 			if (span === null) continue;
 			for (let tile = span.first; tile <= span.last; tile += 1) {
-				const key = `${String(index)}:${String(tile)}`;
+				const key = `${String(at)}:${String(index)}:${String(tile)}`;
 				wanted.add(key);
 				if (this.tiles.has(key)) continue;
 				const top = tile * IMAGE_PREVIEW_TILE;
@@ -382,11 +572,6 @@ class ImageExportModal extends SnowflakeModal {
 				this.tiles.set(key, canvas);
 			}
 		}
-		for (const [key, canvas] of this.tiles) {
-			if (wanted.has(key)) continue;
-			this.dropTile(canvas);
-			this.tiles.delete(key);
-		}
 	}
 
 	private dropTile(canvas: HTMLCanvasElement): void {
@@ -394,6 +579,16 @@ class ImageExportModal extends SnowflakeModal {
 		canvas.width = 0;
 		canvas.height = 0;
 		canvas.remove();
+	}
+
+	/** Gives up the tiles of one note's pictures. */
+	private dropTilesOf(at: number): void {
+		const mine = `${String(at)}:`;
+		for (const [key, canvas] of this.tiles) {
+			if (!key.startsWith(mine)) continue;
+			this.dropTile(canvas);
+			this.tiles.delete(key);
+		}
 	}
 
 	private dropTiles(): void {
@@ -414,9 +609,11 @@ class ImageExportModal extends SnowflakeModal {
 		this.frame = null;
 		const choice = this.agreed ? this.choice() : null;
 		this.dropTiles();
-		this.preview?.release();
-		this.preview = null;
-		this.sheets = [];
+		for (const face of this.faces) {
+			face.preview?.release();
+			face.preview = null;
+		}
+		this.faces = [];
 		this.stageEl = null;
 		this.heightEl = null;
 		this.heightInput = null;

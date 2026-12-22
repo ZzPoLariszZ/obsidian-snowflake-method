@@ -2573,7 +2573,6 @@ export const ja = (): Readonly<Record<TranslationKey, string>> => ({
 	'modal.exportPreview.preview': 'プレビュー',
 	'modal.exportPreview.drawing': 'プレビューを作成中…',
 	'modal.exportPreview.failed': 'プレビューを作成できませんでした。',
-	'modal.exportPreview.first': '{count} 件のノートのうち、最初の「{note}」を表示しています。',
 	'modal.exportImage.title': '画像としてエクスポート',
 	'modal.exportImage.height': '画像の高さ（px）',
 	'modal.exportImage.caption': '画像 {index}/{count} · {width} × {height} px',

@@ -9827,17 +9827,16 @@ export default class SnowflakeMethodPlugin
 		options: ManuscriptExportOptions,
 		t: (key: string, vars?: Record<string, string | number>) => string,
 	): Promise<ManuscriptExportOptions | null> {
-		let sample: { shown: ExportDocument; notes: number } | null;
+		let documents: ExportDocument[];
 		try {
-			sample = await this.projects.exporter.sample(project, scope);
+			documents = await this.projects.exporter.shown(project, scope, options);
 		} catch {
 			// A note that cannot be read is said by the export itself.
 			return options;
 		}
-		if (sample === null) return options;
+		if (documents.length === 0) return options;
 		const choice = await previewImageExport(this.app, t, this.pictureDrawer(), {
-			shown: sample.shown,
-			notes: sample.notes,
+			documents,
 			choice: {
 				splitImages: options.splitImages,
 				splitHeight: options.splitHeight,
@@ -9875,21 +9874,20 @@ export default class SnowflakeMethodPlugin
 	): Promise<ManuscriptExportOptions | null> {
 		const print = this.richExportPort().pdf;
 		if (print === null) return options;
-		let sample: { shown: ExportDocument; notes: number } | null;
+		let documents: ExportDocument[];
 		try {
-			sample = await this.projects.exporter.sample(project, scope);
+			documents = await this.projects.exporter.shown(project, scope, options);
 		} catch {
 			// A note that cannot be read is said by the export itself.
 			return options;
 		}
-		if (sample === null) return options;
+		if (documents.length === 0) return options;
 		const choice = await previewPdfExport(
 			this.app,
 			t,
 			{ print, read: readPdf },
 			{
-				shown: sample.shown,
-				notes: sample.notes,
+				documents,
 				choice: {
 					paper: options.paper,
 					pageNumbers: options.pageNumbers,

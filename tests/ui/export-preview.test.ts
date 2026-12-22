@@ -37,19 +37,43 @@ const VIEW = { top: 100, height: 600 };
 /** How tall the note's one picture is where it is kept whole, in the picture's own pixels. */
 const TALL = 5000;
 const WIDE = 360;
-/** The room over the first sheet and between two, as the page lays them out. */
+/** The room over each sheet, as the page lays them out, and how tall a part's heading stands. */
 const GAP = 30;
+const HEAD = 24;
+/** How tall a part's waiting sheet stands until there is a guess for it. */
+const PENDING = 128;
 
-const note: ExportDocument = {
-	title: 'Chapter 1',
-	notes: [{ title: 'Chapter 1', blocks: [] }],
+/** A note as an export hands it over: a line of so many letters, which is what its length is guessed by. */
+const noteOf = (title: string, letters = 0): ExportDocument => ({
+	title,
+	notes: [
+		{
+			title,
+			blocks:
+				letters === 0
+					? []
+					: [
+							{
+								kind: 'paragraph',
+								level: 0,
+								gap: 0,
+								lines: [{ lead: '', runs: [{ text: 'x'.repeat(letters) }], broken: false }],
+							},
+						],
+		},
+	],
 	separator: 'blank',
 	language: 'en',
 	script: 'latin',
-};
+});
+const note = noteOf('Chapter 1');
+/** So many chapters, named in their order. */
+const chapters = (count: number): ExportDocument[] =>
+	Array.from({ length: count }, (_, at) => noteOf(`Chapter ${String(at + 1)}`));
 
-/** One layout the dialog asked for: at which height, what it was asked to draw since, and how often it was given up. */
+/** One layout the dialog asked for: whose, at which height, what it was asked to draw since, and how often it was given up. */
 interface Shown {
+	title: string;
 	height: number | null;
 	pictures: { width: number; height: number }[];
 	painted: { index: number; top: number; tall: number; marks: ExportMarks }[];
@@ -60,22 +84,26 @@ let shows: Shown[];
 /** Whether the page can lay the note out, and what a layout waits on before it answers. */
 let fails: boolean;
 let held: Promise<void> | null;
+/** The height each layout was asked for at, and whose it was, in the order they were asked. */
 let asked: (number | null)[];
+let laid: string[];
+/** How tall a note's one picture is where a test says other than the usual. */
+let talls: Record<string, number>;
 
 const drawer = {
-	preview: async (_document: ExportDocument, height: number | null): Promise<ImagePreview> => {
+	preview: async (document: ExportDocument, height: number | null): Promise<ImagePreview> => {
 		asked.push(height);
+		laid.push(document.title);
 		const wait = held;
 		if (wait !== null) await wait;
 		if (fails) throw new Error('This page has no canvas to draw on.');
+		const whole = talls[document.title] ?? TALL;
+		// Cut as the drawer cuts: a note too long for one picture of the height is several, each that tall.
 		const pictures =
-			height === null
-				? [{ width: WIDE, height: TALL }]
-				: Array.from({ length: Math.ceil(TALL / height) }, (_, at) => ({
-						width: WIDE,
-						height: Math.min(height, TALL - at * height),
-					}));
-		const mine: Shown = { height, pictures, painted: [], released: 0 };
+			height === null || whole <= height
+				? [{ width: WIDE, height: whole }]
+				: Array.from({ length: Math.ceil(whole / height) }, () => ({ width: WIDE, height }));
+		const mine: Shown = { title: document.title, height, pictures, painted: [], released: 0 };
 		shows.push(mine);
 		return {
 			pictures,
@@ -100,10 +128,13 @@ const choiceOf = (over: Partial<ImageExportChoice> = {}): ImageExportChoice => (
 	...over,
 });
 
-/** Opens the dialog and hands back what it answers once it is closed. */
-function open(over: Partial<ImageExportChoice> = {}, notes = 1): { answer: () => ImageExportChoice | null | undefined } {
+/** Opens the dialog on some notes, one unless a test says more, and hands back what it answers once it is closed. */
+function open(
+	over: Partial<ImageExportChoice> = {},
+	documents: ExportDocument[] = [note],
+): { answer: () => ImageExportChoice | null | undefined } {
 	let answered: ImageExportChoice | null | undefined;
-	void previewImageExport(app, t, drawer, { shown: note, notes, choice: choiceOf(over) }).then((choice) => {
+	void previewImageExport(app, t, drawer, { documents, choice: choiceOf(over) }).then((choice) => {
 		answered = choice;
 	});
 	return { answer: () => answered };
@@ -160,6 +191,15 @@ const buttons = (): { cancel: HTMLButtonElement; yes: HTMLButtonElement } => {
 };
 const captions = (): string[] => all(`.${BLOCK}-caption`).map((caption) => caption.textContent ?? '');
 const status = (): string | null => find(`.${BLOCK}-status`)?.textContent ?? null;
+/** The parts of the pane, one a note, and what each says over its pictures. */
+const sections = (): HTMLElement[] => all(`.${BLOCK}-section`);
+const headings = (): string[] =>
+	all(`.${BLOCK}-heading`).map((heading) =>
+		[...heading.children].map((part) => part.textContent ?? '').join(' | '),
+	);
+/** Which parts wait to be drawn, by their place. */
+const waiting = (): number[] =>
+	sections().flatMap((section, at) => (section.querySelector(`.${BLOCK}-pending`) === null ? [] : [at]));
 const stage = (): HTMLElement => {
 	const found = find(`.${BLOCK}-stage`);
 	if (found === null) throw new Error('the dialog has no pane of pictures');
@@ -177,6 +217,13 @@ const painted = (shown: Shown): string[] =>
 /** Lets a moment pass: the timers that have come due, and everything waiting on a promise. */
 const pass = async (ms = 0): Promise<void> => {
 	await vi.advanceTimersByTimeAsync(ms);
+};
+
+/** Scrolls the pane as a hand does, and lets the frame that follows pass. */
+const scrollTo = async (top: number): Promise<void> => {
+	stage().scrollTop = top;
+	stage().dispatchEvent(new Event('scroll'));
+	await pass(20);
 };
 
 const NAMES = {
@@ -200,25 +247,37 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	shows = [];
 	asked = [];
+	laid = [];
+	talls = {};
 	fails = false;
 	held = null;
-	// Where the pane and each sheet stand: a sheet is shown at half its picture's size,
-	// one under another, and moves up as the pane is scrolled.
+	// Where the pane and what is in it stand. The parts stand one under another and move up
+	// as the pane is scrolled. A part is its heading, where it has one, and then its sheets,
+	// each under the room its caption takes. A sheet is shown at half its picture's size, and
+	// a waiting sheet as tall as it was guessed, or a little where there is no guess.
 	vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
 		this: HTMLElement,
 	): DOMRect {
 		const box = (top: number, height: number): DOMRect =>
 			({ top, bottom: top + height, left: 0, right: WIDE / 2, width: WIDE / 2, height }) as DOMRect;
 		if (this.classList.contains(`${BLOCK}-stage`)) return box(VIEW.top, VIEW.height);
-		if (this.classList.contains(`${BLOCK}-sheet`)) {
-			const pane = this.closest<HTMLElement>(`.${BLOCK}-stage`);
-			let top = VIEW.top + GAP - (pane?.scrollTop ?? 0);
-			for (const sheet of pane?.querySelectorAll<HTMLElement>(`.${BLOCK}-sheet`) ?? []) {
-				const shape = sheet.style.getPropertyValue('--snowflake-method-export-preview-shape');
-				const tall = Number(shape.split('/')[1] ?? '0') / 2;
-				if (sheet === this) return box(top, tall);
-				top += tall + GAP;
+		const pane = this.closest<HTMLElement>(`.${BLOCK}-stage`);
+		if (pane === null) return box(0, 0);
+		const tallOf = (sheet: HTMLElement): number => {
+			const shape = sheet.style.getPropertyValue('--snowflake-method-export-preview-shape');
+			const tall = Number(shape.split('/')[1] ?? '0');
+			return sheet.classList.contains(`${BLOCK}-pending`) ? Math.max(PENDING, tall) : tall / 2;
+		};
+		let y = VIEW.top - pane.scrollTop;
+		for (const section of pane.children) {
+			const top = y;
+			if (section.querySelector(`.${BLOCK}-heading`) !== null) y += HEAD;
+			for (const sheet of section.querySelectorAll<HTMLElement>(`.${BLOCK}-sheet, .${BLOCK}-pending`)) {
+				y += GAP;
+				if (sheet === this) return box(y, tallOf(sheet));
+				y += tallOf(sheet);
 			}
+			if (section === this) return box(top, y - top);
 		}
 		return box(0, 0);
 	});
@@ -242,9 +301,10 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(one.titleEl.textContent).toBe('modal.exportImage.title');
 		expect(one.modalEl.classList.contains('snowflake-method-dialog')).toBe(true);
 		expect(one.modalEl.classList.contains(`${BLOCK}-modal`)).toBe(true);
-		// The pane says it is drawing until the pictures are laid out.
+		// The note's part says it is being drawn until its pictures are laid out.
 		expect(status()).toBe('modal.exportPreview.drawing');
-		expect(stage().classList.contains('is-drawing')).toBe(true);
+		expect(sections().map((section) => section.classList.contains('is-drawing'))).toEqual([true]);
+		expect(waiting()).toEqual([0]);
 		expect([stage().getAttribute('role'), stage().getAttribute('aria-label'), stage().getAttribute('tabindex')]).toEqual([
 			'group',
 			'modal.exportPreview.preview',
@@ -254,8 +314,8 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(rowNames()).toEqual([NAMES.split, NAMES.author, NAMES.watermark]);
 		expect(inputOf(NAMES.split, 'input[type="checkbox"]').checked).toBe(false);
 		expect([inputOf(NAMES.author).value, inputOf(NAMES.watermark).value]).toEqual(['', '']);
-		// One note has no other to tell it from.
-		expect(find(`.${BLOCK}-note`)).toBeNull();
+		// One note has no other to tell it from, so nothing is said over its pictures.
+		expect(headings()).toEqual([]);
 		// The buttons run from the mildest to the one that writes.
 		expect([buttons().cancel.textContent, buttons().yes.textContent]).toEqual(['common.cancel', 'modal.exportPreview.confirm']);
 		expect([buttons().yes.classList.contains('mod-cta'), buttons().yes.disabled]).toEqual([true, false]);
@@ -264,7 +324,7 @@ describe('the dialog an export of pictures opens first', () => {
 		// Laid out whole, as the files would be.
 		expect(asked).toEqual([null]);
 		expect(status()).toBeNull();
-		expect(stage().classList.contains('is-drawing')).toBe(false);
+		expect([sections()[0]?.classList.contains('is-drawing'), waiting()]).toEqual([false, []]);
 		expect(captions()).toEqual([`modal.exportImage.caption {"index":1,"count":1,"width":360,"height":5000}`]);
 		// The sheet has the picture's own shape, and stands no wider than the picture is on a page.
 		const sheet = find(`.${BLOCK}-sheet`);
@@ -280,18 +340,102 @@ describe('the dialog an export of pictures opens first', () => {
 			`${String((1024 / 5000) * 100)}%`,
 			`${String((2048 / 5000) * 100)}%`,
 		]);
-		expect(last().painted[0]?.marks).toEqual({ watermark: '', author: '', style: DEFAULT_WATERMARK_STYLE });
+		expect(last().painted[0]?.marks).toEqual({
+			watermark: '',
+			author: '',
+			style: DEFAULT_WATERMARK_STYLE,
+		});
 		// Nothing is answered while the dialog stands.
 		expect(answer()).toBeUndefined();
 	});
 
-	it('says which note it shows where an export draws several', async () => {
-		open({}, 14);
-		const line = find(`.${BLOCK}-note`);
-		expect(line?.textContent).toBe('modal.exportPreview.first {"note":"Chapter 1","count":14}');
-		// Above the pictures and the rows alike.
-		expect(line?.nextElementSibling?.classList.contains(BLOCK)).toBe(true);
+	it('shows every note of a manuscript under its own name, and lays out only what is near the view', async () => {
+		open({}, chapters(6));
+		// A part for each note, in their order, each named and numbered among them, and none drawn yet.
+		expect(headings()).toEqual([
+			'Chapter 1 | 1/6',
+			'Chapter 2 | 2/6',
+			'Chapter 3 | 3/6',
+			'Chapter 4 | 4/6',
+			'Chapter 5 | 5/6',
+			'Chapter 6 | 6/6',
+		]);
+		expect(all(`.${BLOCK}-heading`).map((heading) => [heading.getAttribute('role'), heading.getAttribute('aria-level')])).toEqual(
+			Array.from({ length: 6 }, () => ['heading', '3']),
+		);
+		expect(waiting()).toEqual([0, 1, 2, 3, 4, 5]);
+		expect(all(`.${BLOCK}-pending .${BLOCK}-status`).map((line) => line.textContent)).toEqual(
+			Array.from({ length: 6 }, () => 'modal.exportPreview.drawing'),
+		);
+		// One note is laid out at a time, the nearest first.
+		expect(laid).toEqual(['Chapter 1']);
 		await pass();
+		// The first stands 2,500 tall and has pushed the rest far under the pane: none of them is laid out.
+		expect(laid).toEqual(['Chapter 1']);
+		expect(waiting()).toEqual([1, 2, 3, 4, 5]);
+		expect(captions()).toEqual(['modal.exportImage.caption {"index":1,"count":1,"width":360,"height":5000}']);
+		// Each of the others waits under a sheet as tall as it is guessed to be: as the first, which says as much.
+		const guesses = all(`.${BLOCK}-pending`).map((sheet) => [
+			sheet.style.getPropertyValue('--snowflake-method-export-preview-width'),
+			sheet.style.getPropertyValue('--snowflake-method-export-preview-shape'),
+		]);
+		expect(guesses).toEqual(Array.from({ length: 5 }, () => ['180px', '180 / 2500']));
+
+		// Scrolled to the second note, that one is laid out, and no other.
+		const second = HEAD + GAP + 2500;
+		await scrollTo(second);
+		expect(laid).toEqual(['Chapter 1', 'Chapter 2']);
+		expect(waiting()).toEqual([2, 3, 4, 5]);
+		// The first is still near: its layout is kept, and the foot of its picture is drawn with the head of the second.
+		expect(shows.map((shown) => shown.released)).toEqual([0, 0]);
+		expect(painted(shows[0] as Shown).slice(-2)).toEqual(['0:3072+1024', '0:4096+904']);
+		expect(painted(shows[1] as Shown)).toEqual(['0:0+1024', '0:1024+1024', '0:2048+1024']);
+
+		// A jump to where the fifth note ends and the last begins lays those two out, the upper first. Nothing between is.
+		await scrollTo(second * 5 - 100);
+		expect(laid).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 5', 'Chapter 6']);
+		expect(waiting()).toEqual([2, 3]);
+		// The layouts left more than three panes behind are given up. Their sheets stay, empty, so the pane keeps its length.
+		expect(shows.map((shown) => [shown.title, shown.released])).toEqual([
+			['Chapter 1', 1],
+			['Chapter 2', 1],
+			['Chapter 5', 0],
+			['Chapter 6', 0],
+		]);
+		const first = sections()[0];
+		expect(first?.querySelectorAll(`.${BLOCK}-sheet`)).toHaveLength(1);
+		expect(first?.querySelectorAll('canvas')).toHaveLength(0);
+		const sheet = first?.querySelector(`.${BLOCK}-sheet`);
+
+		// Back at the top the first note is laid out afresh, on the sheet that stood.
+		await scrollTo(0);
+		expect(laid).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 5', 'Chapter 6', 'Chapter 1']);
+		expect(sections()[0]?.querySelector(`.${BLOCK}-sheet`)).toBe(sheet);
+		expect(painted(last())).toEqual(['0:0+1024', '0:1024+1024', '0:2048+1024']);
+		expect(sections()[0]?.querySelectorAll('canvas')).toHaveLength(3);
+		// And the two at the foot were given up in their turn.
+		expect(shows.map((shown) => shown.released)).toEqual([1, 1, 1, 1, 0]);
+	});
+
+	it('guesses how tall a note stands from what it says, and keeps the pane where it is read when a guess was wrong', async () => {
+		// The second note says twice what the others say, and turns out taller still.
+		talls = { 'Chapter 2': 12_000 };
+		open({}, [noteOf('Chapter 1', 960), noteOf('Chapter 2', 1960), noteOf('Chapter 3', 960)]);
+		await pass();
+		expect(laid).toEqual(['Chapter 1']);
+		// A thousand to the first, with its one block, so two thousand to the second: twice as tall a sheet.
+		expect(
+			all(`.${BLOCK}-pending`).map((sheet) => sheet.style.getPropertyValue('--snowflake-method-export-preview-shape')),
+		).toEqual(['180 / 5000', '180 / 2500']);
+		// A jump to where the second note ends and the third begins, a hundred under the pane's top.
+		const third = HEAD + GAP + 2500 + (HEAD + GAP + 5000) - 100;
+		await scrollTo(third);
+		expect(sections()[2]?.getBoundingClientRect().top).toBe(VIEW.top + 100);
+		expect(laid).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 3']);
+		// The second came out a thousand taller than it was guessed, and it begins over the pane.
+		// The pane is scrolled by as much, so what is being read stands where it stood.
+		expect(stage().scrollTop).toBe(third + 1000);
+		expect(sections()[2]?.getBoundingClientRect().top).toBe(VIEW.top + 100);
 	});
 
 	it('opens on a cut note with its height, and on a watermark with how it is set, a row a measure', async () => {
@@ -334,11 +478,11 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(inputOf(NAMES.color, 'input[type="color"]').value).toBe('#c0392b');
 		// Every way back is ready, since nothing stands where it would be put.
 		expect(LOOK.map((name) => resetOf(name).classList.contains('is-disabled'))).toEqual([false, false, false, false, false]);
-		// Cut at the height in hand, and drawn with the marks in hand.
+		// Cut at the height in hand, every picture that tall, and drawn with the marks in hand.
 		expect(asked).toEqual([3000]);
 		expect(captions()).toEqual([
 			'modal.exportImage.caption {"index":1,"count":2,"width":360,"height":3000}',
-			'modal.exportImage.caption {"index":2,"count":2,"width":360,"height":2000}',
+			'modal.exportImage.caption {"index":2,"count":2,"width":360,"height":3000}',
 		]);
 		expect(last().painted[0]?.marks).toEqual({ watermark: 'Draft', author: 'A. Writer', style });
 	});
@@ -519,7 +663,7 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(asked).toEqual([null, 3000]);
 		expect(whole.released).toBe(1);
 		expect(captions()).toHaveLength(2);
-		expect(stage().classList.contains('is-drawing')).toBe(false);
+		expect(sections()[0]?.classList.contains('is-drawing')).toBe(false);
 		// The first picture's tiles are drawn, its last as tall as what is left of it.
 		// The second stands more than a screen under the pane, so nothing of it is drawn yet.
 		expect(painted(last())).toEqual(['0:0+1024', '0:1024+1024', '0:2048+952']);
@@ -646,20 +790,25 @@ describe('the dialog an export of pictures opens first', () => {
 		});
 		open({ splitHeight: 3000 });
 		await pass();
-		// The first layout has not answered, and a second is asked for.
+		// The first layout has not answered when another choice is made.
 		expect([asked, shows]).toEqual([[null], []]);
 		press(NAMES.split);
 		await pass();
-		expect(asked).toEqual([null, 3000]);
+		// One note is laid out at a time, so the second waits on the first.
+		expect(asked).toEqual([null]);
+		expect(sections()[0]?.classList.contains('is-drawing')).toBe(true);
 		held = null;
 		release();
 		await pass();
-		// Both answered together. The one asked for last is shown, and the other was given up at once.
-		expect(shows).toHaveLength(2);
-		const shownAt = shows.find((shown) => shown.released === 0);
-		expect(shows.filter((shown) => shown.released === 1)).toHaveLength(1);
-		expect(shownAt?.height).toBe(3000);
+		// The first answered for choices that no longer stand: it is given up at once, and the
+		// note laid out by the choices in hand.
+		expect(asked).toEqual([null, 3000]);
+		expect(shows.map((shown) => [shown.height, shown.released])).toEqual([
+			[null, 1],
+			[3000, 0],
+		]);
 		expect(captions()).toHaveLength(2);
+		expect(sections()[0]?.classList.contains('is-drawing')).toBe(false);
 	});
 
 	it('gives up a layout that comes back after the dialog is closed, and draws nothing with it', async () => {
@@ -683,9 +832,12 @@ describe('the dialog an export of pictures opens first', () => {
 		const { answer } = open({ author: 'A. Writer' });
 		await pass();
 		expect(status()).toBe('modal.exportPreview.failed');
-		expect(stage().classList.contains('is-drawing')).toBe(false);
+		expect([sections()[0]?.classList.contains('is-drawing'), waiting()]).toEqual([false, []]);
 		expect(captions()).toEqual([]);
+		// Said once, and not asked again while the same choices stand.
 		expect(logged).toHaveBeenCalledOnce();
+		await scrollTo(0);
+		expect(asked).toHaveLength(1);
 		// The export itself says what went wrong, so the way on is not taken away here.
 		expect(buttons().yes.disabled).toBe(false);
 		// Drawn again once the page can.

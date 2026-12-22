@@ -117,6 +117,10 @@ describe('what the plugin hangs on the app as it starts', () => {
 		expect(main).toContain(
 			'\t\t\tmarked ||\n\t\t\tsettings.exportSplitImages !== choice.splitImages ||\n\t\t\tsettings.exportSplitHeight !== choice.splitHeight\n\t\t) {',
 		);
+		// Each dialog is handed every document the export would draw, as the
+		// service lists them, and is not opened where there is none.
+		expect(main.split('\t\t\tdocuments = await this.projects.exporter.shown(project, scope, options);').length - 1).toBe(2);
+		expect(main.split('\t\tif (documents.length === 0) return options;').length - 1).toBe(2);
 		expect(main).toContain(
 			'\t\t\tmarked ||\n\t\t\tsettings.exportPaperSize !== choice.paper ||\n\t\t\tsettings.exportPageNumbers !== choice.pageNumbers\n\t\t) {\n\t\t\tsettings.exportPaperSize = choice.paper;\n\t\t\tsettings.exportPageNumbers = choice.pageNumbers;\n\t\t\tthis.armSettingsSave();\n\t\t}\n\t\treturn { ...options, ...choice };',
 		);

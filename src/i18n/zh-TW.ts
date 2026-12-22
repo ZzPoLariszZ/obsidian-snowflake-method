@@ -2571,7 +2571,6 @@ export const zhTW = (): Readonly<Record<TranslationKey, string>> => ({
 	'modal.exportPreview.preview': '預覽',
 	'modal.exportPreview.drawing': '正在產生預覽…',
 	'modal.exportPreview.failed': '無法產生預覽。',
-	'modal.exportPreview.first': '預覽的是 {count} 篇筆記中的第一篇「{note}」。',
 	'modal.exportImage.title': '匯出為圖片',
 	'modal.exportImage.height': '圖片高度（像素）',
 	'modal.exportImage.caption': '第 {index} 張，共 {count} 張 · {width} × {height} 像素',

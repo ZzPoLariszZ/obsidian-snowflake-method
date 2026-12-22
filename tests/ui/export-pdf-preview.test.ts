@@ -36,8 +36,11 @@ const BLOCK = 'snowflake-method-export-preview';
 const VIEW = { top: 100, height: 600 };
 /** How wide a sheet is shown in the pane, whatever its paper. */
 const SHOWN = 500;
-/** The room over the first sheet and between two, as the page lays them out. */
+/** The room over each sheet, as the page lays them out, and how tall a part's heading stands. */
 const GAP = 30;
+const HEAD = 24;
+/** How tall a part's waiting sheet stands until there is a guess for it. */
+const PENDING = 128;
 /** Each paper's page in CSS pixels, and how many pages the note takes on it. */
 const PAPERS: Record<ExportPaper, { width: number; height: number; pages: number }> = {
 	a4: { width: 800, height: 1120, pages: 7 },
@@ -46,13 +49,17 @@ const PAPERS: Record<ExportPaper, { width: number; height: number; pages: number
 	b5: { width: 688, height: 972, pages: 8 },
 };
 
-const note: ExportDocument = {
-	title: 'Chapter 1',
-	notes: [{ title: 'Chapter 1', blocks: [] }],
+const noteOf = (title: string): ExportDocument => ({
+	title,
+	notes: [{ title, blocks: [] }],
 	separator: 'blank',
 	language: 'en',
 	script: 'latin',
-};
+});
+const note = noteOf('Chapter 1');
+/** So many chapters, each a file of its own, named in their order. */
+const chapters = (count: number): ExportDocument[] =>
+	Array.from({ length: count }, (_, at) => noteOf(`Chapter ${String(at + 1)}`));
 
 /** One drawing of a page that a printing was asked for. */
 interface Painting {
@@ -64,8 +71,9 @@ interface Painting {
 	finish(whole?: boolean): void;
 }
 
-/** One printing the dialog opened: what it was printed with, what was drawn of it, and how often it was given up. */
+/** One printing the dialog opened: whose, what it was printed with, what was drawn of it, and how often it was given up. */
 interface Printing {
+	title: string;
 	paper: ExportPaper;
 	marks: PageMarks;
 	painted: Painting[];
@@ -94,7 +102,14 @@ const tools = {
 		const printed = prints[new Uint8Array(bytes)[0] ?? 0];
 		if (printed === undefined) throw new Error('nothing was printed');
 		const paper = PAPERS[printed.paper];
-		const mine: Printing = { paper: printed.paper, marks: printed.marks, painted: [], released: 0, doc };
+		const mine: Printing = {
+			title: printed.document.title,
+			paper: printed.paper,
+			marks: printed.marks,
+			painted: [],
+			released: 0,
+			doc,
+		};
 		printings.push(mine);
 		return {
 			count: paper.pages,
@@ -144,10 +159,13 @@ const choiceOf = (over: Partial<PdfExportChoice> = {}): PdfExportChoice => ({
 	...over,
 });
 
-/** Opens the dialog and hands back what it answers once it is closed. */
-function open(over: Partial<PdfExportChoice> = {}, notes = 1): { answer: () => PdfExportChoice | null | undefined } {
+/** Opens the dialog on some files, one unless a test says more, and hands back what it answers once it is closed. */
+function open(
+	over: Partial<PdfExportChoice> = {},
+	documents: ExportDocument[] = [note],
+): { answer: () => PdfExportChoice | null | undefined } {
 	let answered: PdfExportChoice | null | undefined;
-	void previewPdfExport(app, t, tools, { shown: note, notes, choice: choiceOf(over) }).then((choice) => {
+	void previewPdfExport(app, t, tools, { documents, choice: choiceOf(over) }).then((choice) => {
 		answered = choice;
 	});
 	return { answer: () => answered };
@@ -208,6 +226,21 @@ const stage = (): HTMLElement => {
 	return found;
 };
 const sheets = (): HTMLElement[] => all(`.${BLOCK}-sheet`);
+/** The parts of the pane, one a file, and what each says over its pages. */
+const sections = (): HTMLElement[] => all(`.${BLOCK}-section`);
+const headings = (): string[] =>
+	all(`.${BLOCK}-heading`).map((heading) =>
+		[...heading.children].map((part) => part.textContent ?? '').join(' | '),
+	);
+/** Which parts wait to be printed, by their place. */
+const waiting = (): number[] =>
+	sections().flatMap((section, at) => (section.querySelector(`.${BLOCK}-pending`) === null ? [] : [at]));
+/** Scrolls the pane as a hand does, and lets the frame that follows pass. */
+const scrollTo = async (top: number): Promise<void> => {
+	stage().scrollTop = top;
+	stage().dispatchEvent(new Event('scroll'));
+	await pass(20);
+};
 /** How many canvases stand on each sheet, in order, as one word. */
 const standing = (): string =>
 	sheets()
@@ -261,26 +294,34 @@ beforeEach(() => {
 	held = null;
 	quick = true;
 	Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
-	// Where the pane and each sheet stand: every sheet is shown five hundred wide, of its
-	// paper's own shape, one under another, and moves up as the pane is scrolled.
+	// Where the pane and what is in it stand. The parts stand one under another and move up
+	// as the pane is scrolled. A part is its heading, where it has one, and then its sheets,
+	// each under the room its caption takes. Every sheet is shown five hundred wide, of its
+	// own shape, and a waiting sheet with no guess stands a little tall.
 	vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
 		this: HTMLElement,
 	): DOMRect {
 		const box = (top: number, height: number): DOMRect =>
 			({ top, bottom: top + height, left: 0, right: SHOWN, width: SHOWN, height }) as DOMRect;
 		if (this.classList.contains(`${BLOCK}-stage`)) return box(VIEW.top, VIEW.height);
-		if (this.classList.contains(`${BLOCK}-sheet`)) {
-			const pane = this.closest<HTMLElement>(`.${BLOCK}-stage`);
-			let top = VIEW.top + GAP - (pane?.scrollTop ?? 0);
-			for (const sheet of pane?.querySelectorAll<HTMLElement>(`.${BLOCK}-sheet`) ?? []) {
-				const [wide, high] = sheet.style
-					.getPropertyValue('--snowflake-method-export-preview-shape')
-					.split('/')
-					.map(Number);
-				const tall = (SHOWN * (high ?? 0)) / (wide ?? 1);
-				if (sheet === this) return box(top, tall);
-				top += tall + GAP;
+		const pane = this.closest<HTMLElement>(`.${BLOCK}-stage`);
+		if (pane === null) return box(0, 0);
+		const tallOf = (sheet: HTMLElement): number => {
+			const shape = sheet.style.getPropertyValue('--snowflake-method-export-preview-shape');
+			const [wide, high] = shape.split('/').map(Number);
+			const tall = shape.length === 0 ? 0 : (SHOWN * (high ?? 0)) / (wide ?? 1);
+			return sheet.classList.contains(`${BLOCK}-pending`) ? Math.max(PENDING, tall) : tall;
+		};
+		let y = VIEW.top - pane.scrollTop;
+		for (const section of pane.children) {
+			const top = y;
+			if (section.querySelector(`.${BLOCK}-heading`) !== null) y += HEAD;
+			for (const sheet of section.querySelectorAll<HTMLElement>(`.${BLOCK}-sheet, .${BLOCK}-pending`)) {
+				y += GAP;
+				if (sheet === this) return box(y, tallOf(sheet));
+				y += tallOf(sheet);
 			}
+			if (section === this) return box(top, y - top);
 		}
 		return box(0, 0);
 	});
@@ -304,8 +345,10 @@ describe('the dialog an export to PDF opens first', () => {
 		const one = dialog();
 		expect(one.titleEl.textContent).toBe('modal.exportPdf.title');
 		expect(one.modalEl.classList.contains(`${BLOCK}-modal`)).toBe(true);
-		// Until the print is back, the pane says what it is waiting for.
+		// Until the print is back, the file's part says what it is waiting for. One file has
+		// no other to tell it from, so nothing is said over its pages.
 		expect(status()).toBe('modal.exportPreview.drawing');
+		expect([waiting(), headings()]).toEqual([[0], []]);
 		expect([stage().getAttribute('role'), stage().getAttribute('aria-label')]).toEqual([
 			'group',
 			'modal.exportPreview.preview',
@@ -353,14 +396,81 @@ describe('the dialog an export to PDF opens first', () => {
 		]);
 	});
 
-	it('says which note is shown where the export prints more than one', async () => {
-		open({}, 14);
+	it('shows every file of a manuscript written a file a note, and prints only what is near the view', async () => {
+		open({}, chapters(5));
+		// A part for each file, in their order, each named and numbered among them, and none printed yet.
+		expect(headings()).toEqual([
+			'Chapter 1 | 1/5',
+			'Chapter 2 | 2/5',
+			'Chapter 3 | 3/5',
+			'Chapter 4 | 4/5',
+			'Chapter 5 | 5/5',
+		]);
+		expect(waiting()).toEqual([0, 1, 2, 3, 4]);
+		// One print is out at a time, the nearest file first.
+		expect(prints.map((one) => one.document.title)).toEqual(['Chapter 1']);
 		await pass();
-		expect(find(`.${BLOCK}-note`)?.textContent).toBe('modal.exportPreview.first {"note":"Chapter 1","count":14}');
-		dialog().close();
-		open();
+		// Its seven pages stand 700 tall each and have pushed the rest far under the pane: no other is printed.
+		expect(prints).toHaveLength(1);
+		expect(waiting()).toEqual([1, 2, 3, 4]);
+		expect(captions()).toHaveLength(7);
+		expect(captions()[6]).toBe('modal.exportPdf.caption {"index":7,"count":7}');
+		expect(asked(last())).toEqual([1, 2]);
+		// Each of the others waits under a sheet as long as it is guessed to be: seven pages, as the first, which says as much.
+		const guesses = all(`.${BLOCK}-pending`).map((sheet) => [
+			sheet.style.getPropertyValue('--snowflake-method-export-preview-width'),
+			sheet.style.getPropertyValue('--snowflake-method-export-preview-shape'),
+		]);
+		expect(guesses).toEqual(Array.from({ length: 4 }, () => ['800px', '800 / 7840']));
+
+		// Scrolled to the second file, that one is printed, and no other.
+		const file = HEAD + 7 * (GAP + 700);
+		await scrollTo(file);
+		expect(prints.map((one) => one.document.title)).toEqual(['Chapter 1', 'Chapter 2']);
+		expect(waiting()).toEqual([2, 3, 4]);
+		// The first is still near: what was read of it is kept, and its last page is drawn with the head of the second.
+		expect(printings.map((one) => [one.title, one.released, asked(one)])).toEqual([
+			['Chapter 1', 0, [1, 2, 7]],
+			['Chapter 2', 0, [1, 2]],
+		]);
+
+		// A jump to where the fourth file ends and the last begins prints those two, the upper first. Nothing between is.
+		const guessed = HEAD + GAP + 4900;
+		const fourth = file * 2 + guessed * 2;
+		await scrollTo(fourth - 100);
+		expect(prints.map((one) => one.document.title)).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 4', 'Chapter 5']);
+		expect(waiting()).toEqual([2]);
+		// The fourth came out 180 longer than it was guessed, over what is being read, and the pane was scrolled by as much.
+		expect(stage().scrollTop).toBe(fourth - 100 + (file - guessed));
+		expect(sections()[4]?.getBoundingClientRect().top).toBe(VIEW.top + 100);
+		// What was read of the files left more than three panes behind is given up. Their sheets stay, empty.
+		expect(printings.map((one) => [one.title, one.released])).toEqual([
+			['Chapter 1', 1],
+			['Chapter 2', 1],
+			['Chapter 4', 0],
+			['Chapter 5', 0],
+		]);
+		const first = sections()[0];
+		const stood = [...(first?.querySelectorAll(`.${BLOCK}-sheet`) ?? [])];
+		expect([stood.length, first?.querySelectorAll('canvas').length]).toEqual([7, 0]);
+
+		// Back at the top the first file is printed afresh, onto the sheets that stood.
+		await scrollTo(0);
+		expect(prints.map((one) => one.document.title)).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 4', 'Chapter 5', 'Chapter 1']);
+		expect([...(sections()[0]?.querySelectorAll(`.${BLOCK}-sheet`) ?? [])]).toEqual(stood);
+		expect(asked(last())).toEqual([1, 2]);
+		expect(sections()[0]?.querySelectorAll('canvas')).toHaveLength(2);
+		expect(printings.map((one) => one.released)).toEqual([1, 1, 1, 1, 0]);
+
+		// A choice prints again the file that is near, and each of the others only when it is come to.
+		press(NAMES.numbers);
 		await pass();
-		expect(find(`.${BLOCK}-note`)).toBeNull();
+		expect(prints.slice(5).map((one) => [one.document.title, one.marks.pageNumbers])).toEqual([['Chapter 1', false]]);
+		await scrollTo(file);
+		expect(prints.slice(5).map((one) => [one.document.title, one.marks.pageNumbers])).toEqual([
+			['Chapter 1', false],
+			['Chapter 2', false],
+		]);
 	});
 
 	it('draws the pages in view and a screen either side, and gives up the ones scrolled away', async () => {
@@ -435,6 +545,34 @@ describe('the dialog an export to PDF opens first', () => {
 		pick('letter');
 		await pass();
 		expect(prints).toHaveLength(4);
+	});
+
+	it('keeps a file read part of the way through as far through it on another paper, and its end where it stood', async () => {
+		open();
+		await pass();
+		// Seven pages of 700, each under a caption's 30: read 2000 down, the file fills the view to its foot.
+		const onA4 = 7 * (GAP + 700);
+		await scrollTo(2000);
+		pick('a5');
+		await pass();
+		expect(captions()).toHaveLength(12);
+		// Twelve taller pages now. What was read stood 2000 of 5110 down the file, and stands as far down it still.
+		const onA5 = 12 * (GAP + (SHOWN * 800) / 560);
+		expect(stage().scrollTop).toBeCloseTo((2000 * onA5) / onA4, 6);
+
+		// Read at its end, a file has nothing under it to fill the view: its end stays where it stood.
+		await scrollTo(onA5 - 300);
+		pick('a4');
+		await pass();
+		expect(captions()).toHaveLength(7);
+		expect(stage().scrollTop).toBeCloseTo(onA4 - 300, 6);
+		expect(sections()[0]?.getBoundingClientRect().bottom).toBeCloseTo(VIEW.top + 300, 6);
+
+		// And a file that begins in the view moves nothing.
+		await scrollTo(0);
+		pick('a5');
+		await pass();
+		expect(stage().scrollTop).toBe(0);
 	});
 
 	it('prints a moment after a mark is typed, and at once for a measure of the watermark', async () => {
@@ -557,25 +695,26 @@ describe('the dialog an export to PDF opens first', () => {
 	it('dims the pages only where one print takes its time', async () => {
 		open();
 		await pass();
-		expect(stage().classList.contains('is-drawing')).toBe(false);
+		const dimmed = (): boolean | undefined => sections()[0]?.classList.contains('is-drawing');
+		expect(dimmed()).toBe(false);
 		// One that is back before the eye would miss it leaves the pages as they are.
 		let release = hold();
 		press(NAMES.numbers);
 		await pass(399);
-		expect(stage().classList.contains('is-drawing')).toBe(false);
+		expect(dimmed()).toBe(false);
 		release();
 		await pass();
 		expect(prints).toHaveLength(2);
 		await pass(1000);
-		expect(stage().classList.contains('is-drawing')).toBe(false);
+		expect(dimmed()).toBe(false);
 		// One that is not dims them until it is.
 		release = hold();
 		press(NAMES.numbers);
 		await pass(400);
-		expect(stage().classList.contains('is-drawing')).toBe(true);
+		expect(dimmed()).toBe(true);
 		release();
 		await pass();
-		expect(stage().classList.contains('is-drawing')).toBe(false);
+		expect(dimmed()).toBe(false);
 		expect(standing()).toBe('1100000');
 	});
 
