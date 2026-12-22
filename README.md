@@ -759,6 +759,7 @@ Many thanks to the authors of these Obsidian plugins, which inspired much of thi
 - [aDHL](https://github.com/tine-schreibt/aDHL) by tine-schreibt, which turns searches and regular expressions into highlighters.
 - [dotpm](https://github.com/dotpm/obsidian-pm), which manages projects over Markdown notes in table, Gantt and Kanban views.
 - [Editing Toolbar](https://github.com/pkm-er/obsidian-editing-toolbar) by Cuman, a toolbar of editing commands that works much like Word's.
+- [Export Image](https://github.com/zhouhua/obsidian-export-image) by Zhou Hua, which turns a note into an image that is easy to share, with a watermark and an author line if you want them.
 - [Hider](https://github.com/kepano/obsidian-hider) by kepano, which hides parts of the interface, such as tooltips and the status bar.
 - [Immersive Folder](https://github.com/iblinkq/immersive-folder) by iBlinkQ, which hides everything but the folder you're working in, and lets you put your folders in an order of your own.
 
@@ -1504,6 +1505,7 @@ npm ci
 - [aDHL](https://github.com/tine-schreibt/aDHL)（tine-schreibt）：把搜索词和正则表达式变成高亮。
 - [dotpm](https://github.com/dotpm/obsidian-pm)：在普通 Markdown 笔记上做项目管理，有表格、甘特图和看板视图。
 - [Editing Toolbar](https://github.com/pkm-er/obsidian-editing-toolbar)（Cuman）：一条像 Word 那样的编辑工具栏。
+- [Export Image](https://github.com/zhouhua/obsidian-export-image)（Zhou Hua）：把笔记导出为图片，还能加上水印和作者署名。
 - [Hider](https://github.com/kepano/obsidian-hider)（kepano）：隐藏工具提示、状态栏、标题栏等界面元素。
 - [Immersive Folder](https://github.com/iblinkq/immersive-folder)（iBlinkQ）：只留下你正在用的文件夹，还能按自己的顺序排列文件夹。
 
