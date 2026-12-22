@@ -300,7 +300,7 @@ export const ko = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportFolder.placeholder': 'Snowflake Export',
 	'settings.exportFolder.invalid': '올바른 보관함 내 폴더 경로를 입력하세요.',
 	'settings.exportFormat.name': '내보내기 형식',
-	'settings.exportFormat.desc': '일반 텍스트와 Markdown은 같은 일반 텍스트를 담습니다.\nMarkdown과 Obsidian 문법은 모두 제거됩니다.',
+	'settings.exportFormat.desc': '일반 텍스트와 Markdown은 같은 일반 텍스트를 담습니다.\nMarkdown과 Obsidian 문법은 모두 제거됩니다.\nWord, PDF, 이미지는 제목, 굵게, 기울임꼴을 유지합니다.',
 	'settings.exportFormat.md': 'Markdown(.md)',
 	'settings.exportFormat.txt': '일반 텍스트(.txt)',
 	'settings.exportFormat.docx': 'Word(.docx)',

@@ -300,7 +300,7 @@ export const ja = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportFolder.placeholder': 'Snowflake Export',
 	'settings.exportFolder.invalid': '保管庫からの相対パスで、有効なフォルダパスを入力してください。',
 	'settings.exportFormat.name': 'エクスポート形式',
-	'settings.exportFormat.desc': 'プレーンテキストとMarkdownの中身は同じプレーンテキストです。\nMarkdownとObsidianの記法はすべて取り除かれます。',
+	'settings.exportFormat.desc': 'プレーンテキストとMarkdownの中身は同じプレーンテキストです。\nMarkdownとObsidianの記法はすべて取り除かれます。\nWord、PDF、画像では見出し、太字、斜体が保持されます。',
 	'settings.exportFormat.md': 'Markdown（.md）',
 	'settings.exportFormat.txt': 'プレーンテキスト（.txt）',
 	'settings.exportFormat.docx': 'Word（.docx）',

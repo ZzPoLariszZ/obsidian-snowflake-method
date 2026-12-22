@@ -342,7 +342,7 @@ export const en = {
 	'settings.exportFolder.invalid': 'Enter a valid vault-relative folder path.',
 	'settings.exportFormat.name': 'Export format',
 	'settings.exportFormat.desc':
-		'Plain text and Markdown contain the same plain text.\nAll Markdown and Obsidian syntax will be removed.',
+		'Plain text and Markdown contain the same plain text.\nAll Markdown and Obsidian syntax will be removed.\nWord, PDF and images keep headings, bold and italics.',
 	'settings.exportFormat.md': 'Markdown (.md)',
 	'settings.exportFormat.txt': 'Plain text (.txt)',
 	'settings.exportFormat.docx': 'Word (.docx)',

@@ -300,7 +300,7 @@ export const fr = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportFolder.placeholder': 'Snowflake Export',
 	'settings.exportFolder.invalid': 'Saisissez un chemin de dossier valide, relatif au coffre.',
 	'settings.exportFormat.name': 'Format d\'exportation',
-	'settings.exportFormat.desc': 'Le texte brut et Markdown contiennent le même texte brut.\nToute la syntaxe Markdown et Obsidian est retirée.',
+	'settings.exportFormat.desc': 'Le texte brut et Markdown contiennent le même texte brut.\nToute la syntaxe Markdown et Obsidian est retirée.\nWord, PDF et les images conservent les titres, le gras et l\'italique.',
 	'settings.exportFormat.md': 'Markdown (.md)',
 	'settings.exportFormat.txt': 'Texte brut (.txt)',
 	'settings.exportFormat.docx': 'Word (.docx)',

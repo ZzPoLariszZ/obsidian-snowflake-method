@@ -314,7 +314,8 @@ export const zhCN: Readonly<Record<TranslationKey, string>> = {
 	'settings.exportFolder.placeholder': 'Snowflake Export',
 	'settings.exportFolder.invalid': '请输入相对于仓库的有效文件夹路径。',
 	'settings.exportFormat.name': '导出格式',
-	'settings.exportFormat.desc': '纯文本与 Markdown 的内容相同，都是纯文本。\n所有 Markdown 与 Obsidian 语法都会被去掉。',
+	'settings.exportFormat.desc':
+		'纯文本与 Markdown 的内容相同，都是纯文本。\n所有 Markdown 与 Obsidian 语法都会被去掉。\nWord、PDF 和图片会保留标题、粗体和斜体。',
 	'settings.exportFormat.md': 'Markdown（.md）',
 	'settings.exportFormat.txt': '纯文本（.txt）',
 	'settings.exportFormat.docx': 'Word（.docx）',

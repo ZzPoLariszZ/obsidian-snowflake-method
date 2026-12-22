@@ -300,7 +300,7 @@ export const zhTW = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportFolder.placeholder': 'Snowflake Export',
 	'settings.exportFolder.invalid': '請輸入相對於儲存庫的有效資料夾路徑。',
 	'settings.exportFormat.name': '匯出格式',
-	'settings.exportFormat.desc': '純文字與 Markdown 的內容相同，都是純文字。\n所有 Markdown 與 Obsidian 語法都會被去除。',
+	'settings.exportFormat.desc': '純文字與 Markdown 的內容相同，都是純文字。\n所有 Markdown 與 Obsidian 語法都會被去除。\nWord、PDF 和圖片會保留標題、粗體和斜體。',
 	'settings.exportFormat.md': 'Markdown（.md）',
 	'settings.exportFormat.txt': '純文字（.txt）',
 	'settings.exportFormat.docx': 'Word（.docx）',
