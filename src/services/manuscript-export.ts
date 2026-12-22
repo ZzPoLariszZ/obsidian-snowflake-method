@@ -44,6 +44,12 @@ export interface ManuscriptExportOptions {
   separator: ExportSeparator;
   /** The paper a Word file or a PDF is laid out for. Plain text and pictures have none. */
   paper: ExportPaper;
+  /**
+   * Whether each file of a manuscript exported a note a file begins with its
+   * note's place in the manuscript. Without the number a note's file goes by
+   * the name it has when the note is exported on its own.
+   */
+  numbered: boolean;
 }
 
 /**
@@ -144,9 +150,10 @@ export class ExportOverSourceError extends Error {
 
 /**
  * The manuscript as files in the Vault: one note, the whole book as one
- * file, or the whole book as one file per note in a folder. The text is the
- * count's own reading of each note, the same extraction the word count and
- * the analysis read through. As plain text it is laid out under the
+ * file, or the whole book as one file per note in a folder, each numbered by
+ * its note's place unless the author would rather it were not. The text is
+ * the count's own reading of each note, the same extraction the word count
+ * and the analysis read through. As plain text it is laid out under the
  * reader's indent and spacing choices (`exportProse`). As a dressed file it
  * is handed on in blocks (`exportBlocks`) to whoever draws that format.
  * Planning and writing are two steps, so whoever asks can see which files
@@ -208,12 +215,10 @@ export class ManuscriptExportService {
     if (scope.kind === "segment") {
       const note = await this.noteText(project, scope.path, options);
       if (note.content.length === 0) return { targets: [] };
-      const path = pathFor(this.noteFileName(project, scope.path, note.title));
-      // A note standing in the export folder itself would be written over by
-      // its own plain text: refused, whatever the case of the two names.
-      if (path.toLowerCase() === normalizePath(scope.path).toLowerCase()) {
-        throw new ExportOverSourceError(path);
-      }
+      const path = this.clearOfNote(
+        pathFor(this.noteFileName(project, scope.path, note.title)),
+        scope.path,
+      );
       return { targets: [target(path, note.content)] };
     }
     if (scope.kind === "passage") {
@@ -236,10 +241,11 @@ export class ManuscriptExportService {
     }
     if (project === null) return { targets: [] };
     const title = safeFileName(project.title);
-    const chapters: { title: string; text: string }[] = [];
+    const chapters: { path: string; title: string; text: string }[] = [];
     for (const segment of await this.manuscript.listSegments(project)) {
       const content = await this.manuscript.readSegment(segment.path);
       chapters.push({
+        path: segment.path,
         title: segment.title,
         text: this.textOf(project, content.body, options),
       });
@@ -255,30 +261,46 @@ export class ManuscriptExportService {
       };
     }
     const targets: ManuscriptExportTarget[] = [];
-    chapters.forEach((chapter, index) => {
-      if (chapter.text.length === 0) return;
-      targets.push(
-        target(
-          normalizePath(
-            `${base}${title}/${exportFileName(
-              index,
-              chapters.length,
-              safeFileName(chapter.title),
-              options.format,
-            )}`,
+    if (options.numbered) {
+      chapters.forEach((chapter, index) => {
+        if (chapter.text.length === 0) return;
+        targets.push(
+          target(
+            normalizePath(
+              `${base}${title}/${exportFileName(
+                index,
+                chapters.length,
+                safeFileName(chapter.title),
+                options.format,
+              )}`,
+            ),
+            chapter.text,
           ),
-          chapter.text,
-        ),
+        );
+      });
+      return { targets };
+    }
+    // Unnumbered, a note's file goes by the name the note is exported
+    // under on its own, so both ways of exporting it write the one file.
+    const shared = this.sharedNames(project);
+    const apart = this.apart();
+    for (const chapter of chapters) {
+      if (chapter.text.length === 0) continue;
+      targets.push(
+        ...(await apart(
+          this.noteFileName(project, chapter.path, chapter.title, shared),
+          (name) => [target(this.clearOfNote(pathFor(name), chapter.path), chapter.text)],
+        )),
       );
-    });
+    }
     return { targets };
   }
 
   /**
    * The same plan for a dressed format: the same files under the same
-   * names, each holding its notes in blocks for whoever draws it. A note
-   * that says nothing makes no file and stands in none, and a note on its
-   * own or a passage has nothing between notes to say.
+   * names, numbered or not, each holding its notes in blocks for whoever
+   * draws it. A note that says nothing makes no file and stands in none,
+   * and a note on its own or a passage has nothing between notes to say.
    *
    * Pictures differ in two things. A picture holds one note, so the whole
    * manuscript is always a picture or more for each note. And a note too
@@ -361,16 +383,21 @@ export class ManuscriptExportService {
     }
     if (project === null) return { targets: [] };
     const title = safeFileName(project.title);
-    const notes: ExportNote[] = [];
+    const listed: { path: string; note: ExportNote }[] = [];
     for (const segment of await this.manuscript.listSegments(project)) {
       const content = await this.manuscript.readSegment(segment.path);
-      notes.push({
-        title: segment.title,
-        blocks: exportBlocks(content.body, pluginWrittenRanges(content.body, "draft")),
+      listed.push({
+        path: segment.path,
+        note: {
+          title: segment.title,
+          blocks: exportBlocks(content.body, pluginWrittenRanges(content.body, "draft")),
+        },
       });
     }
     if (layoutFor(options.format, options.layout) === "single") {
-      const written = notes.filter((note) => note.blocks.length > 0);
+      const written = listed
+        .map((entry) => entry.note)
+        .filter((note) => note.blocks.length > 0);
       if (written.length === 0) return { targets: [] };
       return {
         targets: await files(
@@ -381,16 +408,26 @@ export class ManuscriptExportService {
       };
     }
     const targets: DrawnExportTarget[] = [];
-    for (const [index, note] of notes.entries()) {
+    const shared = options.numbered ? null : this.sharedNames(project);
+    const apart = this.apart();
+    for (const [index, { path, note }] of listed.entries()) {
       if (note.blocks.length === 0) continue;
-      targets.push(
-        ...(await files(
-          documentOf(note.title, [note], "", "blank"),
-          safeFileName(note.title),
-          (name) =>
+      const document = documentOf(note.title, [note], "", "blank");
+      if (shared === null) {
+        targets.push(
+          ...(await files(document, safeFileName(note.title), (name) =>
             normalizePath(
-              `${base}${title}/${exportFileName(index, notes.length, name, options.format)}`,
+              `${base}${title}/${exportFileName(index, listed.length, name, options.format)}`,
             ),
+          )),
+        );
+        continue;
+      }
+      // Unnumbered, named as the note is on its own. Its pictures are
+      // counted a second time only where a name had to give way.
+      targets.push(
+        ...(await apart(this.noteFileName(project, path, note.title, shared), (name) =>
+          files(document, name, pathFor),
         )),
       );
     }
@@ -504,20 +541,28 @@ export class ManuscriptExportService {
    * The name one note's file goes by: its own, or, where another note of the
    * project has the same name, its own with the folders it stands in below
    * the project, so two such notes never write one file. A chapter keeps its
-   * name as long as no other note shares it.
+   * name as long as no other note shares it. Whoever names every note of a
+   * manuscript hands in the shared names, read once for them all.
    */
-  private noteFileName(project: ProjectRef | null, path: string, stem: string): string {
+  private noteFileName(
+    project: ProjectRef | null,
+    path: string,
+    stem: string,
+    known?: ReadonlySet<string>,
+  ): string {
     if (project === null) return stem;
     const own = normalizePath(path);
     const name = stem.toLowerCase();
-    const shared = this.repository
-      .listFilesBelow(project.rootPath)
-      .some(
-        (file) =>
-          file.path !== own &&
-          file.path.endsWith(".md") &&
-          fileStem(file.path).toLowerCase() === name,
-      );
+    const shared =
+      known?.has(name) ??
+      this.repository
+        .listFilesBelow(project.rootPath)
+        .some(
+          (file) =>
+            file.path !== own &&
+            file.path.endsWith(".md") &&
+            fileStem(file.path).toLowerCase() === name,
+        );
     if (!shared) return stem;
     const root = normalizeFolder(project.rootPath);
     const parent = own.slice(0, Math.max(0, own.lastIndexOf("/")));
@@ -530,6 +575,57 @@ export class ManuscriptExportService {
             ? parent.slice(root.length + 1)
             : parent;
     return below.length === 0 ? stem : `${stem} (${below.split("/").join(" - ")})`;
+  }
+
+  /**
+   * The path a note's plain text is written at, refused where it is the
+   * note's own: a note standing where its export goes would be written over
+   * by its own plain text, whatever the case of the two names.
+   */
+  private clearOfNote(path: string, note: string): string {
+    if (path.toLowerCase() === normalizePath(note).toLowerCase()) {
+      throw new ExportOverSourceError(path);
+    }
+    return path;
+  }
+
+  /** The names, in lower case, that more than one note below the project goes by. */
+  private sharedNames(project: ProjectRef): Set<string> {
+    const once = new Set<string>();
+    const shared = new Set<string>();
+    for (const file of this.repository.listFilesBelow(project.rootPath)) {
+      if (!file.path.endsWith(".md")) continue;
+      const name = fileStem(file.path).toLowerCase();
+      if (once.has(name)) shared.add(name);
+      else once.add(name);
+    }
+    return shared;
+  }
+
+  /**
+   * Keeps the files of one export apart where no number in their names
+   * does. A note's files are made under its name. Where one of them would
+   * stand where a file of this export already does, whatever the case of
+   * the two names, they are made under its name with the first number
+   * after it that leaves them all free. So no two notes ever write one
+   * file: two whose names differ only in what a file name cannot hold, or
+   * a note named as another's second picture is.
+   */
+  private apart(): <T extends ExportTargetPlace>(
+    name: string,
+    make: (name: string) => T[] | Promise<T[]>,
+  ) => Promise<T[]> {
+    const taken = new Set<string>();
+    return async (name, make) => {
+      for (let number = 1; ; number += 1) {
+        const made = await make(number === 1 ? name : `${name} (${String(number)})`);
+        const paths = made.map((file) => file.path.toLowerCase());
+        if (paths.every((path) => !taken.has(path))) {
+          for (const path of paths) taken.add(path);
+          return made;
+        }
+      }
+    };
   }
 }
 

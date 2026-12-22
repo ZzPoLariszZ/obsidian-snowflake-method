@@ -369,6 +369,9 @@ export const en = {
 	'settings.exportManuscriptLayout.folder': 'One file per note',
 	'settings.exportManuscriptLayout.images':
 		'Each note becomes one image, or several where it is long.',
+	'settings.exportNumberFiles.name': 'Add numbering prefixes',
+	'settings.exportNumberFiles.desc':
+		'Start each file name with the note\'s place in the manuscript, such as 0001.',
 	'settings.exportChapterSeparator.name': 'Between notes',
 	'settings.exportChapterSeparator.desc':
 		'Choose what separates notes when exporting as one file.',

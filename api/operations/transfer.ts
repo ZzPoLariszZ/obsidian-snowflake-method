@@ -248,6 +248,7 @@ export const transferOperations: OperationGroup = {
 			indent: typeof body['indent'] === 'boolean' ? body['indent'] : settings.indent,
 			paragraphSpacing: typeof body['paragraphSpacing'] === 'boolean' ? body['paragraphSpacing'] : settings.paragraphSpacing,
 			paper: typeof body['paper'] === 'string' ? (body['paper'] as ExportPaper) : settings.paper,
+			numbered: settings.numbered,
 		};
 		const segments = await context.host.projects.manuscript.listSegmentsFromFiles(project);
 		const scope: ManuscriptExportScope =

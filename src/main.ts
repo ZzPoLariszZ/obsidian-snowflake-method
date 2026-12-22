@@ -9721,6 +9721,7 @@ export default class SnowflakeMethodPlugin
 			layout: this.settings.exportManuscriptLayout,
 			separator: this.settings.exportChapterSeparator,
 			paper: this.settings.exportPaperSize,
+			numbered: this.settings.exportNumberFiles,
 		};
 	}
 

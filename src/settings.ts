@@ -275,6 +275,8 @@ export interface SnowflakeSettings {
 	exportParagraphSpacing: boolean;
 	/** The whole manuscript as one file, or one file per note in a folder. */
 	exportManuscriptLayout: ExportLayout;
+	/** Begin each file of a manuscript exported one file per note with its note's place. */
+	exportNumberFiles: boolean;
 	/** What stands between two notes in a single exported file. */
 	exportChapterSeparator: ExportSeparator;
 	/** The line being written held at the middle of the page. */
@@ -479,6 +481,7 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	exportIndent: true,
 	exportParagraphSpacing: false,
 	exportManuscriptLayout: 'single',
+	exportNumberFiles: true,
 	exportChapterSeparator: 'blank',
 	manuscriptTypewriter: true,
 	manuscriptAutoPairBrackets: true,
@@ -594,6 +597,7 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'exportIndent',
 	'exportParagraphSpacing',
 	'exportManuscriptLayout',
+	'exportNumberFiles',
 	'exportChapterSeparator',
 	'manuscriptTypewriter',
 	'manuscriptAutoPairBrackets',
@@ -883,6 +887,10 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 		exportManuscriptLayout: isExportLayout(raw.exportManuscriptLayout)
 			? raw.exportManuscriptLayout
 			: DEFAULT_SETTINGS.exportManuscriptLayout,
+		exportNumberFiles:
+			typeof raw.exportNumberFiles === 'boolean'
+				? raw.exportNumberFiles
+				: DEFAULT_SETTINGS.exportNumberFiles,
 		// A new page is kept only beside a format that has pages.
 		exportChapterSeparator: isExportSeparator(raw.exportChapterSeparator)
 			? separatorFor(exportFormat, raw.exportChapterSeparator)
@@ -2636,6 +2644,23 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 						desc: this.t('settings.exportManuscriptLayout.images'),
 						visible: () => !this.exportLayoutIsChosen(),
 					},
+					// Only files that stand side by side in a folder are told
+					// apart by a number, so the row stands only where each note
+					// is a file of its own: the layout chosen so, or pictures.
+					{
+						name: this.t('settings.exportNumberFiles.name'),
+						desc: this.t('settings.exportNumberFiles.desc'),
+						visible: () =>
+							layoutFor(
+								this.owner.settings.exportFormat,
+								this.owner.settings.exportManuscriptLayout,
+							) === 'folder',
+						control: {
+							type: 'toggle',
+							key: 'exportNumberFiles',
+							defaultValue: DEFAULT_SETTINGS.exportNumberFiles,
+						},
+					},
 					{
 						name: this.t('settings.exportChapterSeparator.name'),
 						desc: this.t('settings.exportChapterSeparator.desc'),
@@ -4093,9 +4118,12 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			case 'exportManuscriptLayout':
 				if (isExportLayout(value)) {
 					this.owner.settings.exportManuscriptLayout = value;
-					// The separator row follows the layout at once.
+					// The separator row and the numbering row follow the layout at once.
 					this.update();
 				}
+				break;
+			case 'exportNumberFiles':
+				if (typeof value === 'boolean') this.owner.settings.exportNumberFiles = value;
 				break;
 			case 'exportChapterSeparator':
 				if (isExportSeparator(value)) {

@@ -1012,6 +1012,8 @@ describe('export settings', () => {
 		expect(DEFAULT_SETTINGS.exportParagraphSpacing).toBe(false);
 		expect(DEFAULT_SETTINGS.exportManuscriptLayout).toBe('single');
 		expect(DEFAULT_SETTINGS.exportChapterSeparator).toBe('blank');
+		// A note a file is numbered by its place until the author says otherwise.
+		expect(DEFAULT_SETTINGS.exportNumberFiles).toBe(true);
 	});
 
 	it('keeps known choices and falls back from anything else', () => {
@@ -1022,7 +1024,9 @@ describe('export settings', () => {
 			exportParagraphSpacing: false,
 			exportManuscriptLayout: 'folder',
 			exportChapterSeparator: 'asterisks',
+			exportNumberFiles: false,
 		});
+		expect(kept.exportNumberFiles).toBe(false);
 		expect(kept.exportFolder).toBe('Out');
 		expect(kept.exportFormat).toBe('md');
 		expect(kept.exportIndent).toBe(false);
@@ -1036,7 +1040,9 @@ describe('export settings', () => {
 			exportManuscriptLayout: 'zip',
 			exportChapterSeparator: 'title',
 			exportIndent: 'yes',
+			exportNumberFiles: 'no',
 		});
+		expect(fallen.exportNumberFiles).toBe(true);
 		expect(fallen.exportFolder).toBe('');
 		expect(fallen.exportFormat).toBe('txt');
 		expect(fallen.exportPaperSize).toBe('a4');
@@ -1216,6 +1222,8 @@ describe('export settings', () => {
 			'Typography',
 			'Whole manuscript',
 			'Layout',
+			// Its pictures stand side by side, so they are numbered unless that is switched off.
+			'Add numbering prefixes',
 			'One note',
 			'Location',
 		]);
@@ -1231,6 +1239,27 @@ describe('export settings', () => {
 		await tab.setControlValue('exportFormat', 'pdf');
 		expect(layouts().map((row) => row.control?.key)).toEqual(['exportManuscriptLayout']);
 		expect(shown()).toContain('Between notes');
+		// One file has no other beside it to be numbered against.
+		expect(shown()).not.toContain('Add numbering prefixes');
+
+		// A note a file has nothing between notes, and a number before each name unless it is switched off.
+		await tab.setControlValue('exportManuscriptLayout', 'folder');
+		expect(shown()).toEqual([
+			'Export folder',
+			'Export format',
+			'Typography',
+			'Paper size',
+			'Whole manuscript',
+			'Layout',
+			'Add numbering prefixes',
+			'One note',
+			'Location',
+		]);
+		expect(settings.exportNumberFiles).toBe(true);
+		await tab.setControlValue('exportNumberFiles', false);
+		expect(settings.exportNumberFiles).toBe(false);
+		await tab.setControlValue('exportNumberFiles', 'no');
+		expect(settings.exportNumberFiles).toBe(false);
 	});
 
 	it('groups the export rows by the export they shape: every one, the whole manuscript, one note', () => {
@@ -1247,6 +1276,7 @@ describe('export settings', () => {
 			'Layout',
 			// Said, where a picture has nothing to choose.
 			'Layout',
+			'Add numbering prefixes',
 			'Between notes',
 			'One note',
 			'Location',

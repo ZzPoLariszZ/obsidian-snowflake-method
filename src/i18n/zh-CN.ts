@@ -338,6 +338,8 @@ export const zhCN: Readonly<Record<TranslationKey, string>> = {
 	'settings.exportManuscriptLayout.single': '一个文件',
 	'settings.exportManuscriptLayout.folder': '每篇笔记一个文件',
 	'settings.exportManuscriptLayout.images': '每篇笔记导出为一张图片，过长时分成多张。',
+	'settings.exportNumberFiles.name': '添加编号前缀',
+	'settings.exportNumberFiles.desc': '按阅读顺序在每个文件名前加上编号，例如 0001。',
 	'settings.exportChapterSeparator.name': '笔记之间',
 	'settings.exportChapterSeparator.desc': '选择导出为一个文件时笔记之间的分隔。',
 	'settings.exportChapterSeparator.blank': '空行',

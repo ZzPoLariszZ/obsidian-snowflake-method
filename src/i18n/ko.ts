@@ -324,6 +324,8 @@ export const ko = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportManuscriptLayout.single': '파일 하나',
 	'settings.exportManuscriptLayout.folder': '노트당 파일 하나',
 	'settings.exportManuscriptLayout.images': '노트마다 이미지 한 장으로 내보내고, 길면 여러 장으로 나눕니다.',
+	'settings.exportNumberFiles.name': '번호 접두사 붙이기',
+	'settings.exportNumberFiles.desc': '각 파일 이름 앞에 원고에서 노트의 순번을 붙입니다(예: 0001).',
 	'settings.exportChapterSeparator.name': '노트 사이 구분',
 	'settings.exportChapterSeparator.desc': '파일 하나로 내보낼 때 노트 사이를 무엇으로 구분할지 선택합니다.',
 	'settings.exportChapterSeparator.blank': '빈 줄',

@@ -324,6 +324,8 @@ export const de = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportManuscriptLayout.single': 'Eine Datei',
 	'settings.exportManuscriptLayout.folder': 'Eine Datei pro Notiz',
 	'settings.exportManuscriptLayout.images': 'Jede Notiz wird zu einem Bild, eine lange zu mehreren.',
+	'settings.exportNumberFiles.name': 'Nummernpräfixe hinzufügen',
+	'settings.exportNumberFiles.desc': 'Stellt jedem Dateinamen die Position der Notiz im Manuskript voran, zum Beispiel 0001.',
 	'settings.exportChapterSeparator.name': 'Zwischen Notizen',
 	'settings.exportChapterSeparator.desc': 'Wähle, was die Notizen beim Export als eine Datei trennt.',
 	'settings.exportChapterSeparator.blank': 'Leerzeile',

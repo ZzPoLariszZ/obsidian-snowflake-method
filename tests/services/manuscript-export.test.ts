@@ -37,6 +37,7 @@ describe("ManuscriptExportService", () => {
     layout: "single",
     separator: "rule",
     paper: "a4",
+    numbered: true,
   };
 
   beforeEach(async () => {
@@ -82,6 +83,56 @@ describe("ManuscriptExportService", () => {
     expect(fakeVault.contents.get("Out/Novel/0001 Draft.md")).toBe(
       "One\n\nFirst bold words.\n",
     );
+  });
+
+  it("names each note's file as the note is named on its own where the files are not numbered", async () => {
+    const unnumbered: ManuscriptExportOptions = {
+      ...options,
+      layout: "folder",
+      format: "md",
+      indent: false,
+      numbered: false,
+    };
+    const plan = await service.exporter.plan(project, { kind: "manuscript" }, unnumbered);
+    expect(plan.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft.md",
+      "Out/Novel/Two.md",
+    ]);
+    // The file a note is given on its own is the file it is given among the others.
+    const alone = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, unnumbered);
+    expect(alone.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft.md"]);
+    await service.exporter.write(plan);
+    expect(fakeVault.contents.get("Out/Novel/Draft.md")).toBe("One\n\nFirst bold words.\n");
+    // One file is one file, numbered or not.
+    const single = await service.exporter.plan(
+      project,
+      { kind: "manuscript" },
+      { ...unnumbered, layout: "single" },
+    );
+    expect(single.targets.map((target) => target.path)).toEqual(["Out/Novel.md"]);
+  });
+
+  it("keeps two notes of one name apart by their folders where no number does", async () => {
+    await fakeVault.seedFile("Snowflake Projects/Novel/20_Character/Two.md", "Another Two.\n");
+    const plan = await service.exporter.plan(
+      project,
+      { kind: "manuscript" },
+      { ...options, layout: "folder", numbered: false },
+    );
+    expect(plan.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft.txt",
+      "Out/Novel/Two (50_Manuscript).txt",
+    ]);
+    // Numbered, the place in each name keeps them apart already.
+    const numbered = await service.exporter.plan(
+      project,
+      { kind: "manuscript" },
+      { ...options, layout: "folder" },
+    );
+    expect(numbered.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/0001 Draft.txt",
+      "Out/Novel/0002 Two.txt",
+    ]);
   });
 
   it("writes one note on its own, and copies the same text", async () => {
@@ -305,6 +356,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     layout: "single",
     separator: "page",
     paper: "a4",
+    numbered: true,
   };
   const bytes = (words: string): ArrayBuffer => new TextEncoder().encode(words).buffer;
   const written = (path: string): string =>
@@ -328,6 +380,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     layout: "single",
     separator: "rule",
     paper: "a4",
+    numbered: true,
   };
   /** A block as the words it says, a line to a row. */
   const said = (document: ExportDocument): string[][] =>
@@ -721,6 +774,47 @@ describe("ManuscriptExportService, dressed formats", () => {
     ]);
     expect(pictures).toEqual(["Draft 1/1", "Two 1/2", "Two 2/2"]);
     expect(written("Out/Novel/0002 Two - 2.png")).toBe("picture Two 2 of 2");
+  });
+
+  it("names unnumbered files as the notes are named, and keeps a note clear of another's pictures", async () => {
+    const word = await service.exporter.plan(
+      project,
+      { kind: "manuscript" },
+      { ...options, layout: "folder", numbered: false },
+    );
+    expect(word.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft.docx",
+      "Out/Novel/Two.docx",
+    ]);
+    // A note named as the first of another's pictures would be written over it.
+    const third = await service.manuscript.appendSegment(project, "Two - 1");
+    await service.manuscript.writeSegment(third, "A third note.\n");
+    cut = { Two: 2 };
+    counted = [];
+    const plan = await service.exporter.plan(
+      project,
+      { kind: "manuscript" },
+      { ...pictured, numbered: false },
+    );
+    expect(plan.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft.png",
+      "Out/Novel/Two - 1.png",
+      "Out/Novel/Two - 2.png",
+      "Out/Novel/Two - 1 (2).png",
+    ]);
+    // Only the note whose name gave way was counted a second time.
+    expect(counted.map((document) => document.title)).toEqual(["Draft", "Two", "Two - 1", "Two - 1"]);
+    await service.exporter.write(plan);
+    expect(written("Out/Novel/Two - 1.png")).toBe("picture Two 1 of 2");
+    expect(written("Out/Novel/Two - 1 (2).png")).toBe("picture Two - 1 1 of 1");
+    // Numbered, the place in each name keeps them apart already.
+    const numbered = await service.exporter.plan(project, { kind: "manuscript" }, pictured);
+    expect(numbered.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/0001 Draft.png",
+      "Out/Novel/0002 Two - 1.png",
+      "Out/Novel/0002 Two - 2.png",
+      "Out/Novel/0004 Two - 1.png",
+    ]);
   });
 
   it("says which of a note's pictures stand already", async () => {

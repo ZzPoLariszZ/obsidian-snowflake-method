@@ -1337,6 +1337,8 @@ describe('plaintext export copy', () => {
 			'settings.exportManuscriptLayout.desc',
 			'settings.exportManuscriptLayout.single',
 			'settings.exportManuscriptLayout.folder',
+			'settings.exportNumberFiles.name',
+			'settings.exportNumberFiles.desc',
 			'settings.exportChapterSeparator.name',
 			'settings.exportChapterSeparator.desc',
 			'settings.exportChapterSeparator.blank',

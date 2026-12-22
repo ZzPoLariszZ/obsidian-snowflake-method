@@ -324,6 +324,8 @@ export const ja = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportManuscriptLayout.single': '1つのファイル',
 	'settings.exportManuscriptLayout.folder': 'ノートごとに1ファイル',
 	'settings.exportManuscriptLayout.images': 'ノートごとに1枚の画像になり、長いノートは複数枚に分かれます。',
+	'settings.exportNumberFiles.name': '番号の接頭辞を付ける',
+	'settings.exportNumberFiles.desc': '各ファイル名の先頭に、原稿内でのノートの順番を付けます（例：0001）。',
 	'settings.exportChapterSeparator.name': 'ノート間の区切り',
 	'settings.exportChapterSeparator.desc': '1つのファイルにエクスポートするとき、ノートの間に入れる区切りを選びます。',
 	'settings.exportChapterSeparator.blank': '空行',

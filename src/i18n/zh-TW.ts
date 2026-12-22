@@ -324,6 +324,8 @@ export const zhTW = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportManuscriptLayout.single': '一個檔案',
 	'settings.exportManuscriptLayout.folder': '每篇筆記一個檔案',
 	'settings.exportManuscriptLayout.images': '每篇筆記匯出為一張圖片，過長時分成多張。',
+	'settings.exportNumberFiles.name': '加上編號前綴',
+	'settings.exportNumberFiles.desc': '依閱讀順序在每個檔案名稱前加上編號，例如 0001。',
 	'settings.exportChapterSeparator.name': '筆記之間',
 	'settings.exportChapterSeparator.desc': '選擇匯出為一個檔案時筆記之間的分隔。',
 	'settings.exportChapterSeparator.blank': '空行',
