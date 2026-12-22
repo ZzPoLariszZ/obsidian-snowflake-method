@@ -443,6 +443,37 @@ describe('one-click formatting in the stream', () => {
 		expect(notices).toEqual(['manuscript.format.done {"notes":3}']);
 	});
 
+	it('formats a note that opens with a scene break, in the editor and in the vault', async () => {
+		// A chapter cut just above a break: the note's text opens with the line of dashes.
+		const page = stream({
+			One: { body: '---\nThe second scene began.\nIt went on.', editing: true },
+			Two: { body: '---\nAlpha.\nBeta.\n\n---\n\nGamma.\nDelta.' },
+		});
+		const formatting = page.format();
+		await settle();
+		expect(paragraphs()).toEqual([
+			'manuscript.format.about',
+			'modal.format.lead',
+			'modal.format.lineBreaks {"count":1}',
+			'modal.streamReplace.undo',
+		]);
+		choose('manuscript');
+		expect(paragraphs()).toEqual([
+			'manuscript.format.about',
+			'modal.format.lead',
+			'modal.format.lineBreaks {"count":3}',
+			'modal.format.notes {"count":2}',
+			'modal.format.undoEditing',
+		]);
+		button('yes').click();
+		await formatting;
+		expect(page.held('One')).toBe('---\nThe second scene began.\n\nIt went on.');
+		expect(page.edits).toEqual([{ path: page.path('One'), count: 1 }]);
+		// The second line of dashes closes nothing: the prose on both sides of it is formatted.
+		expect(page.saves).toEqual([{ path: page.path('Two'), body: '---\nAlpha.\n\nBeta.\n\n---\n\nGamma.\n\nDelta.' }]);
+		expect(notices).toEqual(['manuscript.format.done {"notes":2}']);
+	});
+
 	it('changes nothing when the dialog is declined', async () => {
 		const page = stream({ One: { body: 'First.\nSecond.', editing: true } });
 		const formatting = page.format();

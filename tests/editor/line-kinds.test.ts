@@ -151,4 +151,26 @@ describe('classifyLinesByText', () => {
 		const doc = Text.of(['Before.', '', '* * *']);
 		expect(lineKeepsPlainEnter(doc, 3)).toBe(false);
 	});
+
+	/**
+	 * A manuscript note's body comes with its front matter already off, so
+	 * a line of dashes that opens it is the scene break the chapter begins
+	 * with. Only a whole file may open with front matter.
+	 */
+	it('reads a line of dashes that opens a body as a rule, and one that opens a file as front matter', () => {
+		const lines = ['---', 'The first scene.', 'It goes on.', '---', 'The second scene.'];
+		expect(classifyLinesByText(Text.of(lines))).toEqual([
+			'frontmatter', 'frontmatter', 'frontmatter', 'frontmatter', 'text',
+		]);
+		expect(classifyLinesByText(Text.of(lines), lines.length, 'file')).toEqual(
+			classifyLinesByText(Text.of(lines)),
+		);
+		expect(classifyLinesByText(Text.of(lines), lines.length, 'body')).toEqual([
+			'rule', 'text', 'text', 'rule', 'text',
+		]);
+		// Stopped early, a body is read the same way.
+		expect(classifyLinesByText(Text.of(lines), 2, 'body')).toEqual(['rule', 'text']);
+		// A file whose first line is blank opens with no front matter either way.
+		expect(classifyLinesByText(Text.of(['', '---', 'Prose.']))).toEqual(['blank', 'rule', 'text']);
+	});
 });

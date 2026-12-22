@@ -30,7 +30,9 @@ import { classifyLinesByText } from './paragraph-layout';
  * Only prose and the blank lines around it are touched. The lines are read
  * as `classifyLinesByText` reads them, so a heading, a list, a quote, a
  * table, a code block, a math block, a comment and raw HTML keep every
- * break and every space they have.
+ * break and every space they have. The text is a note's body, which holds
+ * no front matter: a line of dashes that opens it is a scene break, and
+ * the prose under it is formatted like any other.
  *
  * Among lines of prose a few breaks are the author's own and stay as well.
  * A line above such a break is the middle of its paragraph, and keeps the
@@ -96,7 +98,8 @@ export function formattingTotal(tally: FormattingTally): number {
 }
 
 /**
- * What one-click formatting would change in a note's text. An edit that
+ * What one-click formatting would change in a note's text: its body, as
+ * the manuscript holds it, with the front matter already off. An edit that
  * reaches into one of the `skip` ranges is left out, for text that is not
  * the author's to reflow.
  */
@@ -111,7 +114,9 @@ export function oneClickFormatting(
 	// A file from Windows ends its lines in a return as well, which is the
 	// break's and not the line's.
 	const lines = raw.map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
-	const kinds = classifyLinesByText(Text.of(lines));
+	// Read as a body: a chapter cut just above a scene break opens with a
+	// line of dashes, which is no front matter's opening here.
+	const kinds = classifyLinesByText(Text.of(lines), lines.length, 'body');
 	const starts: number[] = [];
 	let offset = 0;
 	for (const line of raw) {

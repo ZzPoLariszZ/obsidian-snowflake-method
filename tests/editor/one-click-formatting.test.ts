@@ -88,6 +88,23 @@ describe('single line breaks between lines of prose', () => {
 		expect(formatted(dashed)).toBe(dashed);
 	});
 
+	it('formats a note that opens with a scene break, which is no front matter in a note’s body', () => {
+		// A chapter cut just above a break opens with the line of dashes.
+		const opened = note('---', 'The second scene began.', 'It went on.');
+		expect(formatted(opened)).toBe(note('---', 'The second scene began.', '', 'It went on.'));
+		expect(tallyOf(opened)).toEqual({ lineBreaks: 1, blankLines: 0, spaces: 0 });
+		// A line further down closes nothing, dashes or dots: the prose on
+		// both sides of it is formatted.
+		const twice = note('---', 'One.', 'Two. ', '', '---', 'Three.', 'Four.', '...', 'Five.');
+		expect(formatted(twice)).toBe(
+			note('---', 'One.', '', 'Two.', '', '---', 'Three.', '', 'Four.', '', '...', '', 'Five.'),
+		);
+		expect(tallyOf(twice)).toEqual({ lineBreaks: 4, blankLines: 0, spaces: 1 });
+		// The break itself keeps its line, with the spaces after it.
+		const spaced = note('---  ', 'Only one line.');
+		expect(formatted(spaced)).toBe(spaced);
+	});
+
 	it('leaves every block that keeps its own lines as it is', () => {
 		const blocks = [
 			note('- one', '- two', '  still two', 'lazily two'),

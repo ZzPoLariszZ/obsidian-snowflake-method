@@ -213,8 +213,19 @@ function togglesComment(text: string): boolean {
  * Stopped early when only the lines up to one are wanted: what a line is
  * depends on the lines above it, and on nothing below but the few a blank
  * line in a list looks ahead to.
+ *
+ * `extent` says how much of its note the text is. A whole file may open
+ * with front matter, and a first line of `---` is read as its opening. A
+ * note's body comes with the front matter already off, so there the same
+ * line is a rule: the scene break a chapter opens with. Read as front
+ * matter there, it would take every line down to the next line of dashes
+ * with it.
  */
-export function classifyLinesByText(doc: Text, upTo = doc.lines): TextLineKind[] {
+export function classifyLinesByText(
+	doc: Text,
+	upTo = doc.lines,
+	extent: 'file' | 'body' = 'file',
+): TextLineKind[] {
 	const kinds: TextLineKind[] = [];
 	const isBlank = (number: number): boolean =>
 		doc.line(number).text.trim().length === 0;
@@ -236,7 +247,7 @@ export function classifyLinesByText(doc: Text, upTo = doc.lines): TextLineKind[]
 		const line = doc.line(number);
 		const text = line.text;
 		const trimmed = text.trim();
-		if (number === 1 && /^---\s*$/u.test(text)) {
+		if (extent === 'file' && number === 1 && /^---\s*$/u.test(text)) {
 			frontmatter = true;
 			kinds.push('frontmatter');
 			continue;

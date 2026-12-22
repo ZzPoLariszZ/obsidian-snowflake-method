@@ -354,6 +354,24 @@ describe('line breaks and spaces put in order', () => {
 		expect((await read(golden, FIRST))['body']).toBe(PASTED);
 	});
 
+	it('formats a note that opens with a scene break', async () => {
+		const golden = await fresh();
+		// A chapter cut just above a break: the note's text opens with the line of dashes, under its properties.
+		await pasted(golden, golden.manuscript.second, '---\nBen did not come home.\nNobody asked why.\n\n---\n\nNot even Ada.\nNot once.\n');
+		expect((await read(golden, SECOND))['body']).toBe('---\nBen did not come home.\nNobody asked why.\n\n---\n\nNot even Ada.\nNot once.\n');
+		expect(await format(golden, { dryRun: true, notes: [SECOND] })).toMatchObject({
+			dryRun: true,
+			lineBreaks: 2,
+			blankLines: 0,
+			spaces: 0,
+			notes: [{ relativePath: SECOND, lineBreaks: 2, blankLines: 0, spaces: 0 }],
+			skipped: [],
+		});
+		expect(await format(golden, { notes: [SECOND] })).toMatchObject({ dryRun: false, lineBreaks: 2, notes: [{ relativePath: SECOND, lineBreaks: 2 }], skipped: [] });
+		// The second line of dashes closes nothing: the prose on both sides of it is formatted.
+		expect((await read(golden, SECOND))['body']).toBe('---\nBen did not come home.\n\nNobody asked why.\n\n---\n\nNot even Ada.\n\nNot once.\n');
+	});
+
 	it('passes over a note it may not write and one the author typed into in that moment, and goes on with the rest', async () => {
 		const golden = await fresh();
 		await pasted(golden, golden.manuscript.first, PASTED);
