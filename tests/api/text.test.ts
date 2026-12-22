@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { SEARCH_EXCERPT, SEARCH_HITS } from '../../api/limits';
+import { FRONTMATTER_KEYS, readStoredSequence } from '../../src/domain';
 import { CHAPTER_ONE, CHAPTER_TWO, createGolden, faults, vaultState, type Golden } from './helpers/golden-project';
 
 type Body = Record<string, unknown>;
@@ -463,6 +464,25 @@ describe('a manuscript note moved in the reading order', () => {
 		expect(await addresses(golden)).toEqual([SECOND, FIRST, DRAFT]);
 		await move(golden, DRAFT, { after: SECOND });
 		expect(await addresses(golden)).toEqual([SECOND, DRAFT, FIRST]);
+	});
+
+	it('leaves each note’s place where the file explorer reads it, so the explorer lists the notes as the listing tells them', async () => {
+		const golden = await fresh();
+		const { vault, metadataCache } = golden.host.environment;
+		// The explorer sorts a project's manuscript notes by this one property, read from Obsidian's index as here.
+		const placeOf = (path: string): number => {
+			const file = vault.getFileByPath(path);
+			const stored = file === null ? null : readStoredSequence(metadataCache.getFileCache(file)?.frontmatter?.[FRONTMATTER_KEYS.manuscriptSequence]);
+			return stored ?? Number.POSITIVE_INFINITY;
+		};
+		const listed = (): string[] =>
+			[golden.manuscript.draft, golden.manuscript.first, golden.manuscript.second].sort((left, right) => placeOf(left) - placeOf(right));
+		expect(listed()).toEqual([golden.manuscript.draft, golden.manuscript.first, golden.manuscript.second]);
+		await move(golden, SECOND, { position: 'start' });
+		expect(listed()).toEqual([golden.manuscript.second, golden.manuscript.draft, golden.manuscript.first]);
+		await move(golden, DRAFT, { position: 'end' });
+		expect(listed()).toEqual([golden.manuscript.second, golden.manuscript.first, golden.manuscript.draft]);
+		expect(await addresses(golden)).toEqual([SECOND, FIRST, DRAFT]);
 	});
 
 	it('writes nothing where the note already stands there', async () => {

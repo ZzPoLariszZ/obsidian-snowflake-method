@@ -99,7 +99,7 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 **Line breaks.** `convertManuscriptLineBreaks` doubles every single line break between two lines of prose, in the notes named or in the whole manuscript, as the Convert button of the page's Typography panel does. A Markdown reader runs such lines together into one paragraph. A list, a quote, a table, code and a break written on purpose keep theirs. Send `dryRun` first: the answer says how many breaks would be doubled, and how many revisions and thread appearances would lose their place.
 
-**Moving a note.** `moveManuscriptNote` changes the reading order and nothing else. A numbered note keeps its name, so `renameManuscriptNote` is what puts the count right afterwards.
+**Moving a note.** `moveManuscriptNote` changes the reading order and nothing else. A numbered note keeps its name, so `renameManuscriptNote` is what puts the count right afterwards. The file explorer lists a project's manuscript notes in the order `listManuscriptNotes` tells, while the author has that switched on, so a note moved here moves there at once.
 
 **First headings.** A manuscript may keep each note's name as the note's first heading. `renameManuscriptNote` and `splitManuscriptNote` take `heading`, which gives the renamed or the new note its name as that heading. `mergeManuscriptNoteWithNext` takes `removeHeading`, which leaves out the heading the later note opens with. Left out, each does what the plugin's own form opens on: a heading that says the note's name follows the name, and one the author wrote otherwise is left alone.
 

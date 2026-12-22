@@ -3911,6 +3911,10 @@ paths:
         whose notes are numbered may read out of count afterwards.
         `renameManuscriptNote` gives a note another name. The order is a number
         each note keeps in its properties, so the note's `etag` changes with it.
+
+        The file explorer lists a project's manuscript notes in this order too,
+        while the author has that switched on, so a note moved here moves
+        there at once.
       x-snowflake-access: write
       x-snowflake-availability: { status: available, round: 2 }
       x-snowflake-tier: extended
