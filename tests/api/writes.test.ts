@@ -135,6 +135,7 @@ const WRITES: Record<string, { of: 'project' | 'archived' | 'none'; send: (proje
 		send: (projectId) => ({ params: { projectId, notePath: '50_Manuscript/Chapter 2.md' }, body: { position: 'start' } }),
 	},
 	replaceInProject: { of: 'project', send: (projectId) => ({ params: { projectId }, body: { query: 'clock', replacement: 'bell' } }) },
+	convertManuscriptLineBreaks: { of: 'project', send: (projectId) => ({ params: { projectId }, body: {} }) },
 	repairProjectIssue: {
 		of: 'project',
 		send: (projectId) => ({ params: { projectId }, body: { code: 'missing-artifact', path: 'North Wind/10_Summary/Nowhere.md' } }),

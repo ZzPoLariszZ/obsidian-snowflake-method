@@ -8,6 +8,7 @@ import type {
 	MentionHighlightMode,
 	MentionSource,
 	ProjectLanguage,
+	TextReplacement,
 	WritingMode,
 	WritingSessionScope,
 	WritingSessionType,
@@ -164,6 +165,13 @@ export interface ApiHost {
 	 * author's own additions, and the names of the project's notes.
 	 */
 	frequencyFilters(project: ProjectSnapshot): Promise<{ stopwords: ReadonlySet<string>; names: ReadonlySet<string> }>;
+	/**
+	 * A manuscript note's single line breaks as the edits that double them,
+	 * in order: the reading the Convert button of the page's Typography
+	 * panel makes of a note, with what the plugin itself wrote into the
+	 * note left out.
+	 */
+	singleLineBreaks(body: string): TextReplacement[];
 	/** The plugin's version, as its manifest states it. */
 	pluginVersion(): string;
 	/** The name of the vault this window has open. */

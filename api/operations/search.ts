@@ -8,6 +8,7 @@ import {
 	replacementsIn,
 	type RevisionSpot,
 	type TextRange,
+	type TextReplacement,
 	type TextSearch,
 } from '../../src/domain';
 import { ConcurrentChangeError } from '../../src/repository/errors';
@@ -188,10 +189,91 @@ async function marksOf(context: ApiContext, project: ProjectSnapshot): Promise<M
 }
 
 /**
- * Words found in a project, and words put in their place across its
- * manuscript. Both go through the plugin's own find bar's engine, so a
- * whole word and a letter's case mean here what they mean there. The words
- * are looked for in the text as it is written, Markdown and all.
+ * The manuscript's notes rewritten one by one, or counted for a call that
+ * only asks: every note of the manuscript, or the ones the call names, in
+ * reading order and each once. `changesIn` says what to change in a note's
+ * text, and a note it finds nothing in is passed over. `counted` is the
+ * name the answer counts the changes under.
+ *
+ * Each note is changed as one note is. What the author typed and had not
+ * saved is saved first, the changes are worked out from that, and the
+ * author's editor on the note is closed only once the note is sure to be
+ * written. A note the author typed into in the moment between is left as
+ * it is and told as skipped, and the rest go on. So is a note whose editor
+ * could not save what it held, and one a newer version of the plugin wrote.
+ */
+async function rewriteNotes(
+	context: ApiContext,
+	project: ProjectSnapshot,
+	sent: unknown,
+	dryRun: boolean,
+	counted: 'replaced' | 'converted',
+	changesIn: (body: string) => TextReplacement[],
+): Promise<JsonObject> {
+	const manuscript = context.host.projects.manuscript;
+	const segments = await manuscript.listSegmentsFromFiles(project);
+	const named = Array.isArray(sent)
+		? new Set(sent.map((relativePath: unknown, at) => noteAt(project, segments, String(relativePath), `/notes/${String(at)}`).path))
+		: null;
+	// In reading order, each note once, however the call named them.
+	const wanted = segments.filter((segment) => named === null || named.has(segment.path));
+	// What the author typed and had not saved is saved first, so the changes are worked out from what the author sees.
+	if (wanted.length > 0) await context.host.settleNotes(wanted.map((segment) => segment.path));
+	const marks = await marksOf(context, project);
+	const notes: JsonObject[] = [];
+	const skipped: JsonObject[] = [];
+	let total = 0;
+	for (const segment of wanted) {
+		const standing = await manuscript.readSegment(segment.path);
+		const changes = changesIn(standing.body);
+		if (changes.length === 0) continue;
+		const relativePath = relativePathOf(project, segment.path);
+		if (standing.readOnly) {
+			skipped.push({ relativePath, reason: 'read-only' });
+			continue;
+		}
+		const lost = passagesLostTo(
+			standing.body,
+			marks.filter((mark) => mark.path === segment.path),
+			changes,
+		);
+		let etag = standing.revision;
+		if (!dryRun) {
+			try {
+				// The author's editor on the note is closed only now that the note is sure to be written.
+				await context.host.releaseNotes([segment.path]);
+				await manuscript.writeSegment(segment.path, applyReplacements(standing.body, changes), standing.revision, NOT_THE_AUTHOR);
+			} catch (error) {
+				// The author typed into the note in the moment between, or their editor could not save what
+				// it held and was left open. Their words stand, and the rest go on.
+				if (!(error instanceof ConcurrentChangeError) && !(error instanceof EditorUnsavedError)) throw error;
+				skipped.push({ relativePath, reason: 'changed' });
+				continue;
+			}
+			etag = (await manuscript.readSegment(segment.path)).revision;
+		}
+		total += changes.length;
+		notes.push({
+			relativePath,
+			path: segment.path,
+			[counted]: changes.length,
+			etag,
+			marksLost: {
+				revisions: lost.filter((mark) => mark.family === 'revision').length,
+				occurrences: lost.filter((mark) => mark.family === 'foreshadowing').length,
+			},
+		});
+	}
+	return { dryRun, [counted]: total, notes, skipped };
+}
+
+/**
+ * Words found in a project, and the two changes made across its whole
+ * manuscript: words put in the place of others, and single line breaks
+ * made into paragraph breaks. Finding and replacing go through the
+ * plugin's own find bar's engine, so a whole word and a letter's case mean
+ * here what they mean there. The words are looked for in the text as it is
+ * written, Markdown and all.
  */
 export const searchOperations: OperationGroup = {
 	searchProject: async (call, context) => {
@@ -256,64 +338,17 @@ export const searchOperations: OperationGroup = {
 		const body = bodyOf(call);
 		const search = searchOf(String(body['query']), body['caseSensitive'] === true, body['wholeWord'] === true, '/query');
 		const template = String(body['replacement']);
-		const dryRun = body['dryRun'] === true;
-		const manuscript = context.host.projects.manuscript;
-		const segments = await manuscript.listSegmentsFromFiles(project);
-		const named = Array.isArray(body['notes'])
-			? new Set(body['notes'].map((relativePath: unknown, at) => noteAt(project, segments, String(relativePath), `/notes/${String(at)}`).path))
-			: null;
-		// In reading order, each note once, however the call named them.
-		const wanted = segments.filter((segment) => named === null || named.has(segment.path));
-		// What the author typed and had not saved is saved first, so the words are looked for in what the author sees.
-		if (wanted.length > 0) await context.host.settleNotes(wanted.map((segment) => segment.path));
-		const marks = await marksOf(context, project);
-		const notes: JsonObject[] = [];
-		const skipped: JsonObject[] = [];
-		let replaced = 0;
-		for (const segment of wanted) {
-			const standing = await manuscript.readSegment(segment.path);
-			// Words put back as they were are no change, and no reason to write a note.
-			const changes = replacementsIn(standing.body, search, template).filter(
-				(change) => change.insert !== standing.body.slice(change.from, change.to),
-			);
-			if (changes.length === 0) continue;
-			const relativePath = relativePathOf(project, segment.path);
-			if (standing.readOnly) {
-				skipped.push({ relativePath, reason: 'read-only' });
-				continue;
-			}
-			const lost = passagesLostTo(
-				standing.body,
-				marks.filter((mark) => mark.path === segment.path),
-				changes,
-			);
-			let etag = standing.revision;
-			if (!dryRun) {
-				try {
-					// The author's editor on the note is closed only now that the note is sure to be written.
-					await context.host.releaseNotes([segment.path]);
-					await manuscript.writeSegment(segment.path, applyReplacements(standing.body, changes), standing.revision, NOT_THE_AUTHOR);
-				} catch (error) {
-					// The author typed into the note in the moment between, or their editor could not save what
-					// it held and was left open. Their words stand, and the rest go on.
-					if (!(error instanceof ConcurrentChangeError) && !(error instanceof EditorUnsavedError)) throw error;
-					skipped.push({ relativePath, reason: 'changed' });
-					continue;
-				}
-				etag = (await manuscript.readSegment(segment.path)).revision;
-			}
-			replaced += changes.length;
-			notes.push({
-				relativePath,
-				path: segment.path,
-				replaced: changes.length,
-				etag,
-				marksLost: {
-					revisions: lost.filter((mark) => mark.family === 'revision').length,
-					occurrences: lost.filter((mark) => mark.family === 'foreshadowing').length,
-				},
-			});
-		}
-		return { status: 200, body: { dryRun, replaced, notes, skipped } };
+		// Words put back as they were are no change, and no reason to write a note.
+		const changesIn = (text: string): TextReplacement[] =>
+			replacementsIn(text, search, template).filter((change) => change.insert !== text.slice(change.from, change.to));
+		return { status: 200, body: await rewriteNotes(context, project, body['notes'], body['dryRun'] === true, 'replaced', changesIn) };
+	},
+
+	convertManuscriptLineBreaks: async (call, context) => {
+		const project = await context.writableProject(textParam(call, 'projectId'));
+		const body = bodyOf(call);
+		// Read by the plugin's own rule, so a call doubles the breaks the author's own button would.
+		const changesIn = (text: string): TextReplacement[] => context.host.singleLineBreaks(text);
+		return { status: 200, body: await rewriteNotes(context, project, body['notes'], body['dryRun'] === true, 'converted', changesIn) };
 	},
 };

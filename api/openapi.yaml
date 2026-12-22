@@ -3802,6 +3802,55 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /projects/{projectId}/manuscript/line-breaks:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: convertManuscriptLineBreaks
+      tags: [Manuscript]
+      summary: Turn single line breaks into paragraph breaks
+      description: |
+        Doubles every single line break between two lines of prose in the
+        manuscript's notes, or in the ones named, as the Convert button of
+        the page's Typography panel does. A manuscript pasted from plain text
+        has a line a paragraph and nothing between them, which a Markdown
+        reader runs together into one. Sent with `dryRun`, nothing is written
+        and the answer says what would be.
+
+        Only a break between two lines of prose is doubled. A list, a quote,
+        a table, a code block, a math block, a comment and raw HTML keep
+        theirs, as does what the plugin itself wrote into a note. So does a
+        break written on purpose: under a line that ends in two spaces, a
+        backslash or `<br>`, and above a line indented as code.
+
+        Each note is changed as `replaceInProject` changes one, and left the
+        same way: a note the author typed into in that very moment, one whose
+        editor could not save what it held, and one a newer version of the
+        plugin wrote are told under `skipped`, and the rest go on.
+
+        A revision or an appearance of a thread whose passage runs across a
+        doubled break loses its place. `marksLost` says how many would, so a
+        dry run shows it before anything is written.
+      x-snowflake-access: write
+      x-snowflake-availability: { status: available, round: 8 }
+      x-snowflake-tier: advanced
+      x-snowflake-errors: [not-found, ambiguous-project, invalid-managed-document, read-only, project-archived]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LineBreakConversion"
+      responses:
+        "200":
+          description: What was converted, or would be, note by note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineBreakResult"
+        default:
+          $ref: "#/components/responses/Problem"
+
   /projects/{projectId}/revisions/{revisionId}/accept:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -10342,6 +10391,73 @@ components:
         skipped:
           type: array
           description: Notes that hold the words and were left as they are.
+          items:
+            type: object
+            required: [relativePath, reason]
+            additionalProperties: false
+            properties:
+              relativePath:
+                type: string
+              reason:
+                type: string
+                enum: [read-only, changed]
+                description: "`read-only` for a note a newer version of the plugin wrote. `changed` for one the author typed into while the call ran, or whose editor could not save what it held."
+
+    LineBreakConversion:
+      type: object
+      description: Which notes to convert. Sent empty, every note of the manuscript is.
+      additionalProperties: false
+      properties:
+        notes:
+          type: array
+          description: The manuscript notes to change, each by its `relativePath`. Left out, every note of the manuscript.
+          items:
+            type: string
+        dryRun:
+          type: boolean
+          default: false
+          description: Whether to say what would be converted and write nothing.
+
+    LineBreakResult:
+      type: object
+      required: [dryRun, converted, notes, skipped]
+      additionalProperties: false
+      properties:
+        dryRun:
+          type: boolean
+        converted:
+          type: integer
+          description: How many line breaks were doubled, or would be.
+        notes:
+          type: array
+          description: The notes changed, or that would be, in reading order.
+          items:
+            type: object
+            required: [relativePath, path, converted, etag, marksLost]
+            additionalProperties: false
+            properties:
+              relativePath:
+                type: string
+              path:
+                type: string
+              converted:
+                type: integer
+              etag:
+                type: string
+                description: The note's version after the change, or as it stands for a dry run.
+              marksLost:
+                type: object
+                description: The marks kept beside the note whose passage runs across a doubled break.
+                required: [revisions, occurrences]
+                additionalProperties: false
+                properties:
+                  revisions:
+                    type: integer
+                  occurrences:
+                    type: integer
+        skipped:
+          type: array
+          description: Notes that hold such line breaks and were left as they are.
           items:
             type: object
             required: [relativePath, reason]

@@ -13,6 +13,7 @@ import {
 	type MentionSource,
 	type WritingSessionScope,
 } from '../../../src/domain';
+import { lineBreakReplacements } from '../../../src/editor';
 import {
 	ModificationHistoryService,
 	SnowflakeProjectService,
@@ -24,6 +25,7 @@ import {
 	type NoteCountOptions,
 	type ProjectSnapshot,
 } from '../../../src/services';
+import { pluginWrittenRanges } from '../../../src/templates';
 import { entityGroupsOf } from '../../../src/ui/entity-form';
 import { collectWikilinkTargets, type WikilinkSourceRecord } from '../../../src/ui/wikilink-complete';
 import { createFakeEnvironment } from '../../helpers/fake-vault';
@@ -298,6 +300,8 @@ export function createFakeHost(start: Partial<FakeHost['state']> = {}): FakeHost
 				entityTerms: mentionSourcesOf(project).map((source) => source.label),
 			}),
 		mentionSources: (project) => Promise.resolve(mentionSourcesOf(project)),
+		// As the plugin's own host reads a note, by the editor's own rule.
+		singleLineBreaks: (body) => lineBreakReplacements(body, pluginWrittenRanges(body, 'draft')),
 		frequencyFilters: (project) =>
 			Promise.resolve({
 				stopwords: new Set([...DEFAULT_STOPWORDS[project.locale], ...state.stopwords]),

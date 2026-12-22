@@ -248,6 +248,106 @@ describe('words replaced across the manuscript', () => {
 	});
 });
 
+describe('single line breaks made into paragraph breaks', () => {
+	const convert = async (golden: Golden, body: Body = {}): Promise<Body> => {
+		const reply = await golden.call('convertManuscriptLineBreaks', { projectId: golden.project.id }, { body });
+		expect([reply.status, faults(reply)], JSON.stringify(body)).toEqual([200, []]);
+		return bodyOf(reply.body);
+	};
+	/** A chapter as a plain text file has it: a line a paragraph, with a list and a line of verse that keep theirs. */
+	const PASTED = '# Chapter 1\nThe clock stopped at midnight.\nNobody wound it.\n\n- one\n- two\n\nA line of verse,  \nand its second.\n';
+	const SPACED = '# Chapter 1\nThe clock stopped at midnight.\n\nNobody wound it.\n\n- one\n- two\n\nA line of verse,  \nand its second.\n';
+	const pasted = async (golden: Golden, path: string, body: string): Promise<void> => {
+		const standing = await golden.host.projects.manuscript.readSegment(path);
+		await golden.host.projects.manuscript.writeSegment(path, body, standing.revision);
+	};
+
+	it('says what would be converted, and which marks would lose their place, and writes nothing when asked only to say', async () => {
+		const golden = await fresh();
+		await pasted(golden, golden.manuscript.first, PASTED);
+		// A revision proposed across the break the conversion doubles.
+		const proposed = await golden.call('createRevision', { projectId: golden.project.id }, { body: { note: FIRST, kind: 'delete', passage: { exact: '.\nNobody wound' } } });
+		expect(proposed.status).toBe(201);
+		golden.host.editors.length = 0;
+		const before = vaultState(golden.host);
+		const note = await read(golden, FIRST);
+		expect(await convert(golden, { dryRun: true })).toEqual({
+			dryRun: true,
+			converted: 1,
+			notes: [{ relativePath: FIRST, path: golden.manuscript.first, converted: 1, etag: note['etag'], marksLost: { revisions: 1, occurrences: 0 } }],
+			skipped: [],
+		});
+		expect(vaultState(golden.host)).toEqual(before);
+		// The author's words were saved to read, and no editor was closed for a call that changes nothing.
+		expect(golden.host.editors.filter((line) => !line.startsWith('settle'))).toEqual([]);
+	});
+
+	it('doubles each break between two lines of prose, against the author’s latest text, and leaves the rest of the note as written', async () => {
+		const golden = await fresh();
+		// Typed and not saved yet: the call reads what the author sees.
+		golden.host.typed.set(golden.manuscript.first, PASTED);
+		const done = await convert(golden);
+		const first = await read(golden, FIRST);
+		// The heading, the list and the line of verse keep their breaks.
+		expect(first['body']).toBe(SPACED);
+		expect(done).toEqual({
+			dryRun: false,
+			converted: 1,
+			notes: [{ relativePath: FIRST, path: golden.manuscript.first, converted: 1, etag: first['etag'], marksLost: { revisions: 0, occurrences: 0 } }],
+			skipped: [],
+		});
+		// Saved, then closed, then written: and the write was not told as the author's.
+		const order = golden.host.editors.map((line) => line.split(' ')[0]);
+		expect([order.indexOf('settle') < order.indexOf('release'), order.lastIndexOf('release') < order.lastIndexOf('write')]).toEqual([true, true]);
+		expect(golden.host.editors.filter((line) => line.startsWith('release'))).toEqual([`release ${golden.manuscript.first}`]);
+		expect(golden.host.origins[golden.host.origins.length - 1]).toBe(false);
+		// Asked again, there is nothing left to convert, and nothing is written.
+		golden.host.origins.length = 0;
+		expect(await convert(golden)).toEqual({ dryRun: false, converted: 0, notes: [], skipped: [] });
+		expect(golden.host.origins).toEqual([]);
+	});
+
+	it('keeps to the notes named, in the note’s own line ending, and is refused a note that is not there', async () => {
+		const golden = await fresh();
+		await pasted(golden, golden.manuscript.first, PASTED);
+		await pasted(golden, golden.manuscript.second, 'Ben did not come home.\r\nNobody asked why.\r\n');
+		expect(refusal(await golden.call('convertManuscriptLineBreaks', { projectId: golden.project.id }, { body: { notes: ['50_Manuscript/Nowhere.md'] } }))).toEqual([
+			400,
+			'invalid-request',
+		]);
+		expect(await convert(golden, { notes: [SECOND, SECOND] })).toMatchObject({ converted: 1, notes: [{ relativePath: SECOND, converted: 1 }] });
+		expect((await read(golden, SECOND))['body']).toBe('Ben did not come home.\r\n\r\nNobody asked why.\r\n');
+		expect((await read(golden, FIRST))['body']).toBe(PASTED);
+	});
+
+	it('passes over a note it may not write and one the author typed into in that moment, and goes on with the rest', async () => {
+		const golden = await fresh();
+		await pasted(golden, golden.manuscript.first, PASTED);
+		await madeForeign(golden, golden.manuscript.first);
+		await pasted(golden, golden.manuscript.second, 'Ben did not come home.\nNobody asked why.\n');
+		await pasted(golden, golden.manuscript.draft, 'One.\nTwo.\nThree.\n');
+		// An editor that writes its last words as it closes, as a stream's does.
+		const release = golden.host.releaseNotes.bind(golden.host);
+		golden.host.releaseNotes = async (paths) => {
+			await release(paths);
+			if (!paths.includes(golden.manuscript.second)) return;
+			const now = await golden.host.projects.manuscript.readSegment(golden.manuscript.second);
+			await golden.host.projects.manuscript.writeSegment(golden.manuscript.second, `${now.body}One more line.\n`, now.revision);
+		};
+		expect(await convert(golden)).toMatchObject({
+			converted: 2,
+			notes: [{ relativePath: DRAFT, converted: 2 }],
+			skipped: [
+				{ relativePath: FIRST, reason: 'read-only' },
+				{ relativePath: SECOND, reason: 'changed' },
+			],
+		});
+		// The author's last words stand as they typed them.
+		expect((await read(golden, SECOND))['body']).toBe('Ben did not come home.\nNobody asked why.\nOne more line.\n');
+		expect((await read(golden, DRAFT))['body']).toBe('One.\n\nTwo.\n\nThree.\n');
+	});
+});
+
 describe('a proposed revision, accepted', () => {
 	const accept = (golden: Golden, revisionId: string) => golden.call('acceptRevision', { projectId: golden.project.id, revisionId });
 

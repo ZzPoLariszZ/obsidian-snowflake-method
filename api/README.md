@@ -97,6 +97,8 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 **Finding and replacing.** `searchProject` looks for words as they are typed, never as an expression. In a manuscript note it looks in the whole text. In any other note it looks in each thing the note says, and names the field. `replaceInProject` changes the manuscript's notes only. Send `dryRun` first: the answer says how many places would change, and how many revisions and thread appearances would lose their passage.
 
+**Line breaks.** `convertManuscriptLineBreaks` doubles every single line break between two lines of prose, in the notes named or in the whole manuscript, as the Convert button of the page's Typography panel does. A Markdown reader runs such lines together into one paragraph. A list, a quote, a table, code and a break written on purpose keep theirs. Send `dryRun` first: the answer says how many breaks would be doubled, and how many revisions and thread appearances would lose their place.
+
 **Moving a note.** `moveManuscriptNote` changes the reading order and nothing else. A numbered note keeps its name, so `renameManuscriptNote` is what puts the count right afterwards.
 
 **Boards.** A timeline, a beat sheet and a freeform view name a note by its id, and a change is refused where an id names nothing the project has. A timeline, a view of the timelines, a beat sheet and a freeform view each go by a name no other of its kind has. What an operation makes is told by its id in the answer. Taking a scene off a board, or a time off a timeline, needs the delete level, though the note itself stands.
@@ -131,7 +133,7 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 ## Operations
 
-All 163 operations of the contract are answered: 61 read, 75 write and 27 delete.
+All 164 operations of the contract are answered: 61 read, 76 write and 27 delete.
 
 A name marked ² needs the write level. A name marked ³ needs the delete level.
 
@@ -147,7 +149,7 @@ A name marked ² needs the write level. A name marked ³ needs the delete level.
 | Entities | `listEntities`, `createEntity` ², `getEntity`, `updateEntity` ², `deleteEntity` ³, `moveEntity` ² |
 | Vocabularies | `getVocabulary`, `getVocabularyTree`, `getDefinitionNode`, `createDefinitionNode` ², `updateDefinitionNode` ², `deleteDefinitionNode` ³ |
 | Field templates | `listFieldTemplates`, `createFieldTemplate` ², `getFieldTemplate`, `updateFieldTemplate` ², `deleteFieldTemplate` ³ |
-| Manuscript | `getManuscript`, `listManuscriptNotes`, `getManuscriptNote`, `planManuscriptNumbering`, `createManuscriptNote` ², `writeManuscriptNoteBody` ², `appendManuscriptNoteBody` ², `renameManuscriptNote` ², `moveManuscriptNote` ², `splitManuscriptNote` ², `mergeManuscriptNoteWithNext` ², `deleteManuscriptNote` ³, `replaceInProject` ², `exportManuscript` ² |
+| Manuscript | `getManuscript`, `listManuscriptNotes`, `getManuscriptNote`, `planManuscriptNumbering`, `createManuscriptNote` ², `writeManuscriptNoteBody` ², `appendManuscriptNoteBody` ², `renameManuscriptNote` ², `moveManuscriptNote` ², `splitManuscriptNote` ², `mergeManuscriptNoteWithNext` ², `deleteManuscriptNote` ³, `replaceInProject` ², `convertManuscriptLineBreaks` ², `exportManuscript` ² |
 | Tasks | `listTasks`, `getTask`, `listDerivedTasks`, `createTask` ², `updateTask` ², `moveTask` ², `deleteTask` ³, `purgeArchivedTasks` ³ |
 | Foreshadowing | `listForeshadowing`, `getForeshadowing`, `createForeshadowing` ², `updateForeshadowing` ², `addForeshadowingOccurrence` ², `updateForeshadowingOccurrence` ², `deleteForeshadowingOccurrence` ³, `deleteForeshadowing` ³ |
 | Revisions | `listRevisions`, `getRevision`, `createRevision` ², `updateRevision` ², `acceptRevision` ², `discardRevision` ³ |

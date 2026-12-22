@@ -202,6 +202,7 @@ import {
 	type ManagedSectionEditorContext,
 	type ManagedSectionEditorIdentity,
 	type ManagedSectionEditorStrings,
+	lineBreakReplacements,
 	paragraphBreakWhen,
 	paragraphLinesWhen,
 	refreshParagraphLines,
@@ -350,6 +351,7 @@ import {
 import {
 	inspectManagedDocumentSections,
 	parseTerm,
+	pluginWrittenRanges,
 	readMarkedSection,
 	type CustomField,
 	type ManagedMarkerIssue,
@@ -6117,6 +6119,7 @@ export default class SnowflakeMethodPlugin
 			derivedTaskSources: (project) => this.deriveTaskSources(project),
 			analysisConfig: (project) => this.analysisConfigFor(project),
 			mentionSources: (project) => this.listWikilinkTargets(project.projectFile),
+			singleLineBreaks: (body) => lineBreakReplacements(body, pluginWrittenRanges(body, 'draft')),
 			frequencyFilters: async (project) => ({
 				stopwords: this.frequencyStopwords(project.locale),
 				names: await this.entityExclusionTerms(project),

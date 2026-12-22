@@ -110,6 +110,7 @@ describe('an operation the contract plans for a later round', () => {
 			[5, 7],
 			[6, 1],
 			[7, 2],
+			[8, 1],
 		]);
 	});
 
