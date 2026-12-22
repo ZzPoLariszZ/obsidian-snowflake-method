@@ -178,6 +178,7 @@ import {
 	exportSheet,
 	type ExportDocument,
 	type ExportLook,
+	type ExportPaper,
 } from './domain';
 import { intlLocaleOf, resolveGlobalLocale, resolveLocale, t as translate } from './i18n';
 import { numberFormat } from './i18n/numbers';
@@ -9719,6 +9720,7 @@ export default class SnowflakeMethodPlugin
 			paragraphSpacing: this.settings.exportParagraphSpacing,
 			layout: this.settings.exportManuscriptLayout,
 			separator: this.settings.exportChapterSeparator,
+			paper: this.settings.exportPaperSize,
 		};
 	}
 
@@ -9743,8 +9745,7 @@ export default class SnowflakeMethodPlugin
 	private richExportPort(): RichExportPort {
 		const print =
 			(parts: DesktopShell) =>
-			async (document: ExportDocument): Promise<ArrayBuffer> => {
-				const paper = this.settings.exportPaperSize;
+			async (document: ExportDocument, paper: ExportPaper): Promise<ArrayBuffer> => {
 				// The margin is said in inches, as the print reads it.
 				const printed = await parts.printToPdf(
 					exportSheet(document, this.exportLook(), paper),
@@ -9756,13 +9757,8 @@ export default class SnowflakeMethodPlugin
 			};
 		const shell = (): DesktopShell | null => this.desktopParts();
 		return {
-			word: async (document) => {
-				const file = await docxFile(
-					document,
-					this.exportLook(),
-					this.settings.exportPaperSize,
-					deflateRaw,
-				);
+			word: async (document, paper) => {
+				const file = await docxFile(document, this.exportLook(), paper, deflateRaw);
 				return file.buffer;
 			},
 			get pdf() {

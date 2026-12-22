@@ -20,6 +20,7 @@ import {
   type ExportFormat,
   type ExportLayout,
   type ExportNote,
+  type ExportPaper,
   type ExportSeparator,
 } from "../domain";
 import {
@@ -42,6 +43,8 @@ export interface ManuscriptExportOptions {
   paragraphSpacing: boolean;
   layout: ExportLayout;
   separator: ExportSeparator;
+  /** The paper a Word file or a PDF is laid out for. Plain text and pictures have none. */
+  paper: ExportPaper;
 }
 
 /**
@@ -107,13 +110,14 @@ export interface ImageExportPort {
  * stands in each and where it goes, and never touches a window itself.
  */
 export interface RichExportPort {
-  /** One document as a Word file. */
-  word(document: ExportDocument): Promise<ArrayBuffer>;
+  /** One document as a Word file, laid out for a paper. */
+  word(document: ExportDocument, paper: ExportPaper): Promise<ArrayBuffer>;
   /**
-   * One document as a PDF, or null where this device has nothing to print
-   * with: a phone or a tablet, or a desktop whose shell cannot be reached.
+   * One document as a PDF on a paper, or null where this device has nothing
+   * to print with: a phone or a tablet, or a desktop whose shell cannot be
+   * reached.
    */
-  pdf: ((document: ExportDocument) => Promise<ArrayBuffer>) | null;
+  pdf: ((document: ExportDocument, paper: ExportPaper) => Promise<ArrayBuffer>) | null;
   /** One document as pictures. */
   images: ImageExportPort;
 }
@@ -300,7 +304,7 @@ export class ManuscriptExportService {
     base: string,
     pathFor: (name: string) => string,
   ): Promise<ManuscriptExportPlan> {
-    const draw = this.drawer(options.format);
+    const draw = this.drawer(options.format, options.paper);
     const target = (path: string, render: () => Promise<ArrayBuffer>): DrawnExportTarget => ({
       path,
       exists: this.repository.getFile(path) !== null,
@@ -406,14 +410,16 @@ export class ManuscriptExportService {
     return { targets };
   }
 
-  /** What draws a document in the format, or a refusal where nothing here can. */
-  private drawer(format: ExportFormat): ExportDrawer {
+  /** What draws a document in the format and on the paper, or a refusal where nothing here can. */
+  private drawer(format: ExportFormat, paper: ExportPaper): ExportDrawer {
     const port = this.rich;
     if (port !== null) {
-      if (format === "docx") return { kind: "file", render: (document) => port.word(document) };
+      if (format === "docx") {
+        return { kind: "file", render: (document) => port.word(document, paper) };
+      }
       if (format === "png") return { kind: "images", images: port.images };
       const print = format === "pdf" ? port.pdf : null;
-      if (print !== null) return { kind: "file", render: print };
+      if (print !== null) return { kind: "file", render: (document) => print(document, paper) };
     }
     throw new ExportFormatUnavailableError(format);
   }

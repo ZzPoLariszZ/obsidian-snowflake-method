@@ -37,6 +37,7 @@ describe("ManuscriptExportService", () => {
     paragraphSpacing: true,
     layout: "single",
     separator: "rule",
+    paper: "a4",
   };
 
   beforeEach(async () => {
@@ -304,6 +305,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     paragraphSpacing: true,
     layout: "single",
     separator: "page",
+    paper: "a4",
   };
   const bytes = (words: string): ArrayBuffer => new TextEncoder().encode(words).buffer;
   const written = (path: string): string =>
@@ -326,6 +328,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     paragraphSpacing: true,
     layout: "single",
     separator: "rule",
+    paper: "a4",
   };
   /** A block as the words it says, a line to a row. */
   const said = (document: ExportDocument): string[][] =>
@@ -560,6 +563,27 @@ describe("ManuscriptExportService, dressed formats", () => {
       paged,
     );
     expect(passage.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft (excerpt 1).pdf"]);
+  });
+
+  it("hands the paper asked for to whoever draws a Word file or a PDF", async () => {
+    const papers: string[] = [];
+    service.exporter.rich = {
+      word: async (_document, paper) => {
+        papers.push(`word ${paper}`);
+        return bytes("word");
+      },
+      pdf: async (_document, paper) => {
+        papers.push(`pdf ${paper}`);
+        return bytes("pdf");
+      },
+      images,
+    };
+    const exporter = service.exporter;
+    await exporter.write(await exporter.plan(project, { kind: "manuscript" }, { ...options, paper: "b5" }));
+    await exporter.write(
+      await exporter.plan(project, { kind: "segment", path: DRAFT }, { ...options, format: "pdf", paper: "letter" }),
+    );
+    expect(papers).toEqual(["word b5", "pdf letter"]);
   });
 
   it("refuses a PDF where the device has nothing to print with, and still writes Word there", async () => {
@@ -808,6 +832,7 @@ describe("the options a writer of plain files is told", () => {
     paragraphSpacing: true,
     layout: "folder",
     separator: "page",
+    paper: "a4",
   };
 
   it("reads a dressed format as plain text and a new page as a blank line, and keeps the rest", () => {
@@ -818,6 +843,7 @@ describe("the options a writer of plain files is told", () => {
       paragraphSpacing: true,
       layout: "folder",
       separator: "blank",
+      paper: "a4",
     });
     const plain: ManuscriptExportOptions = { ...options, format: "md", separator: "asterisks" };
     expect(plainExportOptions(plain)).toEqual(plain);
@@ -829,6 +855,7 @@ describe("the options a writer of plain files is told", () => {
       paragraphSpacing: true,
       layout: "single",
       separator: "rule",
+      paper: "a4",
     });
     // Markdown asked for a new page is told the blank line too.
     expect(plainExportOptions({ ...options, format: "md" }).separator).toBe("blank");
