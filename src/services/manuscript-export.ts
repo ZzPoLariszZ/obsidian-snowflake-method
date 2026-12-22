@@ -18,10 +18,12 @@ import {
   type ExportDocument,
   type ExportFormat,
   type ExportLayout,
+  type ExportMarks,
   type ExportNote,
   type ExportPaper,
   type ExportSeparator,
   type ImageDress,
+  type WatermarkStyle,
 } from "../domain";
 import {
   ManagedFileNotFoundError,
@@ -63,6 +65,18 @@ export interface ManuscriptExportOptions {
    * nothing where a note is kept in one picture.
    */
   splitHeight: number;
+  /**
+   * Words laid across every picture and every page of a PDF, again and
+   * again, or the empty string for none. Text and Word files have none.
+   */
+  watermark: string;
+  /**
+   * A line at the foot of every picture and every page of a PDF, saying
+   * whose the text is, or the empty string for none.
+   */
+  author: string;
+  /** How the watermark's words are set: their size, ink, lean and how close they stand. */
+  watermarkStyle: WatermarkStyle;
 }
 
 /**
@@ -103,8 +117,8 @@ export type ManuscriptExportTarget = PlainExportTarget | DrawnExportTarget;
  * What draws one document as pictures. A document is one picture, or
  * several where it is cut, and how many is asked before any is drawn, so
  * each can be given its file's name first. The dress says whether a long
- * document is cut and how tall a picture may be. Both calls for a document
- * are told the same.
+ * document is cut and how tall a picture may be, and what marks each
+ * carries. Both calls for a document are told the same.
  */
 export interface ImageExportPort {
   /** How many pictures the document takes. Never none. */
@@ -126,11 +140,13 @@ export interface RichExportPort {
   /** One document as a Word file, laid out for a paper. */
   word(document: ExportDocument, paper: ExportPaper): Promise<ArrayBuffer>;
   /**
-   * One document as a PDF on a paper, or null where this device has nothing
-   * to print with: a phone or a tablet, or a desktop whose shell cannot be
-   * reached.
+   * One document as a PDF on a paper, with the marks every page carries,
+   * or null where this device has nothing to print with: a phone or a
+   * tablet, or a desktop whose shell cannot be reached.
    */
-  pdf: ((document: ExportDocument, paper: ExportPaper) => Promise<ArrayBuffer>) | null;
+  pdf:
+    | ((document: ExportDocument, paper: ExportPaper, marks: ExportMarks) => Promise<ArrayBuffer>)
+    | null;
   /** One document as pictures. */
   images: ImageExportPort;
 }
@@ -333,7 +349,7 @@ export class ManuscriptExportService {
     base: string,
     pathFor: (name: string) => string,
   ): Promise<ManuscriptExportPlan> {
-    const draw = this.drawer(options.format, options.paper);
+    const draw = this.drawer(options);
     const target = (path: string, render: () => Promise<ArrayBuffer>): DrawnExportTarget => ({
       path,
       exists: this.repository.getFile(path) !== null,
@@ -351,6 +367,9 @@ export class ManuscriptExportService {
       }
       const dress: ImageDress = {
         height: options.splitImages ? options.splitHeight : null,
+        watermark: options.watermark,
+        author: options.author,
+        style: options.watermarkStyle,
       };
       const count = await draw.images.count(document, dress);
       return imagePieceNames(name, count).map((piece, index) =>
@@ -457,8 +476,18 @@ export class ManuscriptExportService {
     return { targets };
   }
 
-  /** What draws a document in the format and on the paper, or a refusal where nothing here can. */
-  private drawer(format: ExportFormat, paper: ExportPaper): ExportDrawer {
+  /**
+   * What draws a document in the format the options name, on their paper
+   * and with their marks, or a refusal where nothing here can. A Word file
+   * carries no marks.
+   */
+  private drawer(
+    options: Pick<
+      ManuscriptExportOptions,
+      "format" | "paper" | "watermark" | "author" | "watermarkStyle"
+    >,
+  ): ExportDrawer {
+    const { format, paper } = options;
     const port = this.rich;
     if (port !== null) {
       if (format === "docx") {
@@ -466,7 +495,14 @@ export class ManuscriptExportService {
       }
       if (format === "png") return { kind: "images", images: port.images };
       const print = format === "pdf" ? port.pdf : null;
-      if (print !== null) return { kind: "file", render: (document) => print(document, paper) };
+      if (print !== null) {
+        const marks: ExportMarks = {
+          watermark: options.watermark,
+          author: options.author,
+          style: options.watermarkStyle,
+        };
+        return { kind: "file", render: (document) => print(document, paper, marks) };
+      }
     }
     throw new ExportFormatUnavailableError(format);
   }

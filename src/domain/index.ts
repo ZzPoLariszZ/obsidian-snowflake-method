@@ -13,6 +13,7 @@ export * from './explorer-order';
 export * from './export-document';
 export * from './export-docx';
 export * from './export-image';
+export * from './export-marks';
 export * from './export-prose';
 export * from './export-sheet';
 export * from './fingerprint';

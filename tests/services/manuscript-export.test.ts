@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   DEFAULT_MANUSCRIPT_PRESENTATION,
+  DEFAULT_WATERMARK_STYLE,
   docxFile,
   exportLineText,
   resolveExportLook,
@@ -40,6 +41,9 @@ describe("ManuscriptExportService", () => {
     numbered: true,
     splitImages: false,
     splitHeight: 8000,
+    watermark: "",
+    author: "",
+    watermarkStyle: DEFAULT_WATERMARK_STYLE,
   };
 
   beforeEach(async () => {
@@ -361,6 +365,9 @@ describe("ManuscriptExportService, dressed formats", () => {
     numbered: true,
     splitImages: false,
     splitHeight: 8000,
+    watermark: "",
+    author: "",
+    watermarkStyle: DEFAULT_WATERMARK_STYLE,
   };
   const bytes = (words: string): ArrayBuffer => new TextEncoder().encode(words).buffer;
   const written = (path: string): string =>
@@ -387,6 +394,9 @@ describe("ManuscriptExportService, dressed formats", () => {
     numbered: true,
     splitImages: false,
     splitHeight: 8000,
+    watermark: "",
+    author: "",
+    watermarkStyle: DEFAULT_WATERMARK_STYLE,
   };
   /** A block as the words it says, a line to a row. */
   const said = (document: ExportDocument): string[][] =>
@@ -765,6 +775,63 @@ describe("ManuscriptExportService, dressed formats", () => {
       "count 3000",
       "draw 3000",
     ]);
+  });
+
+  it("hands the marks to whoever draws a picture and whoever prints a page, and to nobody else", async () => {
+    const style = { size: 24, color: "#336699", opacity: 40, rotation: -45, density: 8 };
+    const marked = { watermark: "Draft copy", author: "A. Writer", watermarkStyle: style };
+    const dressed: unknown[] = [];
+    const printed: unknown[] = [];
+    let words = 0;
+    service.exporter.rich = {
+      word: async () => {
+        words += 1;
+        return bytes("word");
+      },
+      pdf: async (_document, paper, marks) => {
+        printed.push([paper, marks]);
+        return bytes("pdf");
+      },
+      images: {
+        count: async (document, dress) => {
+          dressed.push(["count", dress]);
+          return images.count(document);
+        },
+        draw: async (document, index, count, dress) => {
+          dressed.push(["draw", dress]);
+          return images.draw(document, index, count);
+        },
+      },
+    };
+    // A picture is counted and drawn in the one dress, so the two agree on where a note is cut.
+    const one = { kind: "segment", path: DRAFT } as const;
+    await service.exporter.write(await service.exporter.plan(project, one, { ...pictured, ...marked }));
+    const dress = { height: null, watermark: "Draft copy", author: "A. Writer", style };
+    expect(dressed).toEqual([
+      ["count", dress],
+      ["draw", dress],
+    ]);
+    // A page carries the same marks, and its paper.
+    await service.exporter.write(
+      await service.exporter.plan(project, one, { ...options, ...marked, format: "pdf", paper: "a5" }),
+    );
+    expect(printed).toEqual([["a5", { watermark: "Draft copy", author: "A. Writer", style }]]);
+    // With neither mark set, what is handed on says so, and the style goes with it all the same.
+    dressed.length = 0;
+    printed.length = 0;
+    await service.exporter.write(
+      await service.exporter.plan(project, one, { ...pictured, watermarkStyle: style }, ),
+    );
+    expect(dressed[0]).toEqual(["count", { height: null, watermark: "", author: "", style }]);
+    // A Word file and plain text are written with no mark asked of anyone.
+    dressed.length = 0;
+    await service.exporter.write(
+      await service.exporter.plan(project, one, { ...options, ...marked, format: "docx" }),
+    );
+    const plain = await service.exporter.plan(project, one, { ...options, ...marked, format: "txt" });
+    await service.exporter.write(plain);
+    expect([words, dressed, printed]).toEqual([1, [], []]);
+    expect(plain.targets.map(textOf).join("\n")).not.toContain("Draft copy");
   });
 
   it("hands every picture of a note the one document, so it is laid out once for them all", async () => {

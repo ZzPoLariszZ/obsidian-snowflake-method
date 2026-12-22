@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	AUTHOR_INK,
 	DEFAULT_MANUSCRIPT_PRESENTATION,
+	DEFAULT_WATERMARK_STYLE,
 	exportBlocks,
 	exportSheet,
+	exportSheetFooter,
+	markWidth,
 	resolveExportLook,
+	watermarkInk,
+	watermarkPageTiles,
 	type ExportDocument,
 	type ExportLook,
 	type ManuscriptPresentation,
+	type WatermarkStyle,
 } from '../../src/domain';
 
 const lookOf = (over: Partial<ManuscriptPresentation> = {}): ExportLook =>
@@ -192,5 +199,155 @@ describe('a sheet that prints', () => {
 		expect(sheet.match(/<\/style>/gu)).toHaveLength(1);
 		expect(stylesOf(sheet)).not.toContain('<');
 		expect(stylesOf(sheet)).toContain('font-family:"A\\3C /style>\\3C script>x\\3C /script>", serif;');
+	});
+});
+
+describe('the marks a sheet carries', () => {
+	const styled = (over: Partial<WatermarkStyle> = {}): WatermarkStyle => ({ ...DEFAULT_WATERMARK_STYLE, ...over });
+	const marked = (watermark: string, over: Partial<WatermarkStyle> = {}, paper: Parameters<typeof exportSheet>[2] = 'a4'): string =>
+		exportSheet(documentOf(['Words.\n']), lookOf(), paper, watermark, styled(over));
+	/** The watermark's layer, where a sheet has one: what stands between the body's tag and the text. */
+	const layerOf = (sheet: string): string => /<body>(.*)<main>/su.exec(sheet)?.[1] ?? '';
+	/** Every word of the layer: where its middle stands, and what it says. */
+	const tilesOf = (sheet: string): { x: number; y: number; words: string }[] =>
+		[...layerOf(sheet).matchAll(/<span style="left:([-\d.]+)px;top:([-\d.]+)px">(.*?)<\/span>/gu)].map((found) => ({
+			x: Number(found[1]),
+			y: Number(found[2]),
+			words: found[3] ?? '',
+		}));
+	const PIXELS_PER_MM = 96 / 25.4;
+	/** A length as the sheet writes it: to the thousandth of a pixel. */
+	const written = (value: number): number => Math.round(value * 1000) / 1000;
+
+	it('has no layer and no rule for one where there is no watermark', () => {
+		const plain = exportSheet(documentOf(['Words.\n']), lookOf(), 'a4');
+		expect(plain).toContain('<body><main><p class="top">Words.</p></main></body>');
+		expect(plain).not.toContain('water');
+		expect(stylesOf(plain)).not.toContain('position');
+		// An empty watermark is none, however it is set.
+		expect(marked('', { size: 40, color: '#ff0000', rotation: -60, density: 9 })).toBe(plain);
+	});
+
+	it('lays the watermark under the text, in whole words over the text’s own area of the paper', () => {
+		const sheet = marked('Draft');
+		// The layer comes first, so the text is drawn after it, and says nothing to a reader that reads aloud.
+		expect(layerOf(sheet).startsWith('<div class="water" aria-hidden="true"><span style="left:')).toBe(true);
+		expect(layerOf(sheet).endsWith('</span></div>')).toBe(true);
+		expect(sheet).toContain('</div><main><p class="top">Words.</p></main></body></html>');
+		const width = (210 - 2 * 25.4) * PIXELS_PER_MM;
+		const height = (297 - 2 * 25.4) * PIXELS_PER_MM;
+		const tiles = tilesOf(sheet);
+		// As many as the area holds whole, each where the grid of a page stands it.
+		const laid = watermarkPageTiles(markWidth('Draft') * 16, styled(), width, height);
+		expect(tiles.length).toBeGreaterThan(8);
+		expect(tiles.map((tile) => [tile.x, tile.y])).toEqual(laid.map((tile) => [written(tile.x), written(tile.y)]));
+		expect(tiles.every((tile) => tile.words === 'Draft')).toBe(true);
+		expect(tiles.every((tile) => tile.x > 0 && tile.x < width && tile.y > 0 && tile.y < height)).toBe(true);
+		const styles = stylesOf(sheet);
+		// The layer stays put, so every page draws it, and the text is raised over it.
+		expect(styles).toContain('.water{position:fixed;top:0;right:0;bottom:0;left:0;overflow:hidden}');
+		expect(styles.endsWith('main{position:relative}')).toBe(true);
+		// Each word is set by its middle, on one line, in the ink its color and opacity mix to, and printed as set.
+		expect(styles).toContain(
+			'.water span{position:absolute;white-space:nowrap;color:#d9d9d9;' +
+				'-webkit-print-color-adjust:exact;print-color-adjust:exact;' +
+				'font-size:16px;line-height:1;font-weight:400;font-style:normal;' +
+				'transform:translate(-50%,-50%) rotate(-30deg)}',
+		);
+		// The text keeps its own rules beside the layer's.
+		expect(styles).toContain('main{overflow-y:clip}');
+	});
+
+	it('sets the words as the style says: their size, their ink, and their lean the right way about', () => {
+		const rules = (over: Partial<WatermarkStyle>): string => stylesOf(marked('Draft', over));
+		expect(rules({ size: 40 })).toContain('font-size:40px;line-height:1;');
+		expect(rules({ color: '#ff0000', opacity: 50 })).toContain(`color:${watermarkInk(styled({ color: '#ff0000', opacity: 50 }))};`);
+		expect(rules({ color: '#ff0000', opacity: 50 })).toContain('color:#ff8080;');
+		expect(rules({ opacity: 100 })).toContain('color:#000000;');
+		// A page turns clockwise for an angle above nought, and a watermark rises to the right for one.
+		expect(rules({ rotation: 30 })).toContain('rotate(-30deg)');
+		expect(rules({ rotation: -45 })).toContain('rotate(45deg)');
+		expect(rules({ rotation: 90 })).toContain('rotate(-90deg)');
+		expect(rules({ rotation: 0 })).toContain('rotate(0deg)');
+	});
+
+	it('lays more words the closer they are set and fewer the larger, on the paper the sheet is cut for', () => {
+		const count = (over: Partial<WatermarkStyle>, paper: Parameters<typeof exportSheet>[2] = 'a4'): number =>
+			tilesOf(marked('Draft', over, paper)).length;
+		expect(count({ density: 15 })).toBeGreaterThan(count({ density: 10 }));
+		expect(count({ density: 10 })).toBeGreaterThan(count({ density: 5 }));
+		expect(count({ density: 5 })).toBeGreaterThan(count({ density: 1 }));
+		expect(count({ size: 48 })).toBeLessThan(count({ size: 16 }));
+		expect(count({}, 'a5')).toBeLessThan(count({}, 'a4'));
+		// Never none: words too large for two across still stand once in every row.
+		expect(count({ size: 96, density: 1 }, 'a5')).toBeGreaterThan(0);
+		// A smaller paper's words stand inside its own smaller area.
+		const width = (148 - 2 * 20) * PIXELS_PER_MM;
+		const height = (210 - 2 * 20) * PIXELS_PER_MM;
+		expect(tilesOf(marked('Draft', {}, 'a5')).every((tile) => tile.x < width && tile.y < height)).toBe(true);
+		// Longer words take more room, so fewer of them are laid.
+		expect(tilesOf(marked('Draft copy, do not share')).length).toBeLessThan(count({}));
+	});
+
+	it('says the words as markup carries them, and still can run or load nothing', () => {
+		const sheet = marked('A & <B></div><script>x</script>');
+		const words = tilesOf(sheet).map((tile) => tile.words);
+		expect(new Set(words)).toEqual(new Set(['A &amp; &lt;B&gt;&lt;/div&gt;&lt;script&gt;x&lt;/script&gt;']));
+		// The one layer still ends where the sheet ends it.
+		expect(sheet.match(/<div class="water"/gu)).toHaveLength(1);
+		for (const never of ['<script', '<link', '<img', '<iframe', 'url(', '@import', 'http:', 'https:', 'javascript:']) {
+			expect(sheet.toLowerCase(), never).not.toContain(never);
+		}
+		// Words of another writing are said as they are.
+		expect(tilesOf(marked('初稿 · 请勿外传'))[0]?.words).toBe('初稿 · 请勿外传');
+	});
+});
+
+describe('the author’s line under a printed page', () => {
+	const styleOf = (footer: string | null): string => /^<div style="([^"]*)">/u.exec(footer ?? '')?.[1] ?? '';
+
+	it('is none where the author is not named', () => {
+		expect(exportSheetFooter('', lookOf(), 'a4')).toBeNull();
+	});
+
+	it('is one line in the middle of the bottom margin, smaller and paler than the text, in the text’s own face', () => {
+		const footer = exportSheetFooter('A. Writer', lookOf(), 'a4');
+		expect(footer?.endsWith('">A. Writer</div>')).toBe(true);
+		const style = styleOf(footer);
+		// As wide as the text: the paper's margin on either side of it. The room under it brings its
+		// middle to the middle of the margin, above where the print stands a footer's foot.
+		const margin = 25.4 * (96 / 25.4);
+		expect(margin).toBeCloseTo(96, 9);
+		const under = margin / 2 - 20.5 - Math.round(16 * 0.8 * 1.4) / 2;
+		expect(style).toContain(`box-sizing:border-box;width:100%;margin:0;padding:0 96px ${String(under)}px;`);
+		expect(style).toContain('text-align:center;font-family:sans-serif;font-size:12.8px;line-height:18px;');
+		expect(style).toContain(`font-weight:400;font-style:normal;color:${AUTHOR_INK};`);
+		expect(AUTHOR_INK).toBe('#888888');
+		// A print darkens pale words unless it is asked to print them as set.
+		expect(style.endsWith('-webkit-print-color-adjust:exact;print-color-adjust:exact')).toBe(true);
+	});
+
+	it('follows the text’s size and the paper’s margin', () => {
+		const large = styleOf(exportSheetFooter('A. Writer', lookOf({ fontSize: 20 }), 'a4'));
+		expect(large).toContain('font-size:16px;line-height:22px;');
+		// A narrower margin leaves less room under the line, and never less than none.
+		const narrow = styleOf(exportSheetFooter('A. Writer', lookOf(), 'a5'));
+		const margin = 20 * (96 / 25.4);
+		expect(narrow).toContain(`padding:0 ${String(Math.round(margin * 1000) / 1000)}px `);
+		const under = Number(/padding:0 [\d.]+px ([\d.]+)px;/u.exec(narrow)?.[1]);
+		expect(under).toBeCloseTo(margin / 2 - 20.5 - 9, 3);
+		expect(under).toBeGreaterThanOrEqual(0);
+		const huge = styleOf(exportSheetFooter('A. Writer', lookOf({ fontSize: 64 }), 'a5'));
+		expect(huge).toContain('px 0px;');
+	});
+
+	it('says the name and the face as an attribute and markup carry them', () => {
+		const look = { ...lookOf(), fontFamily: '"Songti SC",\nserif' };
+		const footer = exportSheetFooter('A & <B> "c"', look, 'a4') ?? '';
+		expect(footer.endsWith('">A &amp; &lt;B&gt; "c"</div>')).toBe(true);
+		// The face's own quotes cannot close the attribute, and its line break is a space.
+		expect(footer).toContain('font-family:&quot;Songti SC&quot;, serif;');
+		expect(footer.match(/<div/gu)).toHaveLength(1);
+		expect(footer.match(/"/gu)).toHaveLength(4);
 	});
 });

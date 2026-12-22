@@ -177,8 +177,10 @@ import {
 	PAPER_SHEETS,
 	docxFile,
 	exportSheet,
+	exportSheetFooter,
 	type ExportDocument,
 	type ExportLook,
+	type ExportMarks,
 	type ExportPaper,
 } from './domain';
 import { intlLocaleOf, resolveGlobalLocale, resolveLocale, t as translate } from './i18n';
@@ -345,6 +347,7 @@ import {
 import {
 	DEFAULT_SETTINGS,
 	SnowflakeSettingTab,
+	exportWatermarkStyle,
 	isManuscriptPresentationKey,
 	sanitizeSettings,
 	type ManuscriptFocusLevel,
@@ -9726,6 +9729,9 @@ export default class SnowflakeMethodPlugin
 			numbered: this.settings.exportNumberFiles,
 			splitImages: this.settings.exportSplitImages,
 			splitHeight: this.settings.exportSplitHeight,
+			watermark: this.settings.exportWatermark,
+			author: this.settings.exportAuthor,
+			watermarkStyle: exportWatermarkStyle(this.settings),
 		};
 	}
 
@@ -9743,19 +9749,28 @@ export default class SnowflakeMethodPlugin
 	/**
 	 * What draws the dressed formats for the export service. A PDF is
 	 * printed by the desktop's own shell, asked for at each export, so a
-	 * device that has none answers that it cannot. A picture is drawn in
-	 * the main window's own page, on any device: on one canvas where that
-	 * device's canvas can hold it, and a strip at a time where it cannot,
-	 * its file written by hand and squeezed by the platform's own stream.
+	 * device that has none answers that it cannot. Its watermark is part
+	 * of the sheet, and its author's line is the print's own footer, since
+	 * nothing of a sheet can stand in a page's margin. A picture is drawn
+	 * in the main window's own page, on any device: on one canvas where
+	 * that device's canvas can hold it, and a strip at a time where it
+	 * cannot, its file written by hand and squeezed by the platform's own
+	 * stream.
 	 */
 	private richExportPort(): RichExportPort {
 		const print =
 			(parts: DesktopShell) =>
-			async (document: ExportDocument, paper: ExportPaper): Promise<ArrayBuffer> => {
+			async (
+				document: ExportDocument,
+				paper: ExportPaper,
+				marks: ExportMarks,
+			): Promise<ArrayBuffer> => {
+				const look = this.exportLook();
 				// The margin is said in inches, as the print reads it.
 				const printed = await parts.printToPdf(
-					exportSheet(document, this.exportLook(), paper),
+					exportSheet(document, look, paper, marks.watermark, marks.style),
 					PAPER_SHEETS[paper].margin / 25.4,
+					exportSheetFooter(marks.author, look, paper),
 				);
 				// No file is better than an empty one: the export says it failed.
 				if (printed === null) throw new Error('The sheet could not be printed.');

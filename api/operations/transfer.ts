@@ -251,6 +251,9 @@ export const transferOperations: OperationGroup = {
 			numbered: typeof body['numbered'] === 'boolean' ? body['numbered'] : settings.numbered,
 			splitImages: typeof body['splitImages'] === 'boolean' ? body['splitImages'] : settings.splitImages,
 			splitHeight: settings.splitHeight,
+			watermark: settings.watermark,
+			author: settings.author,
+			watermarkStyle: settings.watermarkStyle,
 		};
 		const segments = await context.host.projects.manuscript.listSegmentsFromFiles(project);
 		const scope: ManuscriptExportScope =

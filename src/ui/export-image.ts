@@ -1,4 +1,6 @@
 import {
+	AUTHOR_INK,
+	AUTHOR_SIZE,
 	IMAGE_GROUND,
 	IMAGE_INK,
 	IMAGE_REACH_EM,
@@ -26,6 +28,9 @@ import {
 	pngRows,
 	stretchBefore,
 	trimmedShift,
+	watermarkGrid,
+	watermarkInk,
+	watermarkTiles,
 	type DrawUnit,
 	type ExportDocument,
 	type ExportLook,
@@ -36,6 +41,7 @@ import {
 	type ImageLimits,
 	type PngSqueezer,
 	type StandsBefore,
+	type WatermarkGrid,
 } from '../domain';
 
 /**
@@ -84,6 +90,12 @@ import {
  * with, and so is one past what a picture's file may hold at all. How many
  * pictures a note makes is told from the lines alone, which is quick, so
  * the files can be named before anything is drawn.
+ *
+ * Two marks may be drawn on a picture with its text. A watermark is the
+ * same few words laid across the whole picture, leaning, under the text
+ * and light enough to read through. The author's line stands in the middle
+ * of the border under the text. Neither takes any room, so a picture is as
+ * large with them as without, and a note is cut in the same places.
  */
 
 const ROOT = 'snowflake-method-export-image';
@@ -94,8 +106,8 @@ const FONT_WAIT_MS = 3000;
 
 /**
  * What draws a document as pictures. The dress says whether a long note is
- * cut into several and how tall each may be. The two calls for one
- * document are told the same.
+ * cut into several and how tall each may be, and what is drawn on each
+ * with its text. The two calls for one document are told the same height.
  */
 export interface ImageDrawer {
 	/** How many pictures the document takes. */
@@ -172,6 +184,9 @@ interface Layout {
 	margin: number;
 	/** How far from its baseline anything drawn may stand, in CSS pixels. */
 	reach: number;
+	/** The text's own size and family, which a mark is set by. */
+	size: number;
+	family: string;
 	pieces: Piece[];
 }
 
@@ -328,12 +343,20 @@ function fontFor(pen: CanvasRenderingContext2D, look: ExportLook, spec: FaceSpec
 	const size = px(heading?.fontSize ?? look.fontSize);
 	const weight = String(Math.round(spec.bold ? look.boldWeight : (heading?.weight ?? 400)));
 	const leaning = spec.italic || (heading?.italic ?? false) ? 'italic ' : '';
-	const wanted = `${leaning}${weight} ${size} ${look.fontFamily}`;
+	return readableFont(
+		pen,
+		`${leaning}${weight} ${size} ${look.fontFamily}`,
+		`${leaning}${weight} ${size} sans-serif`,
+	);
+}
+
+/** A font as a canvas is told it, or the plain one where the canvas will not read it. */
+function readableFont(pen: CanvasRenderingContext2D, wanted: string, plain: string): string {
 	// A font the canvas cannot read leaves the one before it standing.
 	const marker = '7px monospace';
 	pen.font = marker;
 	pen.font = wanted;
-	return pen.font === marker ? `${leaning}${weight} ${size} sans-serif` : wanted;
+	return pen.font === marker ? plain : wanted;
 }
 
 /**
@@ -652,7 +675,8 @@ async function layOut(
 			const last = (starts[index + 1] ?? rows.length) - 1;
 			return { ...pictureSpan(rows[start]?.top ?? 0, rows[last]?.bottom ?? 0), strokes: [] };
 		});
-		if (!drawn) return { width, margin, reach, pieces };
+		const laid = { width, margin, reach, size: look.fontSize, family: look.fontFamily, pieces };
+		if (!drawn) return laid;
 		const pen = root.createEl('canvas').getContext('2d');
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
 		const faces = measureFaces(root, look, specs, range, pen);
@@ -663,7 +687,7 @@ async function layOut(
 			const strokes = strokesOf(placed[at] ?? [], !block.heading, look.justify, faces, pen, alone);
 			for (const stroke of strokes) pieceAt(pieces, stroke.y)?.strokes.push(stroke);
 		});
-		return { width, margin, reach, pieces };
+		return laid;
 	} finally {
 		root.remove();
 	}
@@ -692,12 +716,130 @@ function pieceSize(layout: Layout, piece: Piece): { width: number; height: numbe
 	};
 }
 
+/** What is drawn on one picture besides its text, planned once for the picture. */
+interface PlannedMarks {
+	/**
+	 * The watermark's words, the font and the ink they are drawn in, how
+	 * far the pen is turned for them, and the grid they are laid on.
+	 */
+	watermark: { text: string; font: string; ink: string; turn: number; grid: WatermarkGrid } | null;
+	/**
+	 * The author's line and its font, with where its middle stands, in the
+	 * picture's own pixels, and how wide it may run, in CSS pixels.
+	 */
+	author: { text: string; font: string; x: number; y: number; room: number } | null;
+}
+
+/** A canvas's font for a mark: the text's own family, upright and of a plain weight. */
+function markFont(pen: CanvasRenderingContext2D, family: string, size: number): string {
+	return readableFont(pen, `400 ${px(size)} ${family}`, `400 ${px(size)} sans-serif`);
+}
+
+/**
+ * The marks of one picture so large, in its own pixels. A watermark's grid
+ * is laid by how wide the canvas itself draws the words. The author's line
+ * stands at the middle of the picture across, and at the middle of the
+ * border under the text, both on a whole pixel.
+ */
+function planMarks(
+	pen: CanvasRenderingContext2D,
+	layout: Layout,
+	size: { width: number; height: number },
+	dress: ImageDress,
+): PlannedMarks {
+	let watermark: PlannedMarks['watermark'] = null;
+	if (dress.watermark.length > 0) {
+		const { style } = dress;
+		const font = markFont(pen, layout.family, style.size);
+		pen.font = font;
+		watermark = {
+			text: dress.watermark,
+			font,
+			ink: watermarkInk(style),
+			// A canvas turns clockwise for a positive angle, and a watermark
+			// leans up to the right for one.
+			turn: (-style.rotation * Math.PI) / 180,
+			grid: watermarkGrid(pen.measureText(dress.watermark).width, style),
+		};
+	}
+	let author: PlannedMarks['author'] = null;
+	if (dress.author.length > 0) {
+		author = {
+			text: dress.author,
+			font: markFont(pen, layout.family, layout.size * AUTHOR_SIZE),
+			x: Math.round(size.width / 2),
+			y: Math.round(size.height - (layout.margin * IMAGE_SCALE) / 2),
+			room: layout.width - 2 * layout.margin,
+		};
+	}
+	return { watermark, author };
+}
+
+/**
+ * The watermark over one stretch of a picture: the rows from `top` for
+ * `tall`, in the picture's own pixels. The pen draws in CSS pixels, with
+ * the stretch's first row at its origin. Each word's middle stands on a
+ * whole pixel of the picture, and a stretch begins on one, so a word two
+ * stretches both draw is drawn the same in each.
+ */
+function layWatermark(
+	pen: CanvasRenderingContext2D,
+	marks: PlannedMarks,
+	width: number,
+	top: number,
+	tall: number,
+): void {
+	const mark = marks.watermark;
+	if (mark === null) return;
+	pen.save();
+	pen.fillStyle = mark.ink;
+	pen.font = mark.font;
+	pen.textAlign = 'center';
+	pen.textBaseline = 'middle';
+	const tiles = watermarkTiles(mark.grid, width, top / IMAGE_SCALE, (top + tall) / IMAGE_SCALE);
+	for (const tile of tiles) {
+		pen.save();
+		pen.translate(
+			Math.round(tile.x * IMAGE_SCALE) / IMAGE_SCALE,
+			(Math.round(tile.y * IMAGE_SCALE) - top) / IMAGE_SCALE,
+		);
+		pen.rotate(mark.turn);
+		pen.fillText(mark.text, 0, 0);
+		pen.restore();
+	}
+	pen.restore();
+}
+
+/**
+ * The author's line over one stretch of a picture, where the stretch is
+ * near enough to show any of it. A line too long for the text's own width
+ * is drawn narrower, and never past it.
+ */
+function layAuthor(
+	pen: CanvasRenderingContext2D,
+	marks: PlannedMarks,
+	top: number,
+	tall: number,
+	reach: number,
+): void {
+	const line = marks.author;
+	if (line === null || line.y < top - reach || line.y > top + tall + reach) return;
+	pen.save();
+	pen.fillStyle = AUTHOR_INK;
+	pen.font = line.font;
+	pen.textAlign = 'center';
+	pen.textBaseline = 'middle';
+	pen.fillText(line.text, line.x / IMAGE_SCALE, (line.y - top) / IMAGE_SCALE, line.room);
+	pen.restore();
+}
+
 /** One picture drawn and made a file. */
 async function drawPiece(
 	doc: Document,
 	document: ExportDocument,
 	layout: Layout,
 	piece: Piece,
+	dress: ImageDress,
 ): Promise<ArrayBuffer> {
 	const host = standRoot(doc, document);
 	try {
@@ -707,9 +849,12 @@ async function drawPiece(
 		canvas.height = size.height;
 		const pen = canvas.getContext('2d');
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
+		const marks = planMarks(pen, layout, size, dress);
 		pen.fillStyle = IMAGE_GROUND;
 		pen.fillRect(0, 0, canvas.width, canvas.height);
 		pen.scale(IMAGE_SCALE, IMAGE_SCALE);
+		// Under the text, so every letter stands whole over it.
+		layWatermark(pen, marks, layout.width, 0, size.height);
 		pen.fillStyle = IMAGE_INK;
 		pen.textBaseline = 'alphabetic';
 		pen.textAlign = 'left';
@@ -724,6 +869,7 @@ async function drawPiece(
 			const y = Math.round((layout.margin + stroke.y - piece.top) * IMAGE_SCALE) / IMAGE_SCALE;
 			pen.fillText(stroke.text, layout.margin + stroke.x, y);
 		}
+		layAuthor(pen, marks, 0, size.height, layout.reach * IMAGE_SCALE);
 		const blob = await new Promise<Blob | null>((resolve) => {
 			canvas.toBlob(resolve, 'image/png');
 		});
@@ -739,17 +885,85 @@ async function drawPiece(
 }
 
 /**
+ * What draws any stretch of one picture on a canvas kept for it: the rows
+ * from `top` for `tall`, in the picture's own pixels, which then stand on
+ * the canvas under its spare rows. The canvas is as wide as the picture
+ * and at least as tall as the stretch and the spare rows above and below.
+ *
+ * Every word is drawn from the place and on the whole pixel it would have
+ * in one picture, the stretch's own top taken away, and a word near the
+ * stretch's edge is drawn too, so two stretches that meet show the two
+ * halves of one letter. The marks are drawn by the same rule: the
+ * watermark's words that could reach the stretch, from the picture's own
+ * grid and each on its whole pixel, and the author's line where it is
+ * near.
+ */
+function stretchPainter(
+	canvas: HTMLCanvasElement,
+	pen: CanvasRenderingContext2D,
+	layout: Layout,
+	piece: Piece,
+	dress: ImageDress,
+): (top: number, tall: number) => void {
+	const marks = planMarks(pen, layout, pieceSize(layout, piece), dress);
+	// Each word with the row of the picture its baseline is drawn on, top
+	// to bottom. A page sets every baseline on a whole pixel, as one
+	// picture does, and a stretch begins on one, so a baseline is on a
+	// whole pixel of every stretch that draws it.
+	const words = piece.strokes
+		.map((stroke) => ({
+			stroke,
+			row: Math.round((layout.margin + stroke.y - piece.top) * IMAGE_SCALE),
+		}))
+		.sort((a, b) => a.row - b.row);
+	const reach = layout.reach * IMAGE_SCALE;
+	return (top, tall) => {
+		pen.setTransform(1, 0, 0, 1, 0, 0);
+		pen.fillStyle = IMAGE_GROUND;
+		pen.fillRect(0, 0, canvas.width, canvas.height);
+		// The stretch's own top row stands under the spare rows.
+		pen.setTransform(IMAGE_SCALE, 0, 0, IMAGE_SCALE, 0, IMAGE_STRIP_GUARD);
+		layWatermark(pen, marks, layout.width, top, tall);
+		pen.fillStyle = IMAGE_INK;
+		pen.textBaseline = 'alphabetic';
+		pen.textAlign = 'left';
+		// The first word near enough to show. The words stand by their rows.
+		let first = 0;
+		let past = words.length;
+		while (first < past) {
+			const middle = Math.floor((first + past) / 2);
+			if ((words[middle]?.row ?? 0) < top - reach) first = middle + 1;
+			else past = middle;
+		}
+		// The pen may have drawn for another picture since, so its font is told afresh.
+		let font = '';
+		for (let at = first; at < words.length; at += 1) {
+			const word = words[at];
+			if (word === undefined || word.row > top + tall + reach) break;
+			if (word.stroke.font !== font) {
+				font = word.stroke.font;
+				pen.font = font;
+			}
+			pen.fillText(
+				word.stroke.text,
+				layout.margin + word.stroke.x,
+				(word.row - top) / IMAGE_SCALE,
+			);
+		}
+		layAuthor(pen, marks, top, tall, reach);
+	};
+}
+
+/**
  * One picture taller than a canvas, drawn a strip at a time and made a
  * file by hand. One canvas of an ordinary size is drawn on again for each
  * strip and read, and what it shows is handed on to be squeezed before the
  * next is drawn, so no more than a strip is ever held as pixels.
  *
- * Every word is drawn from the place and on the whole pixel it would have
- * in one picture, the strip's own top taken away, and a word near a
- * strip's edge is drawn in both. The canvas is a few rows taller than the
- * strip above and below, and those rows are drawn on and not read, so no
- * letter is read from where it ran off a canvas. So the strips meet
- * without a seam.
+ * A word near a strip's edge is drawn in both strips. The canvas is a few
+ * rows taller than the strip above and below, and those rows are drawn on
+ * and not read, so no letter is read from where it ran off a canvas. So
+ * the strips meet without a seam, in the text and in the marks alike.
  */
 async function drawTall(
 	doc: Document,
@@ -757,6 +971,7 @@ async function drawTall(
 	layout: Layout,
 	piece: Piece,
 	squeezer: PngSqueezer,
+	dress: ImageDress,
 ): Promise<ArrayBuffer> {
 	const host = standRoot(doc, document);
 	const canvas = host.createEl('canvas');
@@ -767,43 +982,10 @@ async function drawTall(
 		// Read after every strip, so the canvas is kept where reading is quick.
 		const pen = canvas.getContext('2d', { willReadFrequently: true });
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
-		// Each word with the row of the picture its baseline is drawn on, top
-		// to bottom. A page sets every baseline on a whole pixel, as one
-		// picture does, and a strip begins on one, so a baseline is on a
-		// whole pixel of every strip that draws it.
-		const words = piece.strokes
-			.map((stroke) => ({
-				stroke,
-				row: Math.round((layout.margin + stroke.y - piece.top) * IMAGE_SCALE),
-			}))
-			.sort((a, b) => a.row - b.row);
-		const reach = layout.reach * IMAGE_SCALE;
-		let first = 0;
-		let font = '';
+		const paint = stretchPainter(canvas, pen, layout, piece, dress);
 		for (let top = 0; top < height; top += IMAGE_STRIP) {
 			const tall = Math.min(IMAGE_STRIP, height - top);
-			pen.setTransform(1, 0, 0, 1, 0, 0);
-			pen.fillStyle = IMAGE_GROUND;
-			pen.fillRect(0, 0, canvas.width, canvas.height);
-			// The strip's own top row stands under the spare rows.
-			pen.setTransform(IMAGE_SCALE, 0, 0, IMAGE_SCALE, 0, IMAGE_STRIP_GUARD);
-			pen.fillStyle = IMAGE_INK;
-			pen.textBaseline = 'alphabetic';
-			pen.textAlign = 'left';
-			while (first < words.length && (words[first]?.row ?? 0) < top - reach) first += 1;
-			for (let at = first; at < words.length; at += 1) {
-				const word = words[at];
-				if (word === undefined || word.row > top + tall + reach) break;
-				if (word.stroke.font !== font) {
-					font = word.stroke.font;
-					pen.font = font;
-				}
-				pen.fillText(
-					word.stroke.text,
-					layout.margin + word.stroke.x,
-					(word.row - top) / IMAGE_SCALE,
-				);
-			}
+			paint(top, tall);
 			const shown = pen.getImageData(0, IMAGE_STRIP_GUARD, width, tall);
 			await squeezer.write(pngRows(shown.data, width, tall));
 		}
@@ -850,6 +1032,7 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 		async draw(document, index, count, dress) {
 			const doc = deps.doc();
 			const { height } = dress;
+			// The marks take no room, so one layout serves whatever is drawn on it.
 			if (held?.source !== document || held.height !== height) {
 				held = null;
 				held = {
@@ -872,11 +1055,11 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 			// note that fits one. Only a taller one is written in strips.
 			const size = pieceSize(layout, piece);
 			if (height !== null || imageFits(deps.limits(), size.width, size.height)) {
-				return drawPiece(doc, document, layout, piece);
+				return drawPiece(doc, document, layout, piece, dress);
 			}
 			const squeezer = deps.squeezer();
 			if (squeezer === null) throw new Error('The picture could not be made a file.');
-			return drawTall(doc, document, layout, piece, squeezer);
+			return drawTall(doc, document, layout, piece, squeezer, dress);
 		},
 	};
 }

@@ -53,8 +53,19 @@ import {
 	isExportPaper,
 	isExportSeparator,
 	isImageSplitHeight,
+	isMarkedExportFormat,
+	isWatermarkColor,
+	isWatermarkMeasure,
+	watermarkColor,
+	watermarkMeasure,
+	watermarkMeasureText,
+	watermarkStops,
+	DEFAULT_WATERMARK_STYLE,
+	type WatermarkMeasure,
+	type WatermarkStyle,
 	isPagedExportFormat,
 	isPlainExportFormat,
+	exportMarkText,
 	imageSplitHeight,
 	IMAGE_SPLIT_HEIGHT,
 	layoutFor,
@@ -173,6 +184,7 @@ import { SnowflakeModal } from './ui/dialog-base';
 import { addMoveNeighbourItems, wireGripMenu } from './ui/order-menu';
 import { submitOnModEnter } from './ui/modal-keys';
 import {
+	addColorWell,
 	addFontFamilyPicker,
 	addStopSlider,
 	addTintSwatches,
@@ -284,6 +296,20 @@ export interface SnowflakeSettings {
 	exportSplitImages: boolean;
 	/** The tallest one picture of a cut note may be, in the picture's own pixels. */
 	exportSplitHeight: number;
+	/** Words laid across every exported picture and every page of a PDF, or none. */
+	exportWatermark: string;
+	/** A line at the foot of every exported picture and every page of a PDF, or none. */
+	exportAuthor: string;
+	/** How large the watermark's words are set, in the pixels the text's size is told in. */
+	exportWatermarkSize: number;
+	/** The watermark's colour, as `#rrggbb`. */
+	exportWatermarkColor: string;
+	/** How strongly the watermark stands on the page, in the hundred. */
+	exportWatermarkOpacity: number;
+	/** How far the watermark's words lean, in degrees, up to the right. */
+	exportWatermarkRotation: number;
+	/** How close the watermark's words stand to one another, from 1 to 15. */
+	exportWatermarkDensity: number;
 	/** What stands between two notes in a single exported file. */
 	exportChapterSeparator: ExportSeparator;
 	/** The line being written held at the middle of the page. */
@@ -491,6 +517,13 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	exportNumberFiles: true,
 	exportSplitImages: false,
 	exportSplitHeight: IMAGE_SPLIT_HEIGHT.fallback,
+	exportWatermark: '',
+	exportAuthor: '',
+	exportWatermarkSize: DEFAULT_WATERMARK_STYLE.size,
+	exportWatermarkColor: DEFAULT_WATERMARK_STYLE.color,
+	exportWatermarkOpacity: DEFAULT_WATERMARK_STYLE.opacity,
+	exportWatermarkRotation: DEFAULT_WATERMARK_STYLE.rotation,
+	exportWatermarkDensity: DEFAULT_WATERMARK_STYLE.density,
 	exportChapterSeparator: 'blank',
 	manuscriptTypewriter: true,
 	manuscriptAutoPairBrackets: true,
@@ -609,6 +642,13 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'exportNumberFiles',
 	'exportSplitImages',
 	'exportSplitHeight',
+	'exportWatermark',
+	'exportAuthor',
+	'exportWatermarkSize',
+	'exportWatermarkColor',
+	'exportWatermarkOpacity',
+	'exportWatermarkRotation',
+	'exportWatermarkDensity',
 	'exportChapterSeparator',
 	'manuscriptTypewriter',
 	'manuscriptAutoPairBrackets',
@@ -723,9 +763,33 @@ const MANUSCRIPT_PRESENTATION_KEYS = new Set<keyof SnowflakeSettings>(
 	Object.values(PRESENTATION_SETTINGS_KEYS),
 );
 
+/** How the author has a watermark's words set, as an export draws them. */
+export function exportWatermarkStyle(settings: SnowflakeSettings): WatermarkStyle {
+	return {
+		size: settings.exportWatermarkSize,
+		color: settings.exportWatermarkColor,
+		opacity: settings.exportWatermarkOpacity,
+		rotation: settings.exportWatermarkRotation,
+		density: settings.exportWatermarkDensity,
+	};
+}
+
 export function isManuscriptPresentationKey(key: string): boolean {
 	return MANUSCRIPT_PRESENTATION_KEYS.has(key as keyof SnowflakeSettings);
 }
+
+/**
+ * The settings of a watermark's look. Each is moved along a rail of many
+ * stops, or turned in a picker, and nothing reads one but the next export:
+ * so it is saved a moment after the hand rests, never a file a stop.
+ */
+const WATERMARK_LOOK_KEYS = new Set<keyof SnowflakeSettings>([
+	'exportWatermarkSize',
+	'exportWatermarkColor',
+	'exportWatermarkOpacity',
+	'exportWatermarkRotation',
+	'exportWatermarkDensity',
+]);
 
 export function sanitizeSettings(input: unknown): SnowflakeSettings {
 	const raw = isRecord(input) ? input : {};
@@ -910,6 +974,13 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 			raw.exportSplitHeight === undefined
 				? DEFAULT_SETTINGS.exportSplitHeight
 				: imageSplitHeight(raw.exportSplitHeight),
+		exportWatermark: exportMarkText(raw.exportWatermark),
+		exportAuthor: exportMarkText(raw.exportAuthor),
+		exportWatermarkSize: watermarkMeasure('size', raw.exportWatermarkSize),
+		exportWatermarkColor: watermarkColor(raw.exportWatermarkColor),
+		exportWatermarkOpacity: watermarkMeasure('opacity', raw.exportWatermarkOpacity),
+		exportWatermarkRotation: watermarkMeasure('rotation', raw.exportWatermarkRotation),
+		exportWatermarkDensity: watermarkMeasure('density', raw.exportWatermarkDensity),
 		// A new page is kept only beside a format that has pages.
 		exportChapterSeparator: isExportSeparator(raw.exportChapterSeparator)
 			? separatorFor(exportFormat, raw.exportChapterSeparator)
@@ -1471,6 +1542,56 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 				if (at > 0) fragment.createEl('br');
 				fragment.appendText(line);
 			}
+		});
+	}
+
+	/** Whether an export has a watermark to set: a format that draws one, and words for it. */
+	private hasWatermark(): boolean {
+		const { exportFormat, exportWatermark } = this.owner.settings;
+		return isMarkedExportFormat(exportFormat) && exportWatermark.length > 0;
+	}
+
+	/**
+	 * A row that sets one measure of the watermark: the slider the
+	 * typography rows have, the value in words before it and the button that
+	 * puts the measure back between the two. It stands only while there is a
+	 * watermark to set.
+	 */
+	private watermarkMeasureRow(
+		measure: WatermarkMeasure,
+		key:
+			| 'exportWatermarkSize'
+			| 'exportWatermarkOpacity'
+			| 'exportWatermarkRotation'
+			| 'exportWatermarkDensity',
+	): SettingDefinition {
+		return {
+			name: this.t(`settings.${key}.name`),
+			desc: this.t(`settings.${key}.desc`),
+			visible: () => this.hasWatermark(),
+			render: (setting) => {
+				this.renderStops(setting, key, watermarkStops(measure), (value) =>
+					watermarkMeasureText(measure, value),
+				);
+			},
+		};
+	}
+
+	/**
+	 * The watermark's color: a well as wide as the rails of the rows around
+	 * it, after the button that puts the color back.
+	 */
+	private renderWatermarkColor(setting: Setting): void {
+		const handle = addColorWell(setting, {
+			value: this.owner.settings.exportWatermarkColor,
+			resetValue: DEFAULT_SETTINGS.exportWatermarkColor,
+			resetLabel: this.t('settings.manuscriptAppearance.reset'),
+			onPick: (value) => {
+				if (value === this.owner.settings.exportWatermarkColor) return;
+				void this.setControlValue('exportWatermarkColor', value).then(() => {
+					handle.sync(this.owner.settings.exportWatermarkColor);
+				});
+			},
 		});
 	}
 
@@ -2568,6 +2689,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			{
 				type: 'group',
 				heading: this.t('settings.section.export'),
+				cls: 'snowflake-method-export-settings',
 				items: [
 					this.sectionDress('export'),
 					{
@@ -2655,6 +2777,42 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 										}),
 						},
 					},
+					// The marks a page and a picture carry. Plain text has nowhere
+					// to put them and a Word file is its reader's to dress, so the
+					// rows stand for the formats that are read as drawn. The
+					// watermark comes last, with how it is set under it.
+					{
+						name: this.t('settings.exportAuthor.name'),
+						desc: this.t('settings.exportAuthor.desc'),
+						visible: () => isMarkedExportFormat(this.owner.settings.exportFormat),
+						control: {
+							type: 'text',
+							key: 'exportAuthor',
+							defaultValue: DEFAULT_SETTINGS.exportAuthor,
+						},
+					},
+					{
+						name: this.t('settings.exportWatermark.name'),
+						desc: this.t('settings.exportWatermark.desc'),
+						visible: () => isMarkedExportFormat(this.owner.settings.exportFormat),
+						control: {
+							type: 'text',
+							key: 'exportWatermark',
+							defaultValue: DEFAULT_SETTINGS.exportWatermark,
+						},
+					},
+					this.watermarkMeasureRow('size', 'exportWatermarkSize'),
+					{
+						name: this.t('settings.exportWatermarkColor.name'),
+						desc: this.t('settings.exportWatermarkColor.desc'),
+						visible: () => this.hasWatermark(),
+						render: (setting) => {
+							this.renderWatermarkColor(setting);
+						},
+					},
+					this.watermarkMeasureRow('opacity', 'exportWatermarkOpacity'),
+					this.watermarkMeasureRow('rotation', 'exportWatermarkRotation'),
+					this.watermarkMeasureRow('density', 'exportWatermarkDensity'),
 					{
 						name: this.t('settings.exportIndent.name'),
 						desc: this.lines('settings.exportIndent.desc'),
@@ -3780,7 +3938,11 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			| 'manuscriptParagraphSpacing'
 			| 'manuscriptFirstLineIndent'
 			| 'manuscriptWindow'
-			| 'sessionIdleThresholdSeconds',
+			| 'sessionIdleThresholdSeconds'
+			| 'exportWatermarkSize'
+			| 'exportWatermarkOpacity'
+			| 'exportWatermarkRotation'
+			| 'exportWatermarkDensity',
 		stops: readonly number[],
 		format: (value: number) => string,
 		themeVar?: string,
@@ -4203,6 +4365,43 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			case 'exportSplitHeight':
 				if (isImageSplitHeight(value)) this.owner.settings.exportSplitHeight = value;
 				break;
+			// A mark is kept as it will be drawn: one line, nothing around it.
+			case 'exportWatermark':
+				if (typeof value === 'string') {
+					const had = this.hasWatermark();
+					this.owner.settings.exportWatermark = exportMarkText(value);
+					// The rows that set a watermark stand only while there is one.
+					if (had !== this.hasWatermark()) this.update();
+				}
+				break;
+			case 'exportWatermarkSize':
+				if (isWatermarkMeasure('size', value)) this.owner.settings.exportWatermarkSize = value;
+				break;
+			case 'exportWatermarkColor':
+				if (isWatermarkColor(value)) {
+					this.owner.settings.exportWatermarkColor = value.toLowerCase();
+				}
+				break;
+			case 'exportWatermarkOpacity':
+				if (isWatermarkMeasure('opacity', value)) {
+					this.owner.settings.exportWatermarkOpacity = value;
+				}
+				break;
+			case 'exportWatermarkRotation':
+				if (isWatermarkMeasure('rotation', value)) {
+					this.owner.settings.exportWatermarkRotation = value;
+				}
+				break;
+			case 'exportWatermarkDensity':
+				if (isWatermarkMeasure('density', value)) {
+					this.owner.settings.exportWatermarkDensity = value;
+				}
+				break;
+			case 'exportAuthor':
+				if (typeof value === 'string') {
+					this.owner.settings.exportAuthor = exportMarkText(value);
+				}
+				break;
 			case 'exportChapterSeparator':
 				if (isExportSeparator(value)) {
 					this.owner.settings.exportChapterSeparator = value;
@@ -4558,12 +4757,17 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 		try {
 			// A presentation key dresses the page from the settings in memory and
 			// wants nothing from the disk, so it is answered first and the file
-			// catches up once the slider stops. Everything else is written before
+			// catches up once the slider stops. A watermark's look is dragged the
+			// same way and read by nothing but the next export, so its file
+			// catches up the same. Everything else is written before
 			// it is announced, since what hears of it may go on to read the file.
 			// Either way the announcement reaches this page again through
 			// refreshRows, which declines while this flag is up: the
 			// row that started it is already showing what it wrote.
-			if (isManuscriptPresentationKey(key)) {
+			if (
+				isManuscriptPresentationKey(key) ||
+				WATERMARK_LOOK_KEYS.has(key as keyof SnowflakeSettings)
+			) {
 				await this.owner.handleSettingsChanged(key);
 				this.owner.saveSettingsSoon();
 			} else {

@@ -1,7 +1,7 @@
 import { Setting } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 
-import { addRowInfo, addStopSlider } from '../../src/ui/presentation-controls';
+import { addColorWell, addRowInfo, addStopSlider, nameControl } from '../../src/ui/presentation-controls';
 import { CorkboardDom, type CorkboardElement } from '../helpers/corkboard-dom';
 
 /** The fake's controls, as a test moves them. */
@@ -100,6 +100,140 @@ describe('a slider over a list of stops', () => {
 		// A measure between two stops reads as the nearer one.
 		view.handle.sync(300);
 		expect(view.words()).toBe('320 px');
+	});
+});
+
+describe('a control named by its row', () => {
+	function row(name: string) {
+		const dom = new CorkboardDom();
+		const host = dom.container.createDiv();
+		const setting = new Setting(host as unknown as HTMLElement).setName(name);
+		const control = (): CorkboardElement => host.createEl('input');
+		const named = (): string => (setting.nameEl as unknown as CorkboardElement).id;
+		return { setting, control, named };
+	}
+
+	it('points at the row’s name, which is given an id the first time it is asked for one', () => {
+		const one = row('Watermark opacity');
+		expect(one.named()).toBe('');
+		const rail = one.control();
+		nameControl(one.setting, rail as unknown as Element);
+		expect(one.named()).toMatch(/^snowflake-method-row-name-\d+$/u);
+		expect(rail.getAttribute('aria-labelledby')).toBe(one.named());
+		// A second control of the row is named by the same words, under the same id.
+		const kept = one.named();
+		const box = one.control();
+		nameControl(one.setting, box as unknown as Element);
+		expect([one.named(), box.getAttribute('aria-labelledby')]).toEqual([kept, kept]);
+		// Another row's name is another id.
+		const other = row('Watermark density');
+		nameControl(other.setting, other.control() as unknown as Element);
+		expect(other.named()).not.toBe(kept);
+		// Nothing is named where a row drew no control, and the name is left as it was.
+		const bare = row('Location');
+		nameControl(bare.setting, null);
+		expect(bare.named()).toBe('');
+	});
+
+	it('says nothing by a label of its own, which the app would raise as a hint over the control', () => {
+		const one = row('Image height');
+		const box = one.control();
+		nameControl(one.setting, box as unknown as Element);
+		expect(box.getAttribute('aria-label')).toBeNull();
+	});
+});
+
+describe('a color well with the way back beside it', () => {
+	function well(value: string, live?: boolean) {
+		const dom = new CorkboardDom();
+		const host = dom.container.createDiv();
+		const onPick = vi.fn();
+		const setting = new Setting(host as unknown as HTMLElement).setName('Watermark color');
+		const handle = addColorWell(setting, {
+			value,
+			resetValue: '#000000',
+			resetLabel: 'Reset to default',
+			onPick,
+			...(live === undefined ? {} : { live }),
+		});
+		const [reset] = setting.components as unknown as Moved[];
+		const row: CorkboardElement | null = host.querySelector('.setting-item');
+		const box: CorkboardElement | null = host.querySelector('.snowflake-method-color-well');
+		const picker: CorkboardElement | null = host.querySelector('.snowflake-method-tint-picker');
+		if (reset === undefined || row === null || box === null || picker === null) throw new Error('the row has no well');
+		/** The picker as a hand turns it: `input` while it moves, `change` once a color is settled on. */
+		const turn = (color: string, event: 'input' | 'change'): void => {
+			picker.value = color;
+			picker.dispatch(event);
+		};
+		return { handle, onPick, reset, row, box, picker, turn, setting };
+	}
+
+	it('stands on the color it was given, named by its row, in the dress the page’s own wells wear', () => {
+		const view = well('#c0392b');
+		expect(view.picker.value).toBe('#c0392b');
+		expect(view.picker.getAttribute('type')).toBe('color');
+		expect(view.picker.parent).toBe(view.box);
+		expect(view.box.classes.has('snowflake-method-tint-custom')).toBe(true);
+		// The row is laid out as a measure's row is, and marked as the one that holds a well.
+		expect(view.row.classes.has('snowflake-method-presentation-row')).toBe(true);
+		expect(view.row.classes.has('snowflake-method-color-well-row')).toBe(true);
+		// Named by the row's own words and by no label of its own.
+		const name = (view.setting.nameEl as unknown as CorkboardElement).id;
+		expect(name).not.toBe('');
+		expect([view.picker.getAttribute('aria-labelledby'), view.picker.getAttribute('aria-label')]).toEqual([name, null]);
+		// The way back is ready, since the color is not the one it would put back.
+		expect(view.reset.disabled).toBe(false);
+		// On the color it would put back there is nothing to put back.
+		expect(well('#000000').reset.disabled).toBe(true);
+	});
+
+	it('answers a color once it is settled on, in small letters, and says nothing while the picker turns', () => {
+		const view = well('#000000');
+		view.turn('#C0392B', 'input');
+		expect(view.onPick).not.toHaveBeenCalled();
+		expect(view.reset.disabled).toBe(true);
+		view.turn('#C0392B', 'change');
+		expect(view.onPick).toHaveBeenCalledExactlyOnceWith('#c0392b');
+		expect(view.reset.disabled).toBe(false);
+		// The same color settled on again is no new answer.
+		view.turn('#c0392b', 'change');
+		expect(view.onPick).toHaveBeenCalledOnce();
+	});
+
+	it('follows the picker as it turns where it is asked to, a color an answer', () => {
+		const view = well('#000000', true);
+		view.turn('#112233', 'input');
+		view.turn('#445566', 'input');
+		expect(view.onPick.mock.calls).toEqual([['#112233'], ['#445566']]);
+		// Settling on the color it already answered says nothing more.
+		view.turn('#445566', 'change');
+		expect(view.onPick).toHaveBeenCalledTimes(2);
+	});
+
+	it('puts the color back from the button, the well showing it at once', () => {
+		const view = well('#c0392b');
+		view.reset.click();
+		expect(view.onPick).toHaveBeenCalledExactlyOnceWith('#000000');
+		expect(view.picker.value).toBe('#000000');
+		expect(view.reset.disabled).toBe(true);
+		// Nothing to put back twice.
+		view.reset.click();
+		expect(view.onPick).toHaveBeenCalledOnce();
+	});
+
+	it('shows a color that changed elsewhere without taking it for a pick', () => {
+		const view = well('#000000');
+		view.handle.sync('#336699');
+		expect(view.picker.value).toBe('#336699');
+		expect(view.reset.disabled).toBe(false);
+		expect(view.onPick).not.toHaveBeenCalled();
+		// Shown back on the color it would put back, the way back is spent again.
+		view.handle.sync('#000000');
+		expect([view.picker.value, view.reset.disabled]).toEqual(['#000000', true]);
+		// And a pick of the color now on show is still no answer.
+		view.turn('#000000', 'change');
+		expect(view.onPick).not.toHaveBeenCalled();
 	});
 });
 

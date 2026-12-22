@@ -13,6 +13,8 @@
  * Kept free of Obsidian types and of the DOM.
  */
 
+import type { WatermarkStyle } from './export-marks';
+
 /** How many canvas pixels one CSS pixel is drawn across, so a picture stays sharp on a dense screen. */
 export const IMAGE_SCALE = 2;
 
@@ -115,7 +117,7 @@ export function imageSplitHeight(value: unknown): number {
 
 /**
  * How a document's pictures are made, besides the look: whether a long
- * note is cut, and how tall each picture of it may be.
+ * note is cut, and what is drawn on each picture with its text.
  */
 export interface ImageDress {
 	/**
@@ -123,6 +125,12 @@ export interface ImageDress {
 	 * long for it is cut into several. Null keeps a note in one picture.
 	 */
 	height: number | null;
+	/** Words laid across each picture again and again, or the empty string for none. */
+	watermark: string;
+	/** A line at the foot of each picture, or the empty string for none. */
+	author: string;
+	/** How the watermark's words are set. */
+	style: WatermarkStyle;
 }
 
 /**

@@ -63,9 +63,11 @@ export interface DesktopShell {
 	 * where it could not. The sheet is printed in a window of its own that
 	 * is never shown and runs no script, and is gone again when this
 	 * answers. The margin, in inches, is the one the sheet's own page rule
-	 * sets, said again for a print that reads its own figures first.
+	 * sets, said again for a print that reads its own figures first. A
+	 * footer, where one is given, is the markup of a line the print sets in
+	 * the bottom margin of every page.
 	 */
-	printToPdf(html: string, margin: number): Promise<ArrayBuffer | null>;
+	printToPdf(html: string, margin: number, footer?: string | null): Promise<ArrayBuffer | null>;
 }
 
 /** macOS's page on what may record the screen, by the address the system itself gives it. */
@@ -243,7 +245,7 @@ export function desktopShell(win: Window): DesktopShell | null {
 			const answered = ask(part(part(win, 'electron'), 'ipcRenderer'), 'sendSync', COMMAND_LINE_SWITCH, null);
 			return typeof answered === 'boolean' ? answered : null;
 		},
-		printToPdf: async (html, margin) => {
+		printToPdf: async (html, margin, footer = null) => {
 			const Sheet = remote.BrowserWindow;
 			if (typeof Sheet !== 'function') return null;
 			// The sheet is handed over by an address of this window's own
@@ -284,6 +286,16 @@ export function desktopShell(win: Window): DesktopShell | null {
 						// which are made from a file that says its structure.
 						generateTaggedPDF: true,
 						generateDocumentOutline: true,
+						// A line at the foot of every page, where the sheet has
+						// one. The head is given something empty to say, or the
+						// print would set the date and the title there.
+						...(footer === null
+							? {}
+							: {
+									displayHeaderFooter: true,
+									headerTemplate: '<span></span>',
+									footerTemplate: footer,
+								}),
 					});
 				})();
 				const late = new Promise<null>((resolve) => {

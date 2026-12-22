@@ -3,6 +3,7 @@ import type { Access } from '../../../api/spec/operations';
 import {
 	DEFAULT_MANUSCRIPT_PRESENTATION,
 	DEFAULT_STOPWORDS,
+	DEFAULT_WATERMARK_STYLE,
 	DIALOGUE_STYLE_TOKENS,
 	compileChapterNumbering,
 	parseQuotePair,
@@ -159,7 +160,7 @@ export function createFakeHost(start: Partial<FakeHost['state']> = {}): FakeHost
 		goalScope: 'manuscript',
 		numbering: { style: 'english', rules: [] },
 		asksAboutLinks: false,
-		exporting: { folder: 'Snowflake Projects/Snowflake Export', format: 'txt', indent: true, paragraphSpacing: false, layout: 'single', separator: 'blank', paper: 'a4', numbered: true, splitImages: false, splitHeight: 8000 },
+		exporting: { folder: 'Snowflake Projects/Snowflake Export', format: 'txt', indent: true, paragraphSpacing: false, layout: 'single', separator: 'blank', paper: 'a4', numbered: true, splitImages: false, splitHeight: 8000, watermark: '', author: '', watermarkStyle: { ...DEFAULT_WATERMARK_STYLE } },
 		dailyGoals: { project: 6000, manuscript: 4000 },
 		session: { type: 'pomodoro', writingMode: 'draft', countdownMinutes: 45, pomodoroWorkMinutes: 25, pomodoroBreakMinutes: 5, pomodoroAutoRepeat: true },
 		// As a vault that has never opened the bar's panels has them.

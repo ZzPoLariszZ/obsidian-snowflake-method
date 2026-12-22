@@ -24,6 +24,13 @@
  * - Nothing on it can run or be fetched. It carries no script, and its own
  *   policy forbids everything but the styles it holds.
  *
+ * A sheet may carry two marks. A watermark is a layer that stays where it
+ * is while the text runs on, which the print draws again on every page: it
+ * covers the text's own area of the page, under the text, and stops at the
+ * margins, since the print keeps everything of a sheet inside them. The
+ * author's line cannot stand on the sheet for the same reason, so it is
+ * handed to the print as the footer it sets in the margin itself.
+ *
  * Kept free of Obsidian types and of the DOM.
  */
 
@@ -38,6 +45,15 @@ import {
 	type ExportLook,
 	type ExportPaper,
 } from './export-document';
+import {
+	AUTHOR_INK,
+	AUTHOR_SIZE,
+	DEFAULT_WATERMARK_STYLE,
+	markWidth,
+	watermarkInk,
+	watermarkPageTiles,
+	type WatermarkStyle,
+} from './export-marks';
 import type { ExportBlock, ExportLine, ExportRun } from './export-prose';
 
 /** A length of the look as the sheet's styles say it, to a thousandth of a pixel. */
@@ -107,7 +123,58 @@ function bodyMarkup(document: ExportDocument): string {
 	return blocks.join('');
 }
 
-function sheetStyles(look: ExportLook, paper: ExportPaper): string {
+/** How many CSS pixels a millimetre of paper is. */
+const PIXELS_PER_MM = 96 / 25.4;
+
+/**
+ * How far above the paper's edge the print stands the foot of its own
+ * footer's line, in CSS pixels, whatever the margins are. Measured on the
+ * pages it prints, and not a figure it tells.
+ */
+const PRINT_FOOT = 20.5;
+
+/**
+ * The watermark's layer: its words whole over the text's area of one
+ * page, each set by its middle and leaning. A sheet cannot ask how wide
+ * its words will stand, so they are laid by a judgement of it. The layer
+ * says nothing to a reader that reads the file aloud.
+ */
+function watermarkMarkup(watermark: string, style: WatermarkStyle, paper: ExportPaper): string {
+	if (watermark.length === 0) return '';
+	const sheet = PAPER_SHEETS[paper];
+	const width = (sheet.width - 2 * sheet.margin) * PIXELS_PER_MM;
+	const height = (sheet.height - 2 * sheet.margin) * PIXELS_PER_MM;
+	const words = markupText(watermark);
+	const tiles = watermarkPageTiles(markWidth(watermark) * style.size, style, width, height)
+		.map((tile) => `<span style="left:${px(tile.x)};top:${px(tile.y)}">${words}</span>`)
+		.join('');
+	return `<div class="water" aria-hidden="true">${tiles}</div>`;
+}
+
+/**
+ * A print darkens pale words, so they can be read on paper whatever they
+ * stood on. A mark is pale on purpose, so it asks to be printed as it is.
+ */
+const PRINT_AS_SET = '-webkit-print-color-adjust:exact;print-color-adjust:exact';
+
+/**
+ * The styles of the watermark's layer, and of the text that stands over
+ * it. A page turns clockwise for a positive angle, and a watermark leans
+ * up to the right for one, so the angle is told the other way about.
+ */
+function watermarkStyles(style: WatermarkStyle): string {
+	return (
+		// The layer stays put, so every page draws it, and the text is
+		// raised, so it is drawn after the layer and stands over it.
+		'.water{position:fixed;top:0;right:0;bottom:0;left:0;overflow:hidden}' +
+		`.water span{position:absolute;white-space:nowrap;color:${watermarkInk(style)};${PRINT_AS_SET};` +
+		`font-size:${px(style.size)};line-height:1;font-weight:400;font-style:normal;` +
+		`transform:translate(-50%,-50%) rotate(${String(-style.rotation)}deg)}` +
+		'main{position:relative}'
+	);
+}
+
+function sheetStyles(look: ExportLook, paper: ExportPaper, water: WatermarkStyle | null): string {
 	const sheet = PAPER_SHEETS[paper];
 	// Under a heading the page keeps the heading's own room, and the
 	// paragraph below keeps its gap above itself. The two fall into one
@@ -140,26 +207,55 @@ function sheetStyles(look: ExportLook, paper: ExportPaper): string {
 		headings +
 		'.top{margin-top:0}.fresh{break-before:page}' +
 		'.mark{text-align:center}.mark::before{content:none}' +
-		`.blank{height:${px(look.lineHeight)}}`
+		`.blank{height:${px(look.lineHeight)}}` +
+		(water === null ? '' : watermarkStyles(water))
 	);
 }
 
 /**
  * The sheet whole: the document's language where something says it, its
- * name as the title a PDF is filed under, the styles, and the notes.
+ * name as the title a PDF is filed under, the styles, the watermark where
+ * there is one, and the notes.
  */
 export function exportSheet(
 	document: ExportDocument,
 	look: ExportLook,
 	paper: ExportPaper,
+	watermark = '',
+	style: WatermarkStyle = DEFAULT_WATERMARK_STYLE,
 ): string {
 	const language = exportLanguageTag(document.language, document.script);
+	const water = watermarkMarkup(watermark, style, paper);
 	return (
 		`<!DOCTYPE html><html${language === null ? '' : ` lang="${markupAttribute(language)}"`}><head>` +
 		'<meta charset="utf-8">' +
 		'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' +
 		`<title>${markupText(document.title)}</title>` +
-		`<style>${sheetStyles(look, paper)}</style></head>` +
-		`<body><main>${bodyMarkup(document)}</main></body></html>`
+		`<style>${sheetStyles(look, paper, water.length > 0 ? style : null)}</style></head>` +
+		`<body>${water}<main>${bodyMarkup(document)}</main></body></html>`
 	);
+}
+
+/**
+ * The author's line as the print's own footer is told it, or null where
+ * there is none. The print sets a footer in the bottom margin of every
+ * page, a little above the paper's edge, so the line is given room under
+ * it that brings its middle to the middle of the margin. It is kept as
+ * wide as the text, and a line longer than that runs on to a second.
+ */
+export function exportSheetFooter(
+	author: string,
+	look: ExportLook,
+	paper: ExportPaper,
+): string | null {
+	if (author.length === 0) return null;
+	const margin = PAPER_SHEETS[paper].margin * PIXELS_PER_MM;
+	const size = look.fontSize * AUTHOR_SIZE;
+	const line = Math.round(size * 1.4);
+	const under = Math.max(0, margin / 2 - PRINT_FOOT - line / 2);
+	const style =
+		`box-sizing:border-box;width:100%;margin:0;padding:0 ${px(margin)} ${px(under)};` +
+		`text-align:center;font-family:${look.fontFamily.replace(/[\r\n]+/gu, ' ')};font-size:${px(size)};` +
+		`line-height:${px(line)};font-weight:400;font-style:normal;color:${AUTHOR_INK};${PRINT_AS_SET}`;
+	return `<div style="${markupAttribute(style)}">${markupText(author)}</div>`;
 }

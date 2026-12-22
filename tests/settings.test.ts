@@ -1,3 +1,4 @@
+import { Setting } from 'obsidian';
 import { describe, expect, it } from 'vitest';
 import {
 	DEFAULT_MANUSCRIPT_PRESENTATION,
@@ -16,6 +17,7 @@ import {
 import {
 	DEFAULT_SETTINGS,
 	SnowflakeSettingTab,
+	exportWatermarkStyle,
 	isManuscriptPresentationKey,
 	PRESENTATION_SETTINGS_KEYS,
 	sanitizeSettings,
@@ -33,6 +35,7 @@ import {
 	type RecordingSystem,
 } from '../src/domain';
 import type { ObsProbe } from '../src/services';
+import { CorkboardDom, type CorkboardElement } from './helpers/corkboard-dom';
 import type { LocalApiSettingsBridge } from '../src/ui/local-api-bridge';
 import type { RecordingSettingsBridge } from '../src/ui/recording-bridge';
 import type { RecordingSettingsMemory } from '../src/ui/recording-settings';
@@ -1208,6 +1211,9 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			'Paper size',
+			// A page is read as it is drawn, so it may carry the two marks.
+			'Author attribution',
+			'Watermark',
 			'Whole manuscript',
 			'Layout',
 			'Between notes',
@@ -1229,6 +1235,9 @@ describe('export settings', () => {
 			// Where a format with pages chooses its paper, a picture chooses
 			// how a long note goes out.
 			'Split long images',
+			// And it carries the marks a page carries.
+			'Author attribution',
+			'Watermark',
 			'Whole manuscript',
 			'Layout',
 			// Its pictures stand side by side, so they are numbered unless that is switched off.
@@ -1271,6 +1280,8 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			'Paper size',
+			'Author attribution',
+			'Watermark',
 			'Whole manuscript',
 			'Layout',
 			'Add numbering prefixes',
@@ -1295,6 +1306,14 @@ describe('export settings', () => {
 			'Split long images',
 			// How tall a picture of a cut note may be, right under the switch that cuts it.
 			'Image height',
+			// The marks, the watermark last with how it is set under it.
+			'Author attribution',
+			'Watermark',
+			'Watermark font size',
+			'Watermark color',
+			'Watermark opacity',
+			'Watermark rotation',
+			'Watermark density',
 			'Preserve first-line indentation',
 			'Preserve extra paragraph spacing',
 			'Whole manuscript',
@@ -1414,6 +1433,183 @@ describe('export settings', () => {
 		await tab.setControlValue('exportSplitImages', true);
 		expect(shown()).not.toContain('Image height');
 		expect(settings.exportSplitHeight).toBe(3000);
+	});
+
+	it('keeps an author line and a watermark as one line each, offered where a file is read as it is drawn', async () => {
+		expect([DEFAULT_SETTINGS.exportWatermark, DEFAULT_SETTINGS.exportAuthor]).toEqual(['', '']);
+		const kept = sanitizeSettings({ exportWatermark: '  Draft \n copy ', exportAuthor: '\tA. Writer\t' });
+		expect([kept.exportWatermark, kept.exportAuthor]).toEqual(['Draft copy', 'A. Writer']);
+		expect(sanitizeSettings({ exportWatermark: 'x'.repeat(200) }).exportWatermark).toBe('x'.repeat(80));
+		const none = sanitizeSettings({ exportWatermark: 7, exportAuthor: null });
+		expect([none.exportWatermark, none.exportAuthor]).toEqual(['', '']);
+
+		const { tab, settings, shown, row, updates } = exportSection();
+		const look = ['Watermark font size', 'Watermark color', 'Watermark opacity', 'Watermark rotation', 'Watermark density'];
+		const looks = (): string[] => shown().filter((name) => look.includes(name));
+		// Plain text has nowhere to put a mark, and a Word file is its reader's to dress.
+		for (const format of ['txt', 'md', 'docx']) {
+			await tab.setControlValue('exportFormat', format);
+			expect(shown().filter((name) => name === 'Watermark' || name === 'Author attribution'), format).toEqual([]);
+		}
+		// A page and a picture carry both, the author's line first.
+		for (const format of ['pdf', 'png']) {
+			await tab.setControlValue('exportFormat', format);
+			const names = shown();
+			const at = names.indexOf('Author attribution');
+			expect(names.slice(at, at + 2), format).toEqual(['Author attribution', 'Watermark']);
+			expect(names[at + 2], format).toBe('Whole manuscript');
+		}
+		// Each is a box of text, kept as it will be drawn.
+		expect(row('Author attribution').control).toMatchObject({ type: 'text', key: 'exportAuthor', defaultValue: '' });
+		expect(row('Watermark').control).toMatchObject({ type: 'text', key: 'exportWatermark', defaultValue: '' });
+		expect([row('Author attribution').desc, row('Watermark').desc]).toEqual([
+			'A line at the bottom of each page or image.',
+			'Text tiled across each page or image.',
+		]);
+		await tab.setControlValue('exportAuthor', '  A.\nWriter ');
+		expect(settings.exportAuthor).toBe('A. Writer');
+		await tab.setControlValue('exportAuthor', 7);
+		expect(settings.exportAuthor).toBe('A. Writer');
+		// An author's line brings no row with it.
+		expect(looks()).toEqual([]);
+
+		// How a watermark is set stands under it, and only while there is one to set.
+		const before = updates();
+		await tab.setControlValue('exportWatermark', ' Draft ');
+		expect(settings.exportWatermark).toBe('Draft');
+		const names = shown();
+		const at = names.indexOf('Watermark');
+		expect(names.slice(at, at + 6)).toEqual(['Watermark', ...look]);
+		// The page is drawn again for the rows that came, once.
+		expect(updates() - before).toBe(1);
+		// Another word brings no new row, so the box being typed in is left alone.
+		await tab.setControlValue('exportWatermark', 'Draft copy');
+		expect(updates() - before).toBe(1);
+		// Cleared, the rows go with it.
+		await tab.setControlValue('exportWatermark', '   ');
+		expect([settings.exportWatermark, looks(), updates() - before]).toEqual(['', [], 2]);
+		// A watermark kept beside a format that draws none is not offered to be set.
+		await tab.setControlValue('exportWatermark', 'Draft');
+		expect(looks()).toEqual(look);
+		await tab.setControlValue('exportFormat', 'docx');
+		expect([settings.exportWatermark, looks()]).toEqual(['Draft', []]);
+		await tab.setControlValue('exportFormat', 'pdf');
+		expect(looks()).toEqual(look);
+	});
+
+	it('sets a watermark on the page’s own slider and in a color well, each with its way back, and saves once the hand rests', async () => {
+		expect(exportWatermarkStyle(DEFAULT_SETTINGS)).toEqual({ size: 16, color: '#000000', opacity: 15, rotation: 30, density: 5 });
+		// Each measure is kept as the nearest whole number inside its limits, and the color in small letters.
+		const kept = sanitizeSettings({
+			exportWatermarkSize: 200,
+			exportWatermarkColor: '#C0392B',
+			exportWatermarkOpacity: 'faint',
+			exportWatermarkRotation: -45.4,
+			exportWatermarkDensity: 0,
+		});
+		expect(exportWatermarkStyle(kept)).toEqual({ size: 96, color: '#c0392b', opacity: 15, rotation: -45, density: 1 });
+		expect(sanitizeSettings({ exportWatermarkColor: 'red' }).exportWatermarkColor).toBe('#000000');
+
+		const { tab, settings, saves, group, row } = exportSection();
+		// The section is marked, for the rules that lay its rows out.
+		expect(group().cls).toBe('snowflake-method-export-settings');
+		await tab.setControlValue('exportFormat', 'png');
+		await tab.setControlValue('exportWatermark', 'Draft');
+		const dom = new CorkboardDom();
+		type Part = { disabled: boolean; getValue(): unknown; change(value: number): void; click(): void };
+		/** A row as the page draws it by hand: its box, and the controls it was given in order. */
+		const draw = (name: string): { box: CorkboardElement; parts: Part[] } => {
+			const host = dom.container.createDiv();
+			const setting = new Setting(host as unknown as HTMLElement).setName(name);
+			const drawn = row(name);
+			// Drawn by hand, on no control the page declares.
+			expect([drawn.control, typeof drawn.render], name).toEqual([undefined, 'function']);
+			drawn.render?.(setting);
+			const box = host.querySelector('.setting-item');
+			if (box === null) throw new Error(`${name} drew no row.`);
+			return { box, parts: setting.components as unknown as Part[] };
+		};
+		const words = (box: CorkboardElement): string | undefined => box.querySelector('.snowflake-method-answer')?.textContent;
+		/** The store is asked without being waited on, so a test lets it land. */
+		const landed = async (): Promise<void> => {
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		};
+
+		// The four measures: where the handle waits, the value in words, a stop
+		// along the rail and what it stores, and the way back.
+		const measures: [string, keyof SnowflakeSettings, number, string, number, number, string, number][] = [
+			['Watermark font size', 'exportWatermarkSize', 8, '16 px', 20, 28, '28 px', 16],
+			['Watermark opacity', 'exportWatermarkOpacity', 2, '15%', 7, 40, '40%', 15],
+			['Watermark rotation', 'exportWatermarkRotation', 24, '30°', 9, -45, '-45°', 30],
+			['Watermark density', 'exportWatermarkDensity', 4, '5', 7, 8, '8', 5],
+		];
+		for (const [name, key, rest, restWords, stop, value, valueWords, usual] of measures) {
+			const { box, parts } = draw(name);
+			// The row of a measure, as the typography's rows are: the value in words, the way back, the rail.
+			expect(box.classes.has('snowflake-method-presentation-row'), name).toBe(true);
+			expect(box.classes.has('snowflake-method-stop-slider-row'), name).toBe(true);
+			const [reset, slider] = parts;
+			if (reset === undefined || slider === undefined) throw new Error(`${name} has no rail.`);
+			expect([slider.getValue(), words(box), reset.disabled], name).toEqual([rest, restWords, true]);
+			const soon = saves.soon;
+			const now = saves.now;
+			slider.change(stop);
+			await landed();
+			expect([settings[key], words(box), reset.disabled], name).toEqual([value, valueWords, false]);
+			// Saved a moment later and not at once, so a drag along the rail is one file and not a file a stop.
+			expect([saves.soon - soon, saves.now - now], name).toEqual([1, 0]);
+			expect(saves.told[saves.told.length - 1], name).toBe(key);
+			reset.click();
+			await landed();
+			expect([settings[key], words(box), reset.disabled, slider.getValue()], name).toEqual([usual, restWords, true, rest]);
+			slider.change(stop);
+			await landed();
+		}
+
+		// The color: a well as the rails are, after the button that puts the color back.
+		const { box, parts } = draw('Watermark color');
+		expect(box.classes.has('snowflake-method-color-well-row')).toBe(true);
+		const picker = box.querySelector('.snowflake-method-tint-picker');
+		const [back] = parts;
+		if (picker === null || back === undefined) throw new Error('The color row has no well.');
+		expect([picker.value, back.disabled]).toEqual(['#000000', true]);
+		// Nothing is kept while the picker turns: a color is kept once it is settled on.
+		picker.value = '#C0392B';
+		picker.dispatch('input');
+		await landed();
+		expect(settings.exportWatermarkColor).toBe('#000000');
+		const soon = saves.soon;
+		const now = saves.now;
+		picker.dispatch('change');
+		await landed();
+		expect([settings.exportWatermarkColor, back.disabled]).toEqual(['#c0392b', false]);
+		expect([saves.soon - soon, saves.now - now]).toEqual([1, 0]);
+
+		// What an export goes by is what the rows left.
+		expect(exportWatermarkStyle(settings)).toEqual({ size: 28, color: '#c0392b', opacity: 40, rotation: -45, density: 8 });
+		back.click();
+		await landed();
+		expect([settings.exportWatermarkColor, picker.value, back.disabled]).toEqual(['#000000', '#000000', true]);
+
+		// The page keeps nothing that is no measure or no color, whoever asks.
+		for (const [key, wrong] of [
+			['exportWatermarkSize', 7],
+			['exportWatermarkSize', 12.5],
+			['exportWatermarkOpacity', 101],
+			['exportWatermarkRotation', '30'],
+			['exportWatermarkDensity', 0],
+			['exportWatermarkColor', 'red'],
+		] as const) {
+			const held = settings[key];
+			await tab.setControlValue(key, wrong);
+			expect(settings[key], `${key} ${String(wrong)}`).toBe(held);
+		}
+		// The words themselves are typed and not dragged, and are written at once as every box of the page is.
+		const typed = saves.now;
+		await tab.setControlValue('exportWatermark', 'Proof');
+		expect(saves.now - typed).toBe(1);
 	});
 
 	it('leaves the explorer uncovered until the plugin setting turns immersive mode on', () => {

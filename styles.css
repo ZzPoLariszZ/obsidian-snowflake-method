@@ -7386,6 +7386,16 @@ body {
 	vertical-align: baseline;
 }
 
+/* A measure's value in words is as wide as its longest answer and no
+   wider in the export section's rows: the names beside these are longer
+   than the typography's, and on a tablet's narrow settings pane the
+   typography rows' five and a half ems left such a name less room than
+   its first word needs. */
+.snowflake-method-export-settings .snowflake-method-presentation-value {
+	min-width: 0;
+	font-variant-numeric: tabular-nums;
+}
+
 /* Entity mentions, both halves in one dress: the editor's mark decorations
    and the rendered wrap write the same classes. Said by the letters
    themselves -- color and underline, nothing that measures -- because the
@@ -10485,6 +10495,20 @@ body.snowflake-method-reduce-motion.snowflake-method-focus-app.snowflake-method-
 	box-shadow: none;
 }
 
+/* A row's one color, where there is always one: the chip's cloth drawn as
+   a well, as wide as the rail of a slider row and starting where a rail
+   starts, so the button before it stands in the column those rows' buttons
+   make, and as tall as leaves its row the height of theirs. It always holds
+   a color, so no spectrum waits behind it. */
+.snowflake-method-tint-custom.snowflake-method-color-well {
+	--swatch-width: var(--snowflake-method-presentation-control, 100px);
+	--swatch-height: var(--size-4-5);
+	width: var(--snowflake-method-presentation-control, 100px);
+	height: var(--size-4-5);
+	margin-inline-start: 2px;
+	background-image: none;
+}
+
 /* == Worldbuilding ======================================================== */
 
 /* The rail folds into Steps, Worldbuilding, and Creation tools. The header is the
@@ -11707,6 +11731,14 @@ button.snowflake-method-kind-options {
 .snowflake-method-settings .setting-item-control > .snowflake-method-root-field {
 	width: var(--snowflake-method-settings-box);
 	max-width: none;
+}
+
+/* The export section's two lines of words, the author's and the
+   watermark's, are one-line boxes too. The app gave them a width of its
+   own, a little short of the column, so they started to the right of the
+   number box above them. */
+.snowflake-method-export-settings .setting-item-control > input[type='text'] {
+	width: var(--snowflake-method-settings-box);
 }
 
 .snowflake-method-settings .setting-item textarea {
@@ -21800,6 +21832,37 @@ body.is-phone .snowflake-method-settings .snowflake-method-font-picker {
 	max-width: none;
 }
 
+body.is-phone .snowflake-method-export-settings .setting-item-control > input[type='text'] {
+	width: 100%;
+}
+
+/* The watermark's rows, stacked as a phone stacks every row: the value, the
+   button that puts it back, then the rail over what is left of the line.
+   Each value is as wide as its own longest answer on wider screens, which
+   here would start five rails at five places, so the five share one width
+   and their rails one line. The color's well starts on that line too and
+   runs as far as the rails do, its button under theirs. */
+body.is-phone .snowflake-method-export-settings {
+	--snowflake-method-export-value: 3.5rem;
+}
+
+body.is-phone .snowflake-method-export-settings .snowflake-method-presentation-value {
+	min-width: var(--snowflake-method-export-value);
+}
+
+body.is-phone
+	.snowflake-method-export-settings
+	.snowflake-method-color-well-row
+	.snowflake-method-presentation-reset {
+	margin-inline-start: calc(var(--snowflake-method-export-value) + var(--size-4-2));
+}
+
+body.is-phone .snowflake-method-export-settings .snowflake-method-color-well {
+	flex: 1 1 auto;
+	width: auto;
+	margin-inline-start: 0;
+}
+
 body.is-phone
 	.snowflake-method-typography-settings
 	.setting-item:not(.snowflake-method-settings-dress + .setting-item):not(.snowflake-method-tint-scope-row)
@@ -22237,6 +22300,12 @@ body.is-mobile .snowflake-method-presentation-panel {
    of the two. */
 body.is-phone .suggestion-container.snowflake-method-option-picker-suggestions {
 	z-index: var(--layer-menu);
+}
+
+/* A row's color well is a little taller where it is opened with a finger. */
+body.is-mobile .snowflake-method-tint-custom.snowflake-method-color-well {
+	--swatch-height: var(--size-4-6);
+	height: var(--size-4-6);
 }
 
 /* -- Phone: boards --------------------------------------------------------- */

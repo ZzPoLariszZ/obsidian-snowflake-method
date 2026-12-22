@@ -351,6 +351,93 @@ export function addColorChip(
 	return { sync: mark };
 }
 
+/** How many rows have been given an id to be named by, for the next one's. */
+let namedRows = 0;
+
+/**
+ * Names a control by the name its row already shows. A label of its own
+ * would say the words twice to a screen reader, and the app raises a
+ * tooltip over anything that carries one, which only repeats what stands
+ * beside the control.
+ */
+export function nameControl(setting: Setting, control: Element | null): void {
+	if (control === null) return;
+	if (setting.nameEl.id.length === 0) {
+		namedRows += 1;
+		setting.nameEl.id = `snowflake-method-row-name-${String(namedRows)}`;
+	}
+	control.setAttribute('aria-labelledby', setting.nameEl.id);
+}
+
+export interface ColorWellSpec {
+	/** A lowercase hex color: the row always has one. */
+	value: string;
+	/** The color the button beside the well puts back. */
+	resetValue: string;
+	resetLabel: string;
+	/** Answers while the picker is turned, not only once a color is settled on. */
+	live?: boolean;
+	onPick(value: string): void;
+}
+
+/**
+ * A row's one color, where there is always one: the button that puts it
+ * back, as a slider's row has one, then a well as wide as a rail, which
+ * opens the system's picker. Among slider rows it stands as one of them,
+ * its button in their column and its well under their rails. The row's
+ * name names the well.
+ */
+export function addColorWell(setting: Setting, spec: ColorWellSpec): ControlHandle<string> {
+	setting.settingEl.addClass('snowflake-method-presentation-row');
+	setting.settingEl.addClass('snowflake-method-color-well-row');
+	let current = spec.value;
+	let reset: ExtraButtonComponent | null = null;
+	let input: HTMLInputElement | null = null;
+	const show = (color: string): void => {
+		current = color;
+		if (input !== null && input.value !== color) input.value = color;
+		// Nothing to put back while the color is the one the button would give.
+		const spent = color === spec.resetValue;
+		if (reset !== null) {
+			reset.setDisabled(spent);
+			reset.extraSettingsEl.setAttribute('aria-disabled', String(spent));
+		}
+	};
+	const pick = (color: string): void => {
+		if (color === current) return;
+		show(color);
+		spec.onPick(color);
+	};
+	setting.addExtraButton((component) => {
+		reset = component;
+		component.extraSettingsEl.addClass('snowflake-method-presentation-reset');
+		component
+			.setIcon('rotate-ccw')
+			.setTooltip(spec.resetLabel)
+			.onClick(() => {
+				pick(spec.resetValue);
+			});
+	});
+	const well = setting.controlEl.createDiv({
+		cls: 'snowflake-method-tint-custom snowflake-method-color-well',
+	});
+	const picker = well.createEl('input', {
+		cls: 'snowflake-method-tint-picker',
+		attr: { type: 'color' },
+	});
+	picker.value = spec.value;
+	input = picker;
+	nameControl(setting, picker);
+	const turned = (): void => {
+		pick(picker.value.toLowerCase());
+	};
+	// A system's picker says a color as it is turned, and again as it closes.
+	if (spec.live === true) picker.addEventListener('input', turned);
+	picker.addEventListener('change', turned);
+	show(spec.value);
+	return { sync: show };
+}
+
 export interface FontFamilySpec {
 	value: string;
 	/** The first row of the list, and what an unset field reads as. */

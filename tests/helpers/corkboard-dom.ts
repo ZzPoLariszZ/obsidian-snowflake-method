@@ -162,6 +162,8 @@ export class CorkboardElement {
 	readonly attributes = new Map<string, string>();
 	readonly listeners = new Map<string, ((event: DomEvent) => void)[]>();
 	parent: CorkboardElement | null = null;
+	/** The element's id, empty until it is given one, as the app's own elements have it. */
+	id = '';
 	textContent = '';
 	readonly nodeType = 1;
 	get nodeName(): string { return this.tag.toUpperCase(); }

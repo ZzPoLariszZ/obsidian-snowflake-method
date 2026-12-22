@@ -4,7 +4,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import {
 	DEFAULT_MANUSCRIPT_PRESENTATION,
+	DEFAULT_WATERMARK_STYLE,
 	resolveExportLook,
+	watermarkGrid,
+	watermarkTiles,
 	type ExportBlock,
 	type ExportDocument,
 	type ExportLook,
@@ -12,6 +15,7 @@ import {
 	type ImageDress,
 	type ImageLimits,
 	type PngSqueezer,
+	type WatermarkStyle,
 } from '../../src/domain';
 import { imageDrawer } from '../../src/ui/export-image';
 import styles from '../../styles.css?raw';
@@ -139,6 +143,24 @@ interface Drawn {
 	y: number;
 	font: string;
 	ink: string;
+	/** How far the pen had been moved when the words were drawn, and how far it had been turned. */
+	shift: [number, number];
+	turn: number;
+	/** How the words stand to the place they were drawn at, across and down. */
+	align: string;
+	baseline: string;
+	/** The width the words were told to keep to, where they were told one. */
+	room?: number;
+}
+
+/** What a pen keeps when it is told to, and has again when it is told to give it back. */
+interface PenState {
+	fillStyle: string;
+	textBaseline: string;
+	textAlign: string;
+	face: string;
+	shift: [number, number];
+	turn: number;
 }
 
 /** A canvas's pen that keeps what it was told. */
@@ -153,8 +175,16 @@ class FakePen {
 	readonly transforms: number[][] = [];
 	/** Each time the canvas was read: from which row, how much of it, and the words drawn since its ground was last laid. */
 	readonly reads: { top: number; width: number; height: number; strokes: Drawn[] }[] = [];
+	/** Every line of words the pen was asked the width of. */
+	readonly measured: string[] = [];
+	/** How often the pen's state was kept, and how often given back. */
+	saves = 0;
+	restores = 0;
 	private fresh: Drawn[] = [];
 	private face = '10px sans-serif';
+	private shift: [number, number] = [0, 0];
+	private turn = 0;
+	private readonly kept: PenState[] = [];
 
 	get font(): string {
 		return this.face;
@@ -166,7 +196,41 @@ class FakePen {
 	}
 
 	measureText(text: string): { width: number } {
+		this.measured.push(text);
 		return { width: text.replace(/\u00AD/gu, '').length * WIDE };
+	}
+
+	save(): void {
+		this.saves += 1;
+		this.kept.push({
+			fillStyle: this.fillStyle,
+			textBaseline: this.textBaseline,
+			textAlign: this.textAlign,
+			face: this.face,
+			shift: [...this.shift],
+			turn: this.turn,
+		});
+	}
+
+	restore(): void {
+		const state = this.kept.pop();
+		if (state === undefined) return;
+		this.restores += 1;
+		this.fillStyle = state.fillStyle;
+		this.textBaseline = state.textBaseline;
+		this.textAlign = state.textAlign;
+		this.face = state.face;
+		this.shift = state.shift;
+		this.turn = state.turn;
+	}
+
+	/** The pen is only ever moved and then turned, so where it stands is the moves summed. */
+	translate(x: number, y: number): void {
+		this.shift = [this.shift[0] + x, this.shift[1] + y];
+	}
+
+	rotate(angle: number): void {
+		this.turn += angle;
 	}
 
 	fillRect(x: number, y: number, width: number, height: number): void {
@@ -180,10 +244,23 @@ class FakePen {
 
 	setTransform(...values: number[]): void {
 		this.transforms.push(values);
+		this.shift = [0, 0];
+		this.turn = 0;
 	}
 
-	fillText(text: string, x: number, y: number): void {
-		const drawn = { text, x, y, font: this.face, ink: this.fillStyle };
+	fillText(text: string, x: number, y: number, room?: number): void {
+		const drawn: Drawn = {
+			text,
+			x,
+			y,
+			font: this.face,
+			ink: this.fillStyle,
+			shift: [...this.shift],
+			turn: this.turn,
+			align: this.textAlign,
+			baseline: this.textBaseline,
+			...(room === undefined ? {} : { room }),
+		};
 		this.strokes.push(drawn);
 		this.fresh.push(drawn);
 	}
@@ -282,9 +359,12 @@ describe('drawing a document as pictures', () => {
 	/** What one picture's file may hold, and whether the author would have a long note cut. */
 	let file: ImageLimits;
 	let split: boolean;
-	/** The tallest a cut note's picture may be, in its own pixels. */
+	/** The tallest a cut note's picture may be, in its own pixels, and the marks every picture carries. */
 	let tallest: number;
-	const dress = (): ImageDress => ({ height: split ? tallest : null });
+	let watermark: string;
+	let author: string;
+	let style: WatermarkStyle;
+	const dress = (): ImageDress => ({ height: split ? tallest : null, watermark, author, style });
 	/** Whether this device has anything to squeeze a picture with, and everything it opened to. */
 	let squeezes: boolean;
 	let squeezers: Squeezed[];
@@ -340,6 +420,9 @@ describe('drawing a document as pictures', () => {
 		split = false;
 		// Taller than any canvas a test has, so a cut note is cut to its canvas unless a test says less.
 		tallest = Number.MAX_SAFE_INTEGER;
+		watermark = '';
+		author = '';
+		style = { ...DEFAULT_WATERMARK_STYLE };
 		squeezes = true;
 		squeezers = [];
 		given = [];
@@ -1063,6 +1146,186 @@ describe('drawing a document as pictures', () => {
 		await drawer.draw(note, 1, 3);
 		await drawer.draw(note, 2, 3);
 		expect(made).toHaveLength(4);
+	});
+
+	/** The watermark's words among what a pen drew, and the note's own words. */
+	const drawnOf = (pen: FakePen | undefined, words: string): { marks: Drawn[]; text: Drawn[] } => ({
+		marks: (pen?.strokes ?? []).filter((stroke) => stroke.text === words),
+		text: (pen?.strokes ?? []).filter((stroke) => stroke.text !== words),
+	});
+
+	it('lays a watermark under the text, each word leaning about its own middle on a whole pixel', async () => {
+		const note = document(paragraphs(3));
+		watermark = 'Draft';
+		expect(await drawer.count(note)).toBe(1);
+		await drawer.draw(note, 0, 1);
+		const pen = made[0]?.pen;
+		const { marks, text: words } = drawnOf(pen, 'Draft');
+		// The grid is laid by how wide the canvas itself draws the words, fifty here,
+		// over a picture 180 wide and 280 tall in the page's own pixels.
+		const tiles = watermarkTiles(watermarkGrid(50, style), 180, 0, 280);
+		// Two words across and two rows down could reach a picture so small.
+		expect(tiles).toHaveLength(4);
+		expect(pen?.measured).toContain('Draft');
+		// The pen is moved to each word's middle, on a whole pixel of the picture, and turned there.
+		expect(marks.map((mark) => mark.shift)).toEqual(
+			tiles.map((tile) => [Math.round(tile.x * 2) / 2, Math.round(tile.y * 2) / 2]),
+		);
+		expect(marks.every((mark) => mark.x === 0 && mark.y === 0 && mark.room === undefined)).toBe(true);
+		// A canvas turns clockwise for an angle above nought, and a watermark rises to the right for one.
+		expect(new Set(marks.map((mark) => mark.turn))).toEqual(new Set([(-30 * Math.PI) / 180]));
+		expect(new Set(marks.map((mark) => `${mark.align} ${mark.baseline}`))).toEqual(new Set(['center middle']));
+		// In the text's own face, upright and plain, and in the ink its color and opacity mix to.
+		expect(new Set(marks.map((mark) => mark.font))).toEqual(new Set(['400 16px "Test Serif", serif']));
+		expect(new Set(marks.map((mark) => mark.ink))).toEqual(new Set(['#d9d9d9']));
+		// Under the text: every one of its words is drawn before the first of the note's.
+		const order = (pen?.strokes ?? []).map((stroke) => stroke.text === 'Draft');
+		expect(order.lastIndexOf(true)).toBeLessThan(order.indexOf(false));
+		// And the note is drawn as it is without one: unmoved, unturned, in its own ink.
+		expect(words).toHaveLength(75);
+		expect(
+			words.every(
+				(word) =>
+					word.shift[0] === 0 &&
+					word.shift[1] === 0 &&
+					word.turn === 0 &&
+					word.ink === '#222222' &&
+					word.align === 'left' &&
+					word.baseline === 'alphabetic',
+			),
+		).toBe(true);
+		expect(words.slice(0, 2).map((word) => `${word.text}@${String(word.x)},${String(word.y)}`)).toEqual(['一@40,54', '二@50,54']);
+		// What the pen kept it was given back, and a mark takes no room.
+		expect([pen?.saves, pen?.restores]).toEqual([tiles.length + 1, tiles.length + 1]);
+		expect([made[0]?.width, made[0]?.height]).toEqual([360, 560]);
+	});
+
+	it('sets a watermark as its style says: its size, its ink, its lean and how close it stands', async () => {
+		const note = document(paragraphs(3));
+		watermark = 'Draft';
+		await drawer.count(note);
+		await drawer.draw(note, 0, 1);
+		const usual = drawnOf(made[0]?.pen, 'Draft').marks.length;
+		style = { size: 24, color: '#ff0000', opacity: 50, rotation: -45, density: 8 };
+		await drawer.count(note);
+		await drawer.draw(note, 0, 1);
+		const { marks } = drawnOf(made[1]?.pen, 'Draft');
+		expect(new Set(marks.map((mark) => mark.font))).toEqual(new Set(['400 24px "Test Serif", serif']));
+		expect(new Set(marks.map((mark) => mark.ink))).toEqual(new Set(['#ff8080']));
+		// Below nought the words fall to the right.
+		expect(new Set(marks.map((mark) => mark.turn))).toEqual(new Set([(45 * Math.PI) / 180]));
+		expect(marks.map((mark) => mark.shift)).toEqual(
+			watermarkTiles(watermarkGrid(50, style), 180, 0, 280).map((tile) => [
+				Math.round(tile.x * 2) / 2,
+				Math.round(tile.y * 2) / 2,
+			]),
+		);
+		// Set closer, more of them reach the picture, though each is larger.
+		expect(marks.length).toBeGreaterThan(usual);
+		// Set at the sparsest, fewer.
+		style = { ...DEFAULT_WATERMARK_STYLE, density: 1 };
+		await drawer.count(note);
+		await drawer.draw(note, 0, 1);
+		expect(drawnOf(made[2]?.pen, 'Draft').marks.length).toBeLessThan(usual);
+		// A font the canvas cannot read leaves the words in a plain one of the same size.
+		look = { ...look, fontFamily: 'Unreadable' };
+		style = { ...DEFAULT_WATERMARK_STYLE };
+		const other = document(paragraphs(3));
+		await drawer.count(other);
+		await drawer.draw(other, 0, 1);
+		expect(new Set(drawnOf(made[3]?.pen, 'Draft').marks.map((mark) => mark.font))).toEqual(new Set(['400 16px sans-serif']));
+	});
+
+	it('sets the author’s line in the middle of the border under the text, smaller and paler, and no wider than the text', async () => {
+		const note = document(paragraphs(3));
+		author = 'A. Writer';
+		expect(await drawer.count(note)).toBe(1);
+		await drawer.draw(note, 0, 1);
+		const pen = made[0]?.pen;
+		// The last thing drawn: in the middle across, and twenty over the foot, where the border of forty is halved.
+		expect(pen?.strokes[pen.strokes.length - 1]).toEqual({
+			text: 'A. Writer',
+			x: 90,
+			y: 260,
+			font: '400 12.8px "Test Serif", serif',
+			ink: '#888888',
+			shift: [0, 0],
+			turn: 0,
+			align: 'center',
+			baseline: 'middle',
+			// Told to keep to the text's own width, so a long line is drawn narrower and never past it.
+			room: 100,
+		});
+		expect(pen?.strokes.filter((stroke) => stroke.text === 'A. Writer')).toHaveLength(1);
+		// The pen is as the text left it.
+		expect([pen?.textBaseline, pen?.textAlign, pen?.fillStyle]).toEqual(['alphabetic', 'left', '#222222']);
+		expect([pen?.saves, pen?.restores]).toEqual([1, 1]);
+		expect([made[0]?.width, made[0]?.height]).toEqual([360, 560]);
+		// Every picture of a cut note carries it, at its own foot.
+		split = true;
+		tallest = 420;
+		expect(await drawer.count(note)).toBe(2);
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		const feet = made.slice(1).map((picture) => {
+			const line = picture.pen.strokes[picture.pen.strokes.length - 1];
+			return [line?.text, line?.x, line?.y, picture.height / 2];
+		});
+		expect(feet).toEqual([
+			['A. Writer', 90, 190, 210],
+			['A. Writer', 90, 120, 140],
+		]);
+	});
+
+	it('draws the marks of a tall picture strip by strip from the picture’s own grid, so two strips agree where they meet', async () => {
+		// Fifteen paragraphs: 2240 pixels, one strip of 2048 and one of 192.
+		const note = document(paragraphs(15));
+		limits = roomFor(140);
+		watermark = 'Draft';
+		author = 'A. Writer';
+		// Upright words of twenty stand in rows a hundred apart, one of them fifty-two pixels under the seam.
+		style = { ...DEFAULT_WATERMARK_STYLE, size: 20, rotation: 0 };
+		expect(await drawer.count(note)).toBe(1);
+		const picture = readPicture(await drawer.draw(note, 0, 1));
+		expect([picture.width, picture.height]).toEqual([360, 2240]);
+		const pen = given.find((each) => each.reads.length > 0);
+		expect(pen?.reads).toHaveLength(2);
+		const grid = watermarkGrid(50, style);
+		const strips = [
+			{ top: 0, tall: 2048 },
+			{ top: 2048, tall: 192 },
+		];
+		const marksOf = (at: number): Drawn[] => (pen?.reads[at]?.strokes ?? []).filter((stroke) => stroke.text === 'Draft');
+		for (const [at, strip] of strips.entries()) {
+			// Each strip draws the words that could reach it, the strip's own top taken away.
+			const tiles = watermarkTiles(grid, 180, strip.top / 2, (strip.top + strip.tall) / 2);
+			expect(tiles.length, String(at)).toBeGreaterThan(0);
+			expect(marksOf(at).map((mark) => mark.shift), String(at)).toEqual(
+				tiles.map((tile) => [Math.round(tile.x * 2) / 2, (Math.round(tile.y * 2) - strip.top) / 2]),
+			);
+			// Under the text of the strip, as on one canvas.
+			const order = (pen?.reads[at]?.strokes ?? []).map((stroke) => stroke.text === 'Draft');
+			expect(order.lastIndexOf(true), String(at)).toBeLessThan(order.indexOf(false));
+		}
+		// A word near the seam is drawn by both, on the same pixel of the picture in each.
+		const places = (at: number): string[] =>
+			marksOf(at).map((mark) => `${String(mark.shift[0] * 2)},${String(mark.shift[1] * 2 + (strips[at]?.top ?? 0))}`);
+		const both = places(0).filter((place) => places(1).includes(place));
+		expect(both.length).toBeGreaterThan(0);
+		expect(new Set(both.map((place) => place.split(',')[1]))).toEqual(new Set(['2100']));
+		// The author's line stands forty pixels over the picture's foot: the last strip draws it there.
+		const lines = (at: number): (number | undefined)[][] =>
+			(pen?.reads[at]?.strokes ?? [])
+				.filter((stroke) => stroke.text === 'A. Writer')
+				.map((stroke) => [stroke.x, stroke.y, stroke.room]);
+		expect(lines(1)).toEqual([[90, 76, 100]]);
+		// A strip it could reach draws it too, from the same place, and one further off would not.
+		expect(lines(0).every((line) => line[1] === 1100)).toBe(true);
+		// The words keep their ink and their face from strip to strip.
+		expect(new Set(marksOf(1).map((mark) => `${mark.font} ${mark.ink} ${String(mark.turn)}`))).toEqual(
+			new Set(['400 20px "Test Serif", serif #d9d9d9 0']),
+		);
+		expect(pen?.saves).toBe(pen?.restores);
 	});
 
 	it('says so, and leaves nothing behind, where the page has no canvas or the canvas makes no file', async () => {

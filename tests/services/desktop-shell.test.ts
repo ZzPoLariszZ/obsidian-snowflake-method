@@ -283,6 +283,40 @@ describe('a sheet printed to PDF', () => {
 		]);
 	});
 
+	it('sets a line at the foot of every page where it is given one, and nothing at the head', async () => {
+		const rig = printRig();
+		const footer = '<div style="text-align:center">A. Writer</div>';
+		await rig.shell.printToPdf('<p>x</p>', 1, footer);
+		expect(rig.printed).toEqual([
+			{
+				preferCSSPageSize: true,
+				margins: { top: 1, bottom: 1, left: 1, right: 1 },
+				marginsType: 0,
+				generateTaggedPDF: true,
+				generateDocumentOutline: true,
+				// The line is the print's own footer, as it was told. The head
+				// is told something empty, or the print would set the date
+				// and the title there.
+				displayHeaderFooter: true,
+				headerTemplate: '<span></span>',
+				footerTemplate: footer,
+			},
+		]);
+		// With no line to set, the print is asked for neither a head nor a foot.
+		for (const none of [null, undefined]) {
+			const bare = printRig();
+			await bare.shell.printToPdf('<p>x</p>', 1, none);
+			const asked = bare.printed[0] as Record<string, unknown> | undefined;
+			expect(asked === undefined ? null : Object.keys(asked), String(none)).toEqual([
+				'preferCSSPageSize',
+				'margins',
+				'marginsType',
+				'generateTaggedPDF',
+				'generateDocumentOutline',
+			]);
+		}
+	});
+
 	it('copies the bytes out of whatever held them', async () => {
 		// Node hands a file over as a window on a larger store of bytes.
 		const store = new Uint8Array(64);
