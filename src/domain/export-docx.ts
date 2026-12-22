@@ -86,11 +86,23 @@ const ELEMENTS: ReadonlyMap<string, string> = new Map([
 ]);
 const ELEMENT = /([\t\u00ad])/u;
 
+/**
+ * A letter with its accent written after it, a kana with its voicing mark
+ * apart, or a Korean syllable in its two or three parts, as words copied
+ * from a file's name on a Mac are written. A page joins each as it draws.
+ * Word sets the parts side by side, so they are joined here. Nothing else
+ * is: joining all that a text allows would also trade the old form of a
+ * Chinese character for its common one.
+ */
+const APART =
+	/[^\p{M}\uf900-\ufaff\u{2f800}-\u{2fa1f}][\u0300-\u036f\u3099\u309a]+|[\u1100-\u115f][\u1160-\u11a7][\u11a8-\u11ff]?/gu;
+const joined = (text: string): string => text.replace(APART, (part) => part.normalize('NFC'));
+
 function runXml(run: ExportRun, eastAsian: boolean): string {
 	const dress = `${eastAsian ? EAST_ASIAN_HINT : ''}${run.bold === true ? '<w:b/><w:bCs/>' : ''}${
 		run.italic === true ? '<w:i/><w:iCs/>' : ''
 	}`;
-	const words = run.text
+	const words = joined(run.text)
 		.split(ELEMENT)
 		.map(
 			(part) =>

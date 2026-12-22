@@ -304,6 +304,30 @@ describe('a Word file', () => {
 		expect(wellFormed(part(parts, 'word/document.xml'))).toBe(true);
 	});
 
+	it('joins a letter to the accent written after it, and the parts of a syllable', () => {
+		const text =
+			'cafe\u0301 \u1112\u1161\u11ab\u1100\u1161 \u304b\u3099\u30cf\u309a x\u0301 \ufa19 \ufa19\u3099 e\u0301\u00ade\u0308\u0301';
+		const document: ExportDocument = {
+			...documentOf([]),
+			notes: [
+				{
+					title: 'Apart',
+					blocks: [
+						{ kind: 'paragraph', level: 0, gap: 0, lines: [{ lead: '', runs: [{ text }], broken: false }] },
+					],
+				},
+			],
+		};
+		const parts = docxParts(document, lookOf(), 'a4');
+		const body = paragraphs(parts)[0] ?? '';
+		// Joined: the accent, both syllables and both kana. Left as written: a
+		// letter no joined form exists for, and the old form of a character.
+		expect(body).toContain(
+			'<w:t xml:space="preserve">caf\u00e9 \ud55c\uac00 \u304c\u30d1 x\u0301 \ufa19 \ufa19\u3099 \u00e9</w:t><w:softHyphen/><w:t xml:space="preserve">\u00eb\u0301</w:t>',
+		);
+		expect(wellFormed(part(parts, 'word/document.xml'))).toBe(true);
+	});
+
 	it('sets what the separator says between two notes', () => {
 		const bodies = ['# One\n\nFirst.\n', '# Two\n\nSecond.\n', 'Third.\n'];
 		const between = (separator: ExportDocument['separator']): string[] =>
