@@ -2637,6 +2637,32 @@ describe('styles.css', () => {
 		expect(declarations('body.is-tablet .snowflake-method-settings .snowflake-method-font-picker')).toContain(
 			'max-width: var(--snowflake-method-settings-box)',
 		);
+		// A slider's row holds to that column too: the value and its button on one line, the rail under them.
+		for (const row of ['.snowflake-method-stop-slider-row', '.snowflake-method-focus-row']) {
+			const control = declarations(`body.is-tablet .snowflake-method-settings ${row} .setting-item-control`);
+			expect(control).toContain('flex: 0 0 var(--snowflake-method-settings-box)');
+			expect(control).toContain('flex-wrap: wrap');
+			expect(control).toContain('width: var(--snowflake-method-settings-box)');
+			const answer = declarations(`body.is-tablet .snowflake-method-settings ${row} .snowflake-method-answer-box`);
+			expect(answer).toContain('flex: 1 1 0');
+			expect(answer).toContain('min-width: 0');
+			expect(answer).toContain('text-align: start');
+			const rail = declarations(`body.is-tablet .snowflake-method-settings ${row} input[type='range']`);
+			expect(rail).toContain('flex: 0 0 100%');
+			expect(rail).toContain('margin-inline: 0');
+		}
+		// A color's row keeps to it on one line, its button after the well.
+		expect(
+			declarations('body.is-tablet .snowflake-method-settings .snowflake-method-color-well-row .setting-item-control'),
+		).toContain('flex: 0 0 var(--snowflake-method-settings-box)');
+		expect(
+			declarations('body.is-tablet .snowflake-method-settings .snowflake-method-color-well-row .snowflake-method-color-well'),
+		).toContain('flex: 1 1 0');
+		expect(
+			declarations(
+				'body.is-tablet .snowflake-method-settings .snowflake-method-color-well-row .snowflake-method-presentation-reset',
+			),
+		).toContain('order: 1');
 		// A card's standing keeps the card's ground on a phone.
 		expect(declarations('body.is-mobile .snowflake-method-scene-cards select.snowflake-method-corkboard-status-select')).toContain(
 			'background-color: transparent',

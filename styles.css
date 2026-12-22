@@ -22056,6 +22056,63 @@ body.is-tablet .snowflake-method-settings .snowflake-method-font-picker {
 	max-width: var(--snowflake-method-settings-box);
 }
 
+/* A slider's row stood its value in words and the button that puts the
+   measure back before a rail already as wide as the column, a hundred and
+   forty pixels more than any other control takes: in a tablet's upright
+   settings window the name was left some fifty pixels and read Cont… width,
+   and on the smallest tablet none at all. The three hold to the column
+   here as every other control does, the value and its button on a line of
+   their own and the rail under them, so the value starts where the boxes
+   above and below start, the buttons stand in one line at the column's
+   end, and the name has the room a dropdown's row gives it. A rule that
+   measured the window would let the wider tablets keep the one line, and
+   this section measures nothing by the window, so every tablet lays them
+   out alike, upright or on its side. */
+body.is-tablet .snowflake-method-settings .snowflake-method-stop-slider-row .setting-item-control,
+body.is-tablet .snowflake-method-settings .snowflake-method-focus-row .setting-item-control {
+	flex: 0 0 var(--snowflake-method-settings-box);
+	flex-wrap: wrap;
+	row-gap: var(--size-4-1);
+	width: var(--snowflake-method-settings-box);
+}
+
+body.is-tablet .snowflake-method-settings .snowflake-method-stop-slider-row .snowflake-method-answer-box,
+body.is-tablet .snowflake-method-settings .snowflake-method-focus-row .snowflake-method-answer-box {
+	flex: 1 1 0;
+	min-width: 0;
+	text-align: start;
+}
+
+/* The rail takes the second line whole. The two pixels the app stands
+   before a slider would carry it past the column's end. */
+body.is-tablet .snowflake-method-settings .snowflake-method-stop-slider-row input[type='range'],
+body.is-tablet .snowflake-method-settings .snowflake-method-focus-row input[type='range'] {
+	flex: 0 0 100%;
+	margin-inline: 0;
+}
+
+/* A color's row holds to the column the same way, on its one line: the
+   well takes what the button leaves, and the button stands after it, at
+   the column's end, in the line the buttons of the measures above and
+   below it make. */
+body.is-tablet .snowflake-method-settings .snowflake-method-color-well-row .setting-item-control {
+	flex: 0 0 var(--snowflake-method-settings-box);
+	width: var(--snowflake-method-settings-box);
+}
+
+body.is-tablet .snowflake-method-settings .snowflake-method-color-well-row .snowflake-method-color-well {
+	flex: 1 1 0;
+	width: auto;
+	margin-inline-start: 0;
+}
+
+body.is-tablet
+	.snowflake-method-settings
+	.snowflake-method-color-well-row
+	.snowflake-method-presentation-reset {
+	order: 1;
+}
+
 body.is-phone .snowflake-method-settings .setting-item input[type='number'],
 body.is-phone
 	.snowflake-method-settings
