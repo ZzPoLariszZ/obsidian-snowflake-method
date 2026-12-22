@@ -2,10 +2,12 @@ import { normalizePath } from 'obsidian';
 
 import {
 	closeSelection,
+	exportMarkText,
 	galleryDraftOf,
 	galleryLinkTarget,
 	isFreeformResourcePath,
 	isImagePath,
+	watermarkStyle,
 	type EntityKindId,
 	type ExportFormat,
 	type ExportLayout,
@@ -240,6 +242,7 @@ export const transferOperations: OperationGroup = {
 			throw misfit('/folder', "A folder is named from inside the author's export folder, with forward slashes and no way out of it.");
 		}
 		const root = folderOf(settings.folder);
+		const styled = body['watermarkStyle'];
 		const options: ManuscriptExportOptions = {
 			folder: below.length === 0 ? root : root.length === 0 ? below : `${root}/${below}`,
 			format: typeof body['format'] === 'string' ? (body['format'] as ExportFormat) : settings.format,
@@ -250,10 +253,12 @@ export const transferOperations: OperationGroup = {
 			paper: typeof body['paper'] === 'string' ? (body['paper'] as ExportPaper) : settings.paper,
 			numbered: typeof body['numbered'] === 'boolean' ? body['numbered'] : settings.numbered,
 			splitImages: typeof body['splitImages'] === 'boolean' ? body['splitImages'] : settings.splitImages,
-			splitHeight: settings.splitHeight,
-			watermark: settings.watermark,
-			author: settings.author,
-			watermarkStyle: settings.watermarkStyle,
+			splitHeight: typeof body['splitHeight'] === 'number' ? body['splitHeight'] : settings.splitHeight,
+			// A mark is one line, kept as the author's own is. An empty one is none.
+			watermark: typeof body['watermark'] === 'string' ? exportMarkText(body['watermark']) : settings.watermark,
+			author: typeof body['author'] === 'string' ? exportMarkText(body['author']) : settings.author,
+			// Each measure the call names is its own, and the rest are the author's.
+			watermarkStyle: watermarkStyle({ ...settings.watermarkStyle, ...(typeof styled === 'object' && styled !== null ? styled : {}) }),
 		};
 		const segments = await context.host.projects.manuscript.listSegmentsFromFiles(project);
 		const scope: ManuscriptExportScope =

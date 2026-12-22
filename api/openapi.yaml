@@ -4873,12 +4873,19 @@ paths:
         page, which `page.appearance` in the settings tells and sets. They keep
         headings, bold and italic, and say everything else as plain text does.
         A picture is always written a note at a time, and a note is one
-        picture however long it is. With `splitImages` a note too tall to
-        draw on one canvas is cut between two paragraphs into numbered
+        picture however long it is. With `splitImages` a note taller than
+        `splitHeight` pixels is cut between two paragraphs into numbered
         pictures, as is, with or without it, a note past what one file may
         hold. A PDF is printed by the desktop's own shell. Where that cannot
         be reached the call is refused with `format-unavailable`, which names
         the `format`, and nothing is written.
+
+        A PDF and a picture may carry two marks. The `watermark` is a line
+        of words laid across every page and every picture, under the text,
+        and `watermarkStyle` says how its words are set: their size, color,
+        opacity, angle and how close they stand. The `author` is a line at
+        the foot of each. A mark that is empty is left off, and a Word
+        document and plain text carry neither.
 
         Where the manuscript is written a note a file, each file's name begins
         with its note's place in the manuscript, in four digits or more, so
@@ -11453,9 +11460,62 @@ components:
         splitImages:
           type: boolean
           description: |
-            Whether a note too tall to draw on one canvas is cut into several
+            Whether a note taller than `splitHeight` is cut into several
             numbered pictures. Without it a note is one picture however long.
             It says nothing of the other formats.
+        splitHeight:
+          type: integer
+          minimum: 1000
+          maximum: 16000
+          description: |
+            The tallest a picture of a cut note may be, in pixels of the file
+            written. It is read only with `splitImages`. A phone or a tablet
+            draws no picture taller than 8000 pixels, whatever this says.
+        watermark:
+          type: string
+          maxLength: 80
+          description: |
+            Words laid across every page of a PDF and every picture, under
+            the text. It is one line, so a line break in it is read as a
+            space. Empty for none. It says nothing of the other formats.
+        watermarkStyle:
+          type: object
+          description: |
+            How the watermark's words are set. Each measure left out is as
+            the author has it. It says nothing where there is no watermark.
+          additionalProperties: false
+          properties:
+            size:
+              type: integer
+              minimum: 8
+              maximum: 96
+              description: The size of the words, in the pixels `page.appearance` tells the text's own size in.
+            color:
+              type: string
+              pattern: "^#[0-9a-fA-F]{6}$"
+              description: The color of the words, as `#rrggbb`.
+            opacity:
+              type: integer
+              minimum: 5
+              maximum: 100
+              description: How strongly the words stand on the white ground, in the hundred.
+            rotation:
+              type: integer
+              minimum: -90
+              maximum: 90
+              description: How far the words lean, in degrees. Above nought they rise to the right, below it they fall.
+            density:
+              type: integer
+              minimum: 1
+              maximum: 15
+              description: How close the words stand to one another, from 1, the sparsest, to 15.
+        author:
+          type: string
+          maxLength: 80
+          description: |
+            A line at the foot of every page of a PDF and of every picture,
+            such as the author's name. It is one line. Empty for none. It
+            says nothing of the other formats.
         separator:
           type: string
           enum: [blank, rule, asterisks, page]
@@ -11629,7 +11689,7 @@ components:
         export:
           type: object
           description: How the manuscript is exported where a call does not say.
-          required: [folder, format, layout, numbered, splitImages, separator, indent, paragraphSpacing, paper]
+          required: [folder, format, layout, numbered, splitImages, splitHeight, watermark, watermarkStyle, author, separator, indent, paragraphSpacing, paper]
           additionalProperties: false
           properties:
             folder:
@@ -11646,7 +11706,48 @@ components:
               description: Whether each file of a manuscript written a note a file begins with its note's place in the manuscript.
             splitImages:
               type: boolean
-              description: Whether a note too tall to draw on one canvas is cut into several pictures, and not kept as one tall picture.
+              description: Whether a note taller than `splitHeight` is cut into several pictures, and not kept as one tall picture.
+            splitHeight:
+              type: integer
+              minimum: 1000
+              maximum: 16000
+              description: The tallest a picture of a cut note may be, in pixels of the file written.
+            watermark:
+              type: string
+              description: The words laid across every page of a PDF and every picture. Empty for none.
+            watermarkStyle:
+              type: object
+              description: How the watermark's words are set.
+              required: [size, color, opacity, rotation, density]
+              additionalProperties: false
+              properties:
+                size:
+                  type: integer
+                  minimum: 8
+                  maximum: 96
+                  description: The size of the words, in the pixels `page.appearance` tells the text's own size in.
+                color:
+                  type: string
+                  pattern: "^#[0-9a-fA-F]{6}$"
+                  description: The color of the words, as `#rrggbb`.
+                opacity:
+                  type: integer
+                  minimum: 5
+                  maximum: 100
+                  description: How strongly the words stand on the white ground, in the hundred.
+                rotation:
+                  type: integer
+                  minimum: -90
+                  maximum: 90
+                  description: How far the words lean, in degrees. Above nought they rise to the right.
+                density:
+                  type: integer
+                  minimum: 1
+                  maximum: 15
+                  description: How close the words stand to one another, from 1, the sparsest, to 15.
+            author:
+              type: string
+              description: The line at the foot of every page of a PDF and of every picture. Empty for none.
             separator:
               type: string
               enum: [blank, rule, asterisks, page]

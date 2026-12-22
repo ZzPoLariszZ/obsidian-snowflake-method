@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { exportLineText, type ExportDocument } from '../../src/domain';
+import { DEFAULT_WATERMARK_STYLE, exportLineText, type ExportDocument, type ExportMarks, type ImageDress } from '../../src/domain';
 import { seedBoards } from './helpers/golden-boards';
 import { CHAPTER_ONE, createGolden, faults, vaultState, type Golden } from './helpers/golden-project';
 
@@ -8,9 +8,14 @@ type Body = Record<string, unknown>;
 const bodyOf = (value: unknown): Body => value as Body;
 const refusal = (reply: { status: number; body: unknown }): unknown[] => [reply.status, bodyOf(reply.body)['code']];
 const pointerOf = (reply: { body: unknown }): unknown => bodyOf(reply.body)['pointer'];
+/** Where a call that does not fit the contract went wrong, a place a fault. */
+const placesOf = (reply: { body: unknown }): unknown[] =>
+	((bodyOf(reply.body)['errors'] ?? []) as Body[]).map((fault) => fault['pointer']);
 
 const FIRST = '50_Manuscript/Chapter 1.md';
 const EXPORTS = 'Snowflake Projects/Snowflake Export';
+/** A watermark's words as they are set where neither the author nor the call has said. */
+const PLAIN = { ...DEFAULT_WATERMARK_STYLE };
 
 /** A call that must land, with its answer held to the contract. */
 async function ok(golden: Golden, operation: string, params: Body, body?: unknown, status = 200): Promise<Body> {
@@ -125,18 +130,28 @@ describe('the manuscript written out to a file', () => {
 	 * and with what between its notes. A note is one picture unless `cut`
 	 * says more. Returns every document handed over for a file, in order.
 	 */
-	/** What the picture drawer was last told of cutting a long note, at each of its two calls. */
+	/** Whether the picture drawer was last told to cut a long note, at each of its two calls. */
 	let told: { counting: boolean | null; drawing: boolean | null } = { counting: null, drawing: null };
+	/** How the picture drawer was last told to make its pictures, and the marks a PDF was last printed with. */
+	let dress: ImageDress | null = null;
+	let printed: ExportMarks | null = null;
 	const dressed = (golden: Golden, cut: Record<string, number> = {}, prints = true): ExportDocument[] => {
 		const drawn: ExportDocument[] = [];
 		told = { counting: null, drawing: null };
+		dress = null;
+		printed = null;
 		const file = (kind: string) => async (document: ExportDocument, paper: string): Promise<ArrayBuffer> => {
 			drawn.push(document);
 			return bytes(`${kind} ${document.title} ${paper} ${document.separator}`);
 		};
 		golden.host.projects.exporter.rich = {
 			word: file('word'),
-			pdf: prints ? file('pdf') : null,
+			pdf: prints
+				? async (document, paper, marks) => {
+						printed = marks;
+						return file('pdf')(document, paper);
+					}
+				: null,
 			images: {
 				count: async (document, how) => {
 					told.counting = how.height !== null;
@@ -144,6 +159,7 @@ describe('the manuscript written out to a file', () => {
 				},
 				draw: async (document, index, count, how) => {
 					told.drawing = how.height !== null;
+					dress = how;
 					return bytes(`picture ${document.title} ${String(index + 1)} of ${String(count)}`);
 				},
 			},
@@ -233,6 +249,134 @@ describe('the manuscript written out to a file', () => {
 		expect(told).toEqual({ counting: false, drawing: false });
 		// A word where a yes or no belongs is no call at all.
 		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'png', splitImages: 'no' } }))).toEqual([400, 'invalid-request']);
+	});
+
+	it('cuts a note at the height the author or the call names', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		dressed(golden);
+		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitHeight']).toBe(8000);
+		// A note kept whole is held to no height, whatever height stands by.
+		await ok(golden, 'exportManuscript', P, { format: 'png', splitHeight: 3000 });
+		expect(dress).toEqual({ height: null, watermark: '', author: '', style: PLAIN });
+		// A note cut is cut at the author's height, or at the call's own.
+		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, overwrite: true });
+		expect(dress).toEqual({ height: 8000, watermark: '', author: '', style: PLAIN });
+		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, splitHeight: 3000, overwrite: true });
+		expect(dress).toEqual({ height: 3000, watermark: '', author: '', style: PLAIN });
+		golden.host.state.exporting = { ...golden.host.state.exporting, splitImages: true, splitHeight: 5000 };
+		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitHeight']).toBe(5000);
+		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
+		expect(dress).toEqual({ height: 5000, watermark: '', author: '', style: PLAIN });
+		// The two ends are heights still, and nothing past them or between two pixels is.
+		for (const height of [1000, 16000]) {
+			await ok(golden, 'exportManuscript', P, { format: 'png', splitHeight: height, overwrite: true });
+			expect(bodyOf(dress)['height']).toBe(height);
+		}
+		for (const height of [999, 16001, 2000.5, '3000', null]) {
+			const reply = await golden.call('exportManuscript', P, { body: { format: 'png', splitHeight: height, overwrite: true } });
+			expect([refusal(reply), placesOf(reply)], String(height)).toEqual([[400, 'invalid-request'], ['/splitHeight']]);
+		}
+	});
+
+	it('lays a watermark and an author line on pictures and on a PDF, and on nothing else', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		const drawn = dressed(golden);
+		const settings = async (): Promise<unknown[]> => {
+			const told = bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export']);
+			return [told['watermark'], told['author']];
+		};
+		expect(await settings()).toEqual(['', '']);
+		// A call's own marks, each kept as one line.
+		await ok(golden, 'exportManuscript', P, { format: 'png', watermark: '  Draft \n copy ', author: 'A. Writer' });
+		expect(dress).toEqual({ height: null, watermark: 'Draft copy', author: 'A. Writer', style: PLAIN });
+		await ok(golden, 'exportManuscript', P, { format: 'pdf', watermark: 'Proof', author: '\tA. Writer\t' });
+		expect(printed).toEqual({ watermark: 'Proof', author: 'A. Writer', style: PLAIN });
+		// The author's own where the call says nothing, and a call may still leave one off.
+		golden.host.state.exporting = { ...golden.host.state.exporting, watermark: 'Mine', author: 'Me' };
+		expect(await settings()).toEqual(['Mine', 'Me']);
+		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
+		expect(dress).toEqual({ height: null, watermark: 'Mine', author: 'Me', style: PLAIN });
+		await ok(golden, 'exportManuscript', P, { format: 'pdf', watermark: '', overwrite: true });
+		expect(printed).toEqual({ watermark: '', author: 'Me', style: PLAIN });
+		// A Word file and plain text are written as they were, with no mark asked of anyone.
+		dress = null;
+		printed = null;
+		const before = drawn.length;
+		await ok(golden, 'exportManuscript', P, { format: 'docx', watermark: 'Proof', author: 'A. Writer' });
+		await ok(golden, 'exportManuscript', P, { format: 'txt', watermark: 'Proof', author: 'A. Writer' });
+		expect([dress, printed, drawn.length - before]).toEqual([null, null, 1]);
+		expect(text(golden, `${EXPORTS}/North Wind.txt`).includes('Proof')).toBe(false);
+		// A mark is a line of words of no great length.
+		const long = 'x'.repeat(81);
+		for (const body of [{ watermark: long }, { author: long }, { watermark: 7 }, { author: null }]) {
+			const reply = await golden.call('exportManuscript', P, { body: { format: 'png', overwrite: true, ...body } });
+			expect([refusal(reply), placesOf(reply)], JSON.stringify(body).slice(0, 40)).toEqual([[400, 'invalid-request'], [`/${Object.keys(body)[0] ?? ''}`]]);
+		}
+		await ok(golden, 'exportManuscript', P, { format: 'png', watermark: 'y'.repeat(80), overwrite: true });
+		expect(bodyOf(dress)['watermark']).toBe('y'.repeat(80));
+	});
+
+	it('sets a watermark’s words as the call says, measure by measure, and as the author has them for the rest', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		dressed(golden);
+		const told = async (): Promise<unknown> => bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['watermarkStyle'];
+		expect(await told()).toEqual(PLAIN);
+		// A call that names nothing gets the words as they are set where nobody has said.
+		await ok(golden, 'exportManuscript', P, { format: 'png', watermark: 'Proof' });
+		expect(bodyOf(dress)['style']).toEqual(PLAIN);
+		// Each measure the call names is its own, on a picture and on a printed page alike.
+		await ok(golden, 'exportManuscript', P, { format: 'png', watermark: 'Proof', watermarkStyle: { size: 40, color: '#C0392B' }, overwrite: true });
+		expect(bodyOf(dress)['style']).toEqual({ ...PLAIN, size: 40, color: '#c0392b' });
+		await ok(golden, 'exportManuscript', P, { format: 'pdf', watermark: 'Proof', watermarkStyle: { opacity: 37, rotation: -12, density: 9 } });
+		expect(bodyOf(printed)['style']).toEqual({ ...PLAIN, opacity: 37, rotation: -12, density: 9 });
+		// The author's own where the call says nothing, and a call still names one measure over them.
+		const mine = { size: 24, color: '#336699', opacity: 40, rotation: -45, density: 8 };
+		golden.host.state.exporting = { ...golden.host.state.exporting, watermark: 'Mine', watermarkStyle: mine };
+		expect(await told()).toEqual(mine);
+		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
+		expect(dress).toEqual({ height: null, watermark: 'Mine', author: '', style: mine });
+		await ok(golden, 'exportManuscript', P, { format: 'png', watermarkStyle: { rotation: 0 }, overwrite: true });
+		expect(bodyOf(dress)['style']).toEqual({ ...mine, rotation: 0 });
+		await ok(golden, 'exportManuscript', P, { format: 'png', watermarkStyle: {}, overwrite: true });
+		expect(bodyOf(dress)['style']).toEqual(mine);
+		// The ends of each measure are measures still.
+		const ends = { size: [8, 96], opacity: [5, 100], rotation: [-90, 90], density: [1, 15] };
+		for (const [measure, pair] of Object.entries(ends)) {
+			for (const end of pair) {
+				await ok(golden, 'exportManuscript', P, { format: 'png', watermarkStyle: { [measure]: end }, overwrite: true });
+				expect(bodyOf(bodyOf(dress)['style'])[measure], `${measure} ${String(end)}`).toBe(end);
+			}
+		}
+		// Nothing past them is, nor a measure between two whole numbers, a color in words, or a measure nobody knows.
+		const wrong: [Body, string][] = [
+			[{ size: 7 }, '/watermarkStyle/size'],
+			[{ size: 97 }, '/watermarkStyle/size'],
+			[{ size: 12.5 }, '/watermarkStyle/size'],
+			[{ opacity: 4 }, '/watermarkStyle/opacity'],
+			[{ opacity: 101 }, '/watermarkStyle/opacity'],
+			[{ rotation: -91 }, '/watermarkStyle/rotation'],
+			[{ rotation: 91 }, '/watermarkStyle/rotation'],
+			[{ density: 0 }, '/watermarkStyle/density'],
+			[{ density: 16 }, '/watermarkStyle/density'],
+			[{ density: '5' }, '/watermarkStyle/density'],
+			[{ color: 'red' }, '/watermarkStyle/color'],
+			[{ color: '#fff' }, '/watermarkStyle/color'],
+			[{ color: 0 }, '/watermarkStyle/color'],
+			[{ font: 'serif' }, '/watermarkStyle/font'],
+		];
+		for (const [style, place] of wrong) {
+			const reply = await golden.call('exportManuscript', P, { body: { format: 'png', watermarkStyle: style, overwrite: true } });
+			expect([refusal(reply), placesOf(reply)], JSON.stringify(style)).toEqual([[400, 'invalid-request'], [place]]);
+		}
+		for (const style of ['bold', 12, null, [16]]) {
+			const reply = await golden.call('exportManuscript', P, { body: { format: 'png', watermarkStyle: style, overwrite: true } });
+			expect([refusal(reply), placesOf(reply)], JSON.stringify(style)).toEqual([[400, 'invalid-request'], ['/watermarkStyle']]);
+		}
+		// The author's own are as they were, whatever a call named.
+		expect(await told()).toEqual(mine);
 	});
 
 	it('reads a new page as a blank line in plain text, and keeps the two plain choices for plain text alone', async () => {
