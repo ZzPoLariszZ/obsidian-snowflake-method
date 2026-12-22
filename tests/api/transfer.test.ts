@@ -248,6 +248,38 @@ describe('the manuscript written out to a file', () => {
 		expect(text(golden, written.find((path) => path.endsWith('Chapter 2.txt')) ?? '')).toContain('Nobody asked why.');
 	});
 
+	it("numbers a note's file by its place in four digits, unless the author or the call says not to", async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		const under = `${EXPORTS}/North Wind/`;
+		const names = (answer: Body): string[] => (answer['written'] as string[]).map((path) => path.slice(under.length));
+		// The settings tell the author's choice, and a call that says nothing gets it.
+		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['numbered']).toBe(true);
+		const numbered = names(await ok(golden, 'exportManuscript', P, { layout: 'folder' }));
+		expect(numbered.length).toBeGreaterThan(1);
+		expect(numbered.every((name) => /^\d{4} [^/]+\.txt$/.test(name))).toBe(true);
+		expect(numbered.filter((name) => name.endsWith(' Chapter 2.txt'))).toHaveLength(1);
+		// A call that says not to gets each file under its note's own name, as a note exported alone has it.
+		const plain = names(await ok(golden, 'exportManuscript', P, { layout: 'folder', numbered: false }));
+		expect(plain).toEqual(numbered.map((name) => name.slice(5)));
+		expect(await ok(golden, 'exportManuscript', P, { note: '50_Manuscript/Chapter 2.md', overwrite: true })).toEqual({
+			written: [`${under}Chapter 2.txt`],
+			unchanged: [],
+		});
+		// Pictures are a note a file whatever the layout, and are numbered the same way.
+		dressed(golden, {});
+		const drawn = names(await ok(golden, 'exportManuscript', P, { format: 'png', numbered: false }));
+		expect(drawn).toEqual(plain.map((name) => name.replace(/\.txt$/, '.png')));
+		// The author's own choice stands where the call says nothing, and one file has no number to lose.
+		golden.host.state.exporting = { ...golden.host.state.exporting, numbered: false };
+		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['numbered']).toBe(false);
+		expect(names(await ok(golden, 'exportManuscript', P, { layout: 'folder', overwrite: true }))).toEqual(plain);
+		expect(names(await ok(golden, 'exportManuscript', P, { layout: 'folder', numbered: true, overwrite: true }))).toEqual(numbered);
+		expect(await ok(golden, 'exportManuscript', P, { numbered: true })).toEqual({ written: [`${EXPORTS}/North Wind.txt`], unchanged: [] });
+		// A word where a yes or no belongs is no call at all.
+		expect(refusal(await golden.call('exportManuscript', P, { body: { numbered: 'no' } }))).toEqual([400, 'invalid-request']);
+	});
+
 	it('is refused a folder outside the export folder, a note that is not there, and an export folder that lies inside the project', async () => {
 		const golden = await createGolden();
 		const P = { projectId: golden.project.id };

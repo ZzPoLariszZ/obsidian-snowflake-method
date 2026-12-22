@@ -4868,6 +4868,12 @@ paths:
         reached the call is refused with `format-unavailable`, which names the
         `format`, and nothing is written.
 
+        Where the manuscript is written a note a file, each file's name begins
+        with its note's place in the manuscript, in four digits or more, so
+        the folder lists in reading order: `0001 Chapter 1.txt`. With
+        `numbered` false a file goes by its note's name alone, as it does
+        when the note is exported on its own.
+
         A file that already stands where one would be written is left alone and
         the call refused, unless it says `overwrite`.
 
@@ -11415,6 +11421,13 @@ components:
           description: |
             One file for the whole manuscript, or one file a note in a folder.
             Pictures are written a note at a time whatever this says.
+        numbered:
+          type: boolean
+          description: |
+            Whether each file's name begins with its note's place in the
+            manuscript, where the manuscript is written a note a file. It
+            says nothing of one file that holds the whole manuscript, or of
+            one note exported on its own.
         separator:
           type: string
           enum: [blank, rule, asterisks, page]
@@ -11588,7 +11601,7 @@ components:
         export:
           type: object
           description: How the manuscript is exported where a call does not say.
-          required: [folder, format, layout, separator, indent, paragraphSpacing, paper]
+          required: [folder, format, layout, numbered, separator, indent, paragraphSpacing, paper]
           additionalProperties: false
           properties:
             folder:
@@ -11600,6 +11613,9 @@ components:
             layout:
               type: string
               enum: [single, folder]
+            numbered:
+              type: boolean
+              description: Whether each file of a manuscript written a note a file begins with its note's place in the manuscript.
             separator:
               type: string
               enum: [blank, rule, asterisks, page]

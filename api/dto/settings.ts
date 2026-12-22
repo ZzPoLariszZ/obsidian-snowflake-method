@@ -60,6 +60,7 @@ export function settingsOf(settings: AuthorSettings, exporting: ManuscriptExport
 			folder: exporting.folder,
 			format: exporting.format,
 			layout: exporting.layout,
+			numbered: exporting.numbered,
 			separator: exporting.separator,
 			indent: exporting.indent,
 			paragraphSpacing: exporting.paragraphSpacing,
