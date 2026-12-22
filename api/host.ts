@@ -224,8 +224,9 @@ export interface ApiHost {
 	 * How the author has the manuscript exported: the folder exports go
 	 * into, the kind of file, how the text is laid out, whether a note's
 	 * file is numbered by its place, whether a long note is cut into
-	 * several pictures, and the paper a Word file or a PDF is cut for. A
-	 * call that leaves one of them out gets the author's own.
+	 * several pictures, the paper a Word file or a PDF is cut for, and
+	 * whether a PDF's pages are numbered. A call that leaves one of them
+	 * out gets the author's own.
 	 */
 	exportDefaults(): ManuscriptExportOptions;
 	/** The words an exported canvas carries that no author wrote, in the project's language, as the boards themselves say them. */

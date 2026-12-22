@@ -50,7 +50,7 @@ describe('the author’s settings', () => {
 				},
 				marks: { mentions: 'off', sensitiveWords: true, dialogue: 'off', customHighlights: true },
 			},
-			export: { folder: 'Snowflake Projects/Snowflake Export', format: 'txt', layout: 'single', numbered: true, splitImages: false, splitHeight: 8000, watermark: '', watermarkStyle: { size: 16, color: '#000000', opacity: 15, rotation: 30, density: 5 }, author: '', separator: 'blank', indent: true, paragraphSpacing: false, paper: 'a4' },
+			export: { folder: 'Snowflake Projects/Snowflake Export', format: 'txt', layout: 'single', numbered: true, splitImages: false, splitHeight: 8000, watermark: '', watermarkStyle: { size: 16, color: '#000000', opacity: 15, rotation: 30, density: 5 }, author: '', separator: 'blank', indent: true, paragraphSpacing: false, paper: 'a4', pageNumbers: true },
 		});
 		expect(vaultState(golden.host)).toEqual(before);
 		expect(refusal(await golden.call('updateSettings', {}, { body: { sessionScope: 'manuscript' } }))).toEqual([403, 'access-denied']);

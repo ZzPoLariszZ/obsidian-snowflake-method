@@ -11539,6 +11539,12 @@ components:
           type: string
           enum: [a4, letter, a5, b5]
           description: The paper a Word document or a PDF is laid out for.
+        pageNumbers:
+          type: boolean
+          description: |
+            Whether the foot of every page of a PDF says which page it is, at
+            the right, where the author's line stands at the left. It says
+            nothing of the other formats.
         overwrite:
           type: boolean
           default: false
@@ -11689,7 +11695,7 @@ components:
         export:
           type: object
           description: How the manuscript is exported where a call does not say.
-          required: [folder, format, layout, numbered, splitImages, splitHeight, watermark, watermarkStyle, author, separator, indent, paragraphSpacing, paper]
+          required: [folder, format, layout, numbered, splitImages, splitHeight, watermark, watermarkStyle, author, separator, indent, paragraphSpacing, paper, pageNumbers]
           additionalProperties: false
           properties:
             folder:
@@ -11759,6 +11765,9 @@ components:
               type: string
               enum: [a4, letter, a5, b5]
               description: The paper a Word document or a PDF is laid out for.
+            pageNumbers:
+              type: boolean
+              description: Whether the foot of every page of a PDF says which page it is.
 
     SettingsPatch:
       type: object

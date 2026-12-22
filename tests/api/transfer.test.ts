@@ -318,6 +318,35 @@ describe('the manuscript written out to a file', () => {
 		expect(bodyOf(dress)['watermark']).toBe('y'.repeat(80));
 	});
 
+	it('numbers the pages of a PDF as the call says, and as the author has it where the call says nothing', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		dressed(golden);
+		const told = async (): Promise<unknown> => bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['pageNumbers'];
+		// Numbered unless somebody says otherwise.
+		expect(await told()).toBe(true);
+		await ok(golden, 'exportManuscript', P, { format: 'pdf' });
+		expect(bodyOf(printed)['pageNumbers']).toBe(true);
+		await ok(golden, 'exportManuscript', P, { format: 'pdf', pageNumbers: false, overwrite: true });
+		expect(bodyOf(printed)['pageNumbers']).toBe(false);
+		// The author's own where the call says nothing, and a call may still say otherwise.
+		golden.host.state.exporting = { ...golden.host.state.exporting, pageNumbers: false };
+		expect(await told()).toBe(false);
+		await ok(golden, 'exportManuscript', P, { format: 'pdf', overwrite: true });
+		expect(bodyOf(printed)['pageNumbers']).toBe(false);
+		await ok(golden, 'exportManuscript', P, { format: 'pdf', pageNumbers: true, author: 'A. Writer', overwrite: true });
+		expect(printed).toEqual({ watermark: '', author: 'A. Writer', style: PLAIN, pageNumbers: true });
+		// It says nothing of a format with no pages of its own to number, and is no fault there.
+		await ok(golden, 'exportManuscript', P, { format: 'png', pageNumbers: true });
+		await ok(golden, 'exportManuscript', P, { format: 'txt', pageNumbers: false });
+		expect(dress).toEqual({ height: null, watermark: '', author: '', style: PLAIN });
+		// A word where a yes or no belongs is no call at all.
+		for (const wrong of ['no', 1, null]) {
+			const reply = await golden.call('exportManuscript', P, { body: { format: 'pdf', pageNumbers: wrong, overwrite: true } });
+			expect([refusal(reply), placesOf(reply)], String(wrong)).toEqual([[400, 'invalid-request'], ['/pageNumbers']]);
+		}
+	});
+
 	it('sets a watermark’s words as the call says, measure by measure, and as the author has them for the rest', async () => {
 		const golden = await createGolden();
 		const P = { projectId: golden.project.id };

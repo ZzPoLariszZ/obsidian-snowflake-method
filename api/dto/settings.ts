@@ -70,6 +70,7 @@ export function settingsOf(settings: AuthorSettings, exporting: ManuscriptExport
 			indent: exporting.indent,
 			paragraphSpacing: exporting.paragraphSpacing,
 			paper: exporting.paper,
+			pageNumbers: exporting.pageNumbers,
 		},
 	};
 }

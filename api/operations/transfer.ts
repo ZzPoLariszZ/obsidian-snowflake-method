@@ -251,7 +251,7 @@ export const transferOperations: OperationGroup = {
 			indent: typeof body['indent'] === 'boolean' ? body['indent'] : settings.indent,
 			paragraphSpacing: typeof body['paragraphSpacing'] === 'boolean' ? body['paragraphSpacing'] : settings.paragraphSpacing,
 			paper: typeof body['paper'] === 'string' ? (body['paper'] as ExportPaper) : settings.paper,
-			pageNumbers: settings.pageNumbers,
+			pageNumbers: typeof body['pageNumbers'] === 'boolean' ? body['pageNumbers'] : settings.pageNumbers,
 			numbered: typeof body['numbered'] === 'boolean' ? body['numbered'] : settings.numbered,
 			splitImages: typeof body['splitImages'] === 'boolean' ? body['splitImages'] : settings.splitImages,
 			splitHeight: typeof body['splitHeight'] === 'number' ? body['splitHeight'] : settings.splitHeight,
