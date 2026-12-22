@@ -61,6 +61,7 @@ export function settingsOf(settings: AuthorSettings, exporting: ManuscriptExport
 			format: exporting.format,
 			layout: exporting.layout,
 			numbered: exporting.numbered,
+			splitImages: exporting.splitImages,
 			separator: exporting.separator,
 			indent: exporting.indent,
 			paragraphSpacing: exporting.paragraphSpacing,

@@ -125,8 +125,11 @@ describe('the manuscript written out to a file', () => {
 	 * and with what between its notes. A note is one picture unless `cut`
 	 * says more. Returns every document handed over for a file, in order.
 	 */
+	/** What the picture drawer was last told of cutting a long note, at each of its two calls. */
+	let told: { counting: boolean | null; drawing: boolean | null } = { counting: null, drawing: null };
 	const dressed = (golden: Golden, cut: Record<string, number> = {}, prints = true): ExportDocument[] => {
 		const drawn: ExportDocument[] = [];
+		told = { counting: null, drawing: null };
 		const file = (kind: string) => async (document: ExportDocument, paper: string): Promise<ArrayBuffer> => {
 			drawn.push(document);
 			return bytes(`${kind} ${document.title} ${paper} ${document.separator}`);
@@ -135,8 +138,14 @@ describe('the manuscript written out to a file', () => {
 			word: file('word'),
 			pdf: prints ? file('pdf') : null,
 			images: {
-				count: async (document) => cut[document.title] ?? 1,
-				draw: async (document, index, count) => bytes(`picture ${document.title} ${String(index + 1)} of ${String(count)}`),
+				count: async (document, split) => {
+					told.counting = split;
+					return cut[document.title] ?? 1;
+				},
+				draw: async (document, index, count, split) => {
+					told.drawing = split;
+					return bytes(`picture ${document.title} ${String(index + 1)} of ${String(count)}`);
+				},
 			},
 		};
 		return drawn;
@@ -202,6 +211,28 @@ describe('the manuscript written out to a file', () => {
 		expect(second).toHaveLength(2);
 		expect(second.map((path) => binary(golden, path))).toEqual(['picture Chapter 2 1 of 2', 'picture Chapter 2 2 of 2']);
 		expect(faults(await golden.call('exportManuscript', P, { body: { format: 'png', overwrite: true } }))).toEqual([]);
+	});
+
+	it('keeps a long note in one picture unless the author or the call would have it cut', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		dressed(golden);
+		// The settings tell the author's choice, and a call that says nothing gets it.
+		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitImages']).toBe(false);
+		await ok(golden, 'exportManuscript', P, { format: 'png' });
+		expect(told).toEqual({ counting: false, drawing: false });
+		// A call that says so has the note cut, counted and drawn alike.
+		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, overwrite: true });
+		expect(told).toEqual({ counting: true, drawing: true });
+		// The author's own choice stands where the call says nothing, and a call can still say otherwise.
+		golden.host.state.exporting = { ...golden.host.state.exporting, splitImages: true };
+		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitImages']).toBe(true);
+		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
+		expect(told).toEqual({ counting: true, drawing: true });
+		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: false, overwrite: true });
+		expect(told).toEqual({ counting: false, drawing: false });
+		// A word where a yes or no belongs is no call at all.
+		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'png', splitImages: 'no' } }))).toEqual([400, 'invalid-request']);
 	});
 
 	it('reads a new page as a blank line in plain text, and keeps the two plain choices for plain text alone', async () => {

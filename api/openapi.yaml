@@ -4862,11 +4862,13 @@ paths:
         A Word document, a PDF and a picture wear the dress of the manuscript's
         page, which `page.appearance` in the settings tells and sets. They keep
         headings, bold and italic, and say everything else as plain text does.
-        A picture is always written a note at a time, and a note too tall to
-        draw in one is cut between two paragraphs into numbered pictures. A
-        PDF is printed by the desktop's own shell. Where that cannot be
-        reached the call is refused with `format-unavailable`, which names the
-        `format`, and nothing is written.
+        A picture is always written a note at a time, and a note is one
+        picture however long it is. With `splitImages` a note too tall to
+        draw on one canvas is cut between two paragraphs into numbered
+        pictures, as is, with or without it, a note past what one file may
+        hold. A PDF is printed by the desktop's own shell. Where that cannot
+        be reached the call is refused with `format-unavailable`, which names
+        the `format`, and nothing is written.
 
         Where the manuscript is written a note a file, each file's name begins
         with its note's place in the manuscript, in four digits or more, so
@@ -11428,6 +11430,12 @@ components:
             manuscript, where the manuscript is written a note a file. It
             says nothing of one file that holds the whole manuscript, or of
             one note exported on its own.
+        splitImages:
+          type: boolean
+          description: |
+            Whether a note too tall to draw on one canvas is cut into several
+            numbered pictures. Without it a note is one picture however long.
+            It says nothing of the other formats.
         separator:
           type: string
           enum: [blank, rule, asterisks, page]
@@ -11601,7 +11609,7 @@ components:
         export:
           type: object
           description: How the manuscript is exported where a call does not say.
-          required: [folder, format, layout, numbered, separator, indent, paragraphSpacing, paper]
+          required: [folder, format, layout, numbered, splitImages, separator, indent, paragraphSpacing, paper]
           additionalProperties: false
           properties:
             folder:
@@ -11616,6 +11624,9 @@ components:
             numbered:
               type: boolean
               description: Whether each file of a manuscript written a note a file begins with its note's place in the manuscript.
+            splitImages:
+              type: boolean
+              description: Whether a note too tall to draw on one canvas is cut into several pictures, and not kept as one tall picture.
             separator:
               type: string
               enum: [blank, rule, asterisks, page]
