@@ -3813,34 +3813,44 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
-  /projects/{projectId}/manuscript/line-breaks:
+  /projects/{projectId}/manuscript/format:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
     post:
-      operationId: convertManuscriptLineBreaks
+      operationId: formatManuscript
       tags: [Manuscript]
-      summary: Turn single line breaks into paragraph breaks
+      summary: Put line breaks and spaces in order
       description: |
-        Doubles every single line break between two lines of prose in the
-        manuscript's notes, or in the ones named, as the Convert button of
-        the page's Typography panel does. A manuscript pasted from plain text
-        has a line a paragraph and nothing between them, which a Markdown
-        reader runs together into one. Sent with `dryRun`, nothing is written
-        and the answer says what would be.
+        Formats the prose of the manuscript's notes, or of the ones named, as
+        the Format button of the page's Typography panel does. A manuscript
+        pasted from plain text has a line a paragraph and nothing between
+        them, which a Markdown reader runs together into one. It often has
+        blank lines in a row and spare spaces as well. Sent with `dryRun`,
+        nothing is written and the answer says what would be.
 
-        Only a break between two lines of prose is doubled. A list, a quote,
-        a table, a code block, a math block, a comment and raw HTML keep
-        theirs, as does what the plugin itself wrote into a note. So does a
-        break written on purpose: under a line that ends in a backslash or
-        `<br>`, and above a line indented as code.
+        Three kinds of change are made, all of them between two paragraphs,
+        and the answer counts each. A single line break between two lines of
+        prose is doubled. Blank lines in a row are brought down to one. The
+        spaces between two paragraphs are taken out: the ones a paragraph's
+        last line ends in, and the ones that are all a blank line holds.
+
+        Only prose and the blank lines around it are changed. A heading, a
+        list, a quote, a table, a code block, a math block, a comment and raw
+        HTML keep theirs, as does what the plugin itself wrote into a note.
+        Nothing inside a paragraph is changed: the spaces a line opens with
+        stay, as the author's indent, and so does a row of spaces between
+        two words. So does a break written on purpose, with the spaces
+        before it: under a line that ends in a backslash or `<br>`, and
+        above a line indented as code. Two spaces at a line's end are spare
+        spaces like any others, and the break under them is doubled.
 
         Each note is changed as `replaceInProject` changes one, and left the
         same way: a note the author typed into in that very moment, one whose
         editor could not save what it held, and one a newer version of the
         plugin wrote are told under `skipped`, and the rest go on.
 
-        A revision or an appearance of a thread whose passage runs across a
-        doubled break loses its place. `marksLost` says how many would, so a
+        A revision or an appearance of a thread whose passage a change
+        reaches into loses its place. `marksLost` says how many would, so a
         dry run shows it before anything is written.
       x-snowflake-access: write
       x-snowflake-availability: { status: available, round: 8 }
@@ -3851,14 +3861,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/LineBreakConversion"
+              $ref: "#/components/schemas/FormattingRequest"
       responses:
         "200":
-          description: What was converted, or would be, note by note.
+          description: What was changed, or would be, note by note.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LineBreakResult"
+                $ref: "#/components/schemas/FormattingResult"
         default:
           $ref: "#/components/responses/Problem"
 
@@ -10441,9 +10451,9 @@ components:
                 enum: [read-only, changed]
                 description: "`read-only` for a note a newer version of the plugin wrote. `changed` for one the author typed into while the call ran, or whose editor could not save what it held."
 
-    LineBreakConversion:
+    FormattingRequest:
       type: object
-      description: Which notes to convert. Sent empty, every note of the manuscript is.
+      description: Which notes to format. Sent empty, every note of the manuscript is.
       additionalProperties: false
       properties:
         notes:
@@ -10454,38 +10464,48 @@ components:
         dryRun:
           type: boolean
           default: false
-          description: Whether to say what would be converted and write nothing.
+          description: Whether to say what would be changed and write nothing.
 
-    LineBreakResult:
+    FormattingResult:
       type: object
-      required: [dryRun, converted, notes, skipped]
+      required: [dryRun, lineBreaks, blankLines, spaces, notes, skipped]
       additionalProperties: false
       properties:
         dryRun:
           type: boolean
-        converted:
+        lineBreaks:
           type: integer
-          description: How many line breaks were doubled, or would be.
+          description: How many single line breaks were doubled, or would be.
+        blankLines:
+          type: integer
+          description: How many blank lines were taken out from under another, or would be.
+        spaces:
+          type: integer
+          description: How many places spare spaces were taken out of, or would be. A place is the end of a paragraph, or a blank line that held nothing else.
         notes:
           type: array
           description: The notes changed, or that would be, in reading order.
           items:
             type: object
-            required: [relativePath, path, converted, etag, marksLost]
+            required: [relativePath, path, lineBreaks, blankLines, spaces, etag, marksLost]
             additionalProperties: false
             properties:
               relativePath:
                 type: string
               path:
                 type: string
-              converted:
+              lineBreaks:
+                type: integer
+              blankLines:
+                type: integer
+              spaces:
                 type: integer
               etag:
                 type: string
                 description: The note's version after the change, or as it stands for a dry run.
               marksLost:
                 type: object
-                description: The marks kept beside the note whose passage runs across a doubled break.
+                description: The marks kept beside the note whose passage a change reaches into.
                 required: [revisions, occurrences]
                 additionalProperties: false
                 properties:
@@ -10495,7 +10515,7 @@ components:
                     type: integer
         skipped:
           type: array
-          description: Notes that hold such line breaks and were left as they are.
+          description: Notes that hold something to format and were left as they are.
           items:
             type: object
             required: [relativePath, reason]

@@ -191,9 +191,10 @@ async function marksOf(context: ApiContext, project: ProjectSnapshot): Promise<M
 /**
  * The manuscript's notes rewritten one by one, or counted for a call that
  * only asks: every note of the manuscript, or the ones the call names, in
- * reading order and each once. `changesIn` says what to change in a note's
- * text, and a note it finds nothing in is passed over. `counted` is the
- * name the answer counts the changes under.
+ * reading order and each once. `planOf` says what to change in a note's
+ * text and what that comes to, under the names the answer counts by, and a
+ * note it finds nothing in is passed over. `counts` lists those names, so
+ * an answer with no note in it still carries each at nought.
  *
  * Each note is changed as one note is. What the author typed and had not
  * saved is saved first, the changes are worked out from that, and the
@@ -207,8 +208,8 @@ async function rewriteNotes(
 	project: ProjectSnapshot,
 	sent: unknown,
 	dryRun: boolean,
-	counted: 'replaced' | 'converted',
-	changesIn: (body: string) => TextReplacement[],
+	counts: readonly string[],
+	planOf: (body: string) => { changes: TextReplacement[]; counted: Record<string, number> },
 ): Promise<JsonObject> {
 	const manuscript = context.host.projects.manuscript;
 	const segments = await manuscript.listSegmentsFromFiles(project);
@@ -222,10 +223,10 @@ async function rewriteNotes(
 	const marks = await marksOf(context, project);
 	const notes: JsonObject[] = [];
 	const skipped: JsonObject[] = [];
-	let total = 0;
+	const totals: Record<string, number> = Object.fromEntries(counts.map((name) => [name, 0]));
 	for (const segment of wanted) {
 		const standing = await manuscript.readSegment(segment.path);
-		const changes = changesIn(standing.body);
+		const { changes, counted } = planOf(standing.body);
 		if (changes.length === 0) continue;
 		const relativePath = relativePathOf(project, segment.path);
 		if (standing.readOnly) {
@@ -252,11 +253,11 @@ async function rewriteNotes(
 			}
 			etag = (await manuscript.readSegment(segment.path)).revision;
 		}
-		total += changes.length;
+		for (const name of counts) totals[name] = (totals[name] ?? 0) + (counted[name] ?? 0);
 		notes.push({
 			relativePath,
 			path: segment.path,
-			[counted]: changes.length,
+			...counted,
 			etag,
 			marksLost: {
 				revisions: lost.filter((mark) => mark.family === 'revision').length,
@@ -264,13 +265,13 @@ async function rewriteNotes(
 			},
 		});
 	}
-	return { dryRun, [counted]: total, notes, skipped };
+	return { dryRun, ...totals, notes, skipped };
 }
 
 /**
  * Words found in a project, and the two changes made across its whole
- * manuscript: words put in the place of others, and single line breaks
- * made into paragraph breaks. Finding and replacing go through the
+ * manuscript: words put in the place of others, and line breaks and
+ * spaces put in order. Finding and replacing go through the
  * plugin's own find bar's engine, so a whole word and a letter's case mean
  * here what they mean there. The words are looked for in the text as it is
  * written, Markdown and all.
@@ -339,16 +340,24 @@ export const searchOperations: OperationGroup = {
 		const search = searchOf(String(body['query']), body['caseSensitive'] === true, body['wholeWord'] === true, '/query');
 		const template = String(body['replacement']);
 		// Words put back as they were are no change, and no reason to write a note.
-		const changesIn = (text: string): TextReplacement[] =>
-			replacementsIn(text, search, template).filter((change) => change.insert !== text.slice(change.from, change.to));
-		return { status: 200, body: await rewriteNotes(context, project, body['notes'], body['dryRun'] === true, 'replaced', changesIn) };
+		const planOf = (text: string): { changes: TextReplacement[]; counted: Record<string, number> } => {
+			const changes = replacementsIn(text, search, template).filter((change) => change.insert !== text.slice(change.from, change.to));
+			return { changes, counted: { replaced: changes.length } };
+		};
+		return { status: 200, body: await rewriteNotes(context, project, body['notes'], body['dryRun'] === true, ['replaced'], planOf) };
 	},
 
-	convertManuscriptLineBreaks: async (call, context) => {
+	formatManuscript: async (call, context) => {
 		const project = await context.writableProject(textParam(call, 'projectId'));
 		const body = bodyOf(call);
-		// Read by the plugin's own rule, so a call doubles the breaks the author's own button would.
-		const changesIn = (text: string): TextReplacement[] => context.host.singleLineBreaks(text);
-		return { status: 200, body: await rewriteNotes(context, project, body['notes'], body['dryRun'] === true, 'converted', changesIn) };
+		// Read by the plugin's own rule, so a call changes what the author's own button would.
+		const planOf = (text: string): { changes: TextReplacement[]; counted: Record<string, number> } => {
+			const { changes, tally } = context.host.oneClickFormatting(text);
+			return { changes, counted: { lineBreaks: tally.lineBreaks, blankLines: tally.blankLines, spaces: tally.spaces } };
+		};
+		return {
+			status: 200,
+			body: await rewriteNotes(context, project, body['notes'], body['dryRun'] === true, ['lineBreaks', 'blankLines', 'spaces'], planOf),
+		};
 	},
 };

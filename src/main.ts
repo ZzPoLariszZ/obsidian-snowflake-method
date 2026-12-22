@@ -6121,11 +6121,7 @@ export default class SnowflakeMethodPlugin
 			derivedTaskSources: (project) => this.deriveTaskSources(project),
 			analysisConfig: (project) => this.analysisConfigFor(project),
 			mentionSources: (project) => this.listWikilinkTargets(project.projectFile),
-			// The line breaks alone, which are the edits that put something in.
-			singleLineBreaks: (body) =>
-				oneClickFormatting(body, pluginWrittenRanges(body, 'draft')).changes.filter(
-					(change) => change.insert !== '',
-				),
+			oneClickFormatting: (body) => oneClickFormatting(body, pluginWrittenRanges(body, 'draft')),
 			frequencyFilters: async (project) => ({
 				stopwords: this.frequencyStopwords(project.locale),
 				names: await this.entityExclusionTerms(project),

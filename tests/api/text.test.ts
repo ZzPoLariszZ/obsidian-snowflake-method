@@ -249,33 +249,49 @@ describe('words replaced across the manuscript', () => {
 	});
 });
 
-describe('single line breaks made into paragraph breaks', () => {
-	const convert = async (golden: Golden, body: Body = {}): Promise<Body> => {
-		const reply = await golden.call('convertManuscriptLineBreaks', { projectId: golden.project.id }, { body });
+describe('line breaks and spaces put in order', () => {
+	const format = async (golden: Golden, body: Body = {}): Promise<Body> => {
+		const reply = await golden.call('formatManuscript', { projectId: golden.project.id }, { body });
 		expect([reply.status, faults(reply)], JSON.stringify(body)).toEqual([200, []]);
 		return bodyOf(reply.body);
 	};
-	/** A chapter as a plain text file has it: a line a paragraph, with a list and a line of verse that keep theirs. */
-	const PASTED = '# Chapter 1\nThe clock stopped at midnight.\nNobody wound it.\n\n- one\n- two\n\nA line of verse,\\\nand its second.\n';
-	const SPACED = '# Chapter 1\nThe clock stopped at midnight.\n\nNobody wound it.\n\n- one\n- two\n\nA line of verse,\\\nand its second.\n';
+	/**
+	 * A chapter as a plain text file has it: a line a paragraph, blank lines in a row and a space left at a
+	 * paragraph's end, with two spaces typed inside a paragraph, a list and a line of verse, broken by a
+	 * backslash, that keep what they have.
+	 */
+	const PASTED = '# Chapter 1\nThe clock  stopped at midnight. \nNobody wound it.\n\n\n\n- one  item\n- two\n\nA line of verse,\\\nand its second.\n';
+	const FORMATTED = '# Chapter 1\nThe clock  stopped at midnight.\n\nNobody wound it.\n\n- one  item\n- two\n\nA line of verse,\\\nand its second.\n';
 	const pasted = async (golden: Golden, path: string, body: string): Promise<void> => {
 		const standing = await golden.host.projects.manuscript.readSegment(path);
 		await golden.host.projects.manuscript.writeSegment(path, body, standing.revision);
 	};
 
-	it('says what would be converted, and which marks would lose their place, and writes nothing when asked only to say', async () => {
+	it('says what would change by kind, and which marks would lose their place, and writes nothing when asked only to say', async () => {
 		const golden = await fresh();
 		await pasted(golden, golden.manuscript.first, PASTED);
-		// A revision proposed across the break the conversion doubles.
-		const proposed = await golden.call('createRevision', { projectId: golden.project.id }, { body: { note: FIRST, kind: 'delete', passage: { exact: '.\nNobody wound' } } });
+		// A revision proposed across the break the formatting doubles.
+		const proposed = await golden.call('createRevision', { projectId: golden.project.id }, { body: { note: FIRST, kind: 'delete', passage: { exact: '\nNobody wound' } } });
 		expect(proposed.status).toBe(201);
 		golden.host.editors.length = 0;
 		const before = vaultState(golden.host);
 		const note = await read(golden, FIRST);
-		expect(await convert(golden, { dryRun: true })).toEqual({
+		expect(await format(golden, { dryRun: true })).toEqual({
 			dryRun: true,
-			converted: 1,
-			notes: [{ relativePath: FIRST, path: golden.manuscript.first, converted: 1, etag: note['etag'], marksLost: { revisions: 1, occurrences: 0 } }],
+			lineBreaks: 1,
+			blankLines: 2,
+			spaces: 1,
+			notes: [
+				{
+					relativePath: FIRST,
+					path: golden.manuscript.first,
+					lineBreaks: 1,
+					blankLines: 2,
+					spaces: 1,
+					etag: note['etag'],
+					marksLost: { revisions: 1, occurrences: 0 },
+				},
+			],
 			skipped: [],
 		});
 		expect(vaultState(golden.host)).toEqual(before);
@@ -283,18 +299,30 @@ describe('single line breaks made into paragraph breaks', () => {
 		expect(golden.host.editors.filter((line) => !line.startsWith('settle'))).toEqual([]);
 	});
 
-	it('doubles each break between two lines of prose, against the author’s latest text, and leaves the rest of the note as written', async () => {
+	it('makes each change in the prose, against the author’s latest text, and leaves the rest of the note as written', async () => {
 		const golden = await fresh();
 		// Typed and not saved yet: the call reads what the author sees.
 		golden.host.typed.set(golden.manuscript.first, PASTED);
-		const done = await convert(golden);
+		const done = await format(golden);
 		const first = await read(golden, FIRST);
-		// The heading, the list and the line of verse keep their breaks.
-		expect(first['body']).toBe(SPACED);
+		// The heading, the list and the line of verse keep their breaks and their spaces, and so does the inside of a paragraph.
+		expect(first['body']).toBe(FORMATTED);
 		expect(done).toEqual({
 			dryRun: false,
-			converted: 1,
-			notes: [{ relativePath: FIRST, path: golden.manuscript.first, converted: 1, etag: first['etag'], marksLost: { revisions: 0, occurrences: 0 } }],
+			lineBreaks: 1,
+			blankLines: 2,
+			spaces: 1,
+			notes: [
+				{
+					relativePath: FIRST,
+					path: golden.manuscript.first,
+					lineBreaks: 1,
+					blankLines: 2,
+					spaces: 1,
+					etag: first['etag'],
+					marksLost: { revisions: 0, occurrences: 0 },
+				},
+			],
 			skipped: [],
 		});
 		// Saved, then closed, then written: and the write was not told as the author's.
@@ -302,22 +330,27 @@ describe('single line breaks made into paragraph breaks', () => {
 		expect([order.indexOf('settle') < order.indexOf('release'), order.lastIndexOf('release') < order.lastIndexOf('write')]).toEqual([true, true]);
 		expect(golden.host.editors.filter((line) => line.startsWith('release'))).toEqual([`release ${golden.manuscript.first}`]);
 		expect(golden.host.origins[golden.host.origins.length - 1]).toBe(false);
-		// Asked again, there is nothing left to convert, and nothing is written.
+		// Asked again, there is nothing left to format, and nothing is written.
 		golden.host.origins.length = 0;
-		expect(await convert(golden)).toEqual({ dryRun: false, converted: 0, notes: [], skipped: [] });
+		expect(await format(golden)).toEqual({ dryRun: false, lineBreaks: 0, blankLines: 0, spaces: 0, notes: [], skipped: [] });
 		expect(golden.host.origins).toEqual([]);
 	});
 
 	it('keeps to the notes named, in the note’s own line ending, and is refused a note that is not there', async () => {
 		const golden = await fresh();
 		await pasted(golden, golden.manuscript.first, PASTED);
-		await pasted(golden, golden.manuscript.second, 'Ben did not come home.\r\nNobody asked why.\r\n');
-		expect(refusal(await golden.call('convertManuscriptLineBreaks', { projectId: golden.project.id }, { body: { notes: ['50_Manuscript/Nowhere.md'] } }))).toEqual([
+		await pasted(golden, golden.manuscript.second, 'Ben did not come home. \r\nNobody asked why.\r\n\r\n\r\nNot even Ada.\r\n');
+		expect(refusal(await golden.call('formatManuscript', { projectId: golden.project.id }, { body: { notes: ['50_Manuscript/Nowhere.md'] } }))).toEqual([
 			400,
 			'invalid-request',
 		]);
-		expect(await convert(golden, { notes: [SECOND, SECOND] })).toMatchObject({ converted: 1, notes: [{ relativePath: SECOND, converted: 1 }] });
-		expect((await read(golden, SECOND))['body']).toBe('Ben did not come home.\r\n\r\nNobody asked why.\r\n');
+		expect(await format(golden, { notes: [SECOND, SECOND] })).toMatchObject({
+			lineBreaks: 1,
+			blankLines: 1,
+			spaces: 1,
+			notes: [{ relativePath: SECOND, lineBreaks: 1, blankLines: 1, spaces: 1 }],
+		});
+		expect((await read(golden, SECOND))['body']).toBe('Ben did not come home.\r\n\r\nNobody asked why.\r\n\r\nNot even Ada.\r\n');
 		expect((await read(golden, FIRST))['body']).toBe(PASTED);
 	});
 
@@ -335,9 +368,11 @@ describe('single line breaks made into paragraph breaks', () => {
 			const now = await golden.host.projects.manuscript.readSegment(golden.manuscript.second);
 			await golden.host.projects.manuscript.writeSegment(golden.manuscript.second, `${now.body}One more line.\n`, now.revision);
 		};
-		expect(await convert(golden)).toMatchObject({
-			converted: 2,
-			notes: [{ relativePath: DRAFT, converted: 2 }],
+		expect(await format(golden)).toMatchObject({
+			lineBreaks: 2,
+			blankLines: 0,
+			spaces: 0,
+			notes: [{ relativePath: DRAFT, lineBreaks: 2 }],
 			skipped: [
 				{ relativePath: FIRST, reason: 'read-only' },
 				{ relativePath: SECOND, reason: 'changed' },

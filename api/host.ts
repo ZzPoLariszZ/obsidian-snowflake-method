@@ -166,12 +166,15 @@ export interface ApiHost {
 	 */
 	frequencyFilters(project: ProjectSnapshot): Promise<{ stopwords: ReadonlySet<string>; names: ReadonlySet<string> }>;
 	/**
-	 * A manuscript note's single line breaks as the edits that double them,
-	 * in order: the reading the Convert button of the page's Typography
-	 * panel makes of a note, with what the plugin itself wrote into the
-	 * note left out.
+	 * What one-click formatting would change in a manuscript note: the edits
+	 * in order, and what they come to by kind. The reading the Format button
+	 * of the page's Typography panel makes of a note, with what the plugin
+	 * itself wrote into the note left out.
 	 */
-	singleLineBreaks(body: string): TextReplacement[];
+	oneClickFormatting(body: string): {
+		changes: TextReplacement[];
+		tally: { lineBreaks: number; blankLines: number; spaces: number };
+	};
 	/** The plugin's version, as its manifest states it. */
 	pluginVersion(): string;
 	/** The name of the vault this window has open. */

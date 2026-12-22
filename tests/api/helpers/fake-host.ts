@@ -301,8 +301,7 @@ export function createFakeHost(start: Partial<FakeHost['state']> = {}): FakeHost
 			}),
 		mentionSources: (project) => Promise.resolve(mentionSourcesOf(project)),
 		// As the plugin's own host reads a note, by the editor's own rule.
-		singleLineBreaks: (body) =>
-			oneClickFormatting(body, pluginWrittenRanges(body, 'draft')).changes.filter((change) => change.insert !== ''),
+		oneClickFormatting: (body) => oneClickFormatting(body, pluginWrittenRanges(body, 'draft')),
 		frequencyFilters: (project) =>
 			Promise.resolve({
 				stopwords: new Set([...DEFAULT_STOPWORDS[project.locale], ...state.stopwords]),
