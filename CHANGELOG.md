@@ -8,6 +8,40 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0]
+
+### Added
+
+- **Reading order in the file explorer.** A project's manuscript notes now list in the file explorer in the order the manuscript stream reads them. Obsidian sorts by name, which puts `第十章` before `第二章`. A folder of chapters stands where its first chapter does. A note with no place in the manuscript yet, or a file that isn't a note, comes after them in Obsidian's order. An order you dragged in arrange mode still wins, and a row's menu there now offers **Use reading order again**. **Sort manuscript notes in reading order**, under **File explorer** in the settings, turns it off. It's on by default.
+- **One-click formatting.** A manuscript pasted from elsewhere often has one line break between paragraphs, which Markdown doesn't read as a new paragraph, and extra blank lines and spaces. The **Typography** panel in the manuscript stream now has a **One-click formatting** row with a **Format** button. It turns each single line break between two lines of text into a paragraph break, including those typed with Shift+Enter. It cuts blank lines in a row down to one, and removes the spaces left at the end of a paragraph and on blank lines. Nothing inside a paragraph changes, so the spaces at the start of a line and between words stay. Headings, lists, quotes, tables and code are left alone. The info button after the row's name says what it does. A dialog first counts each kind of change, and you choose **This note** or **Whole manuscript**. It also counts the revisions and foreshadowing marks the changes would break. The notes are saved straight away, and Undo takes the change back only in the note you're writing in.
+- **First heading on split and merge.** Splitting a note now has a switch, **Add the name as the first heading**, so the new note opens with its name as other chapters do. Where the text you're moving already opens with a heading, the switch replaces that heading with the name instead. It starts on when the note you're splitting still has its own name as its heading and the moved text has none. Merging has a switch to remove the first heading of the note that joins, so that heading doesn't end up in the middle of the text. It starts on when the heading still says the note's name, and off where you wrote another.
+- **Export to Word, PDF and images.** **Export format** now offers **Word (.docx)**, **PDF (.pdf)** and **Image (.png)** beside plain text and Markdown. Every export button and command follows it, for the whole manuscript, one note or the words you selected. The new formats follow your **Typography** settings: font, size, line height, first-line indent, paragraph spacing and alignment. Headings stay headings, and bold and italics are kept. Word and PDF files use the **Paper size** you choose: A4, Letter, A5 or B5. In a single file, **Between notes** can start each note on a **New page**. An image holds one whole note on a light page, its text as wide as your **Content width**. Only a very long note is cut between paragraphs into numbered images: one taller than 200,000 pixels on the desktop, and sooner on a phone. **Image height**, under **Export** in the settings, gives every image one height instead, from 1,000 to 16,000 pixels. A note shorter than that is padded with blank space. A longer one is split into several images, each filled to its last line like the pages of a book. The box is empty by default, which fits each image to its note. The pages of a PDF are numbered at the bottom right, such as 3/12, and so are the images of a split note. **Page numbers** turns the numbers off. When a note is exported again and takes fewer images than before, the dialog that asks before replacing files also lists the images left over from the earlier export. They're moved to the trash once you agree. PDF is made on the desktop only.
+- **Watermark and author attribution.** PDF and image exports can carry two marks, both set under **Export** in the settings. **Watermark** tiles a line of text across each page or image, under the text. Five more rows set its font size, color, opacity, rotation and density. They show only while a watermark is set. **Author attribution** adds a line at the bottom left of each page or image. Each mark is one line of up to 80 characters, and both are empty by default. Word and plain text files carry neither.
+- **Export preview.** Exporting as an image or a PDF now opens a dialog first. It shows the images or pages as they'll be saved, beside the choices that change them. For an image they are **Image height** and **Page numbers**. For a PDF they are **Paper size** and **Page numbers**. Both have **Author attribution** and the watermark with its five settings. The preview follows each change, and nothing is saved until you press **Export**. What you export with is kept as your settings, and **Cancel** changes nothing. An export of the whole manuscript previews all of it. Each note or file is drawn as you scroll to it, so a long manuscript opens at once.
+- **Numbering prefixes on exported files.** When the manuscript is exported as one file per note, each file name starts with the note's place in the manuscript, so the folder lists in reading order. **Add numbering prefixes**, under **Export** in the settings, turns the number off. Each file is then named after its note, as it is when you export that note on its own. It's on by default.
+- **The new manuscript tools in the Local API.** `exportManuscript` now writes Word, PDF and images as well. `format` takes `docx`, `pdf` and `png`, `separator` takes `page`, and a new `paper` names the paper size. A new `numbered` says whether the files of a one-file-per-note export start with their numbers. A new `imageHeight` gives every image one height, padding a short note and splitting a long one, and `null` asks for one image a note. `watermark` and `author` set the two marks of a PDF or an image, and `watermarkStyle` sets the watermark's size, color, opacity, rotation and density. `pageNumbers` says whether a PDF's pages and the images of a split note are numbered. A call that names no format gets the one you export in, and `getSettings` now tells the paper size, the page numbers, the numbering, the image height and the marks too. Where the desktop can't print a PDF, the call is refused with `409 format-unavailable` and nothing is written. A call that would leave images of an earlier export beside the new ones is refused with `409 path-conflict`, as it is where a file already exists. With `overwrite` it moves them to the trash. A new operation, `formatManuscript`, does what the **Format** button does, in the notes a call names or in the whole manuscript. With `dryRun` it only counts the changes of each kind, and the marks they would break. `splitManuscriptNote` takes `heading`, and `mergeManuscriptNoteWithNext` takes `removeHeading`. The contract now has 164 operations.
+
+### Changed
+
+- The export buttons and commands no longer say "as plain text", now that they write the format you chose. The commands are **Export the manuscript** and **Export the current manuscript note**. Hotkeys you set for them still work.
+- **Preserve first-line indentation** and **Preserve extra paragraph spacing** now show only while **Export format** is plain text or Markdown. The other formats take both from **Typography**.
+- Files exported one per note are now numbered with four digits, as in `0001 Chapter 1.txt`, where they had three. An earlier export's files keep their three-digit names and aren't replaced. Delete them, or export into another folder.
+- Through the Local API, a split or a merge that doesn't say what to do with the first heading now does what the plugin's own dialog starts on. A split gives the new note its name as its first heading, where the note being split still opens under its own name and the text that moves has no heading. A merge leaves out the first heading of the note that joins, where it still says that note's name. Send `heading: false` or `removeHeading: false` to keep the text as it stood.
+
+### Fixed
+
+- Repairing a project through the Local API no longer empties the **Time** and **Location** of every scene. The repair still expected one line of words there, as scenes had before they named notes, and cleared a list. It also replaced the name a character's link shows with the file's name. Both are now left as they stand.
+- A note that names a deleted note can be saved through the Local API again. A scene whose point-of-view character was deleted reads back with that character's name and no `id`. So does a relationship with someone who's gone. Sending that back was refused. It's now kept just as the note holds it.
+- **Update notes in older format** no longer turns the plain words in a scene's **Time** or **Location** into notes when the scene is already up to date. Only a scene from an older format gets notes for them. Through the Local API, `migrateProjectNotes` now lists the notes it makes in `created`. The `outdatedNotes` count there now includes characters, scenes and worldbuilding notes, as the dashboard's does.
+- Saving a scene no longer changes the name it shows for a deleted character. Where the name held something a file name can't, such as a colon, the scene showed the file's name afterwards.
+- The Local API's error for two fields with the same title now carries its own title. The answer used to put the field's title there. That title is now in `fieldTitle`.
+- **Update notes in older format** no longer marks a note it skipped as up to date. A character or a scene with damaged section markers was passed over, yet its format version was raised, so it was never offered again. An older scene could show an empty conflict that way. It now keeps the version it had, and it still counts as outdated until you repair it.
+- A scene's overview now keeps the name its link shows for a deleted character. Where the name held something a file name can't, such as a colon, saving the scene put the file's name there. The Local API now reads a scene's point of view and its characters by that name too. It used to give the file's name.
+- Deleting a note with `force=true` through the Local API now brings the overview of each scene that named it up to date at once. Before, the scene still listed the deleted character, time or place in its overview for a moment. The plugin then rewrote it, and the `etag` a caller had just read went stale though nothing had changed.
+- A character, a scene or a worldbuilding note made through the Local API now starts as **Not started**, as one made in the plugin's forms does. Before, it had no progress status unless the call set one, and a list filtered to `not-started` left it out. Sending `null` still makes a note with none.
+- The Local API's error for a point of view that isn't a character now points at `/pov/character`. It used to point at `/pov/character/0`, a place the body doesn't have.
+- On a tablet, a slider row on the settings page no longer squeezes its name. In portrait, the name of a row such as **Font size** had almost no width left. Each slider now keeps to the width the other controls have, with its value above the rail. The dropdowns under **Typography** line up with them too.
+
 ## [0.34.0]
 
 ### Added
@@ -843,6 +877,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 本文件记录本项目的所有重要变更。
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/spec/v2.0.0.html)。
+
+## [1.0.0]
+
+### 新增
+
+- **文件列表里的阅读顺序。** 项目的正文笔记现在在文件列表里按正文流的阅读顺序排列。Obsidian 按名称排序，会把 `第十章` 排在 `第二章` 前面。装着章节的文件夹，排在它第一章所在的位置。还没有排进正文的笔记，以及不是笔记的文件，排在它们后面，仍按 Obsidian 的顺序。你在排列模式里拖出的顺序依然优先，那里每一行的菜单里多了**恢复阅读顺序**。在设置的**文件列表**一节关掉**按阅读顺序排列正文笔记**，就回到按名称排序。它默认开启。
+- **一键排版。** 从别处粘贴来的正文，段落之间往往只有一个换行，Markdown 不会把它当作另起一段，还常常带着多余的空行和空格。正文流的**排版**面板里多了一行**一键排版**，带一个**排版**按钮。它把两行文字之间的每个单个换行变成段落之间的空行，用 Shift+回车输入的换行也算在内。连续的空行只留一行，段落末尾和空行里的空格也会删除。段落内部不作改动，行首和词语之间的空格都会保留。标题、列表、引用、表格和代码保持不变。点名称后面的说明按钮，可以看到它会做什么。排版前会先弹出对话框，分别数出每一类更改有多少处，由你选择**当前笔记**还是**整部正文**。它还会数出排版会破坏多少处修订和伏笔标记。笔记会立即保存，只有正在书写的那一篇可以撤销。
+- **拆分与合并时的首个一级标题。** 拆分笔记时多了一个开关：**将名称添加为首个一级标题**。新笔记就和其他章节一样，以自己的名称开头。如果移走的文字本身以标题开头，开关会改为用名称替换这个标题。被拆分的笔记仍以自己的名称作标题、移走的文字又没有标题时，开关默认打开。合并时也多了一个开关，可以删除被并入笔记的首个一级标题，免得它留在正文中间。标题仍与笔记名称一致时，开关默认打开。标题是你另写的，开关默认关闭。
+- **导出为 Word、PDF 和图片。** **导出格式**在纯文本和 Markdown 之外，新增了 **Word**（.docx）、**PDF**（.pdf）和**图片**（.png）。所有导出按钮和命令都按它导出，无论是整部正文、一篇笔记，还是选中的文字。三种新格式遵循你的**排版**设置：字体、字号、行高、首行缩进、段间距和文本对齐。标题仍是标题，粗体和斜体也会保留。Word 和 PDF 使用你选的**纸张大小**：A4、Letter、A5 或 B5。导出为一个文件时，**笔记之间**可以选**另起一页**。一篇笔记导出为一张完整的图片，页面是浅色的，文字宽度就是你的**正文宽度**。只有特别长的笔记才会在段落之间分成带编号的多张：在桌面端是高度超过 200,000 像素的笔记，在手机上会更早。在设置的**导出**一节填写**图片高度**，每张图片就都是这个高度，可设为 1,000 到 16,000 像素。笔记不足这个高度就留白。超过就拆分成多张，每张像书页一样排满到最后一行。它默认留空，每张图片的高度随笔记而定。PDF 每页的右下角有页码，例如 3/12，拆分后的每张图片也一样。**页码**一项可以关掉它。再次导出一篇笔记时，图片可能比上次少。替换文件前的确认对话框也会列出上次导出留下、这次不再需要的图片，确认后它们会被移至回收站。PDF 只能在桌面端导出。
+- **水印和作者署名。** 导出 PDF 和图片时可以带上两种标记，都在设置的**导出**一节里设置。**水印**把一行文字平铺在每页或每张图片上，位于正文下方。另有五行设置水印的字号、颜色、不透明度、旋转角度和密度，只有填了水印才会显示。**作者署名**在每页或每张图片的左下角加一行文字。两种标记都只有一行，最多 80 个字符，默认都为空。Word 和纯文本文件不带这两种标记。
+- **导出预览。** 导出为图片或 PDF 时，现在会先打开一个对话框。它按保存后的样子显示图片或页面，旁边是会改变它们的选项。图片的选项是**图片高度**和**页码**。PDF 的选项是**纸张大小**和**页码**。两者都有**作者署名**，以及水印和它的五项设置。每改一项，预览都会跟着变，按下**导出**之前不会保存任何文件。导出时用的选项会保存为你的设置，按**取消**则什么都不改。导出整部正文时，预览会显示全部内容。每篇笔记或每个文件滚动到时才生成，所以很长的正文也能立刻打开。
+- **导出文件的编号前缀。** 每篇笔记各导出一个文件时，文件名前会按阅读顺序加上编号，导出文件夹里的文件也就按这个顺序排列。在设置的**导出**一节关掉**添加编号前缀**，就不再加编号。这时每个文件以笔记的名称命名，和单独导出这篇笔记时一样。它默认开启。
+- **本地接口支持新的正文工具。** `exportManuscript` 现在也能导出 Word、PDF 和图片。`format` 可以是 `docx`、`pdf` 和 `png`，`separator` 可以是 `page`，新增的 `paper` 指定纸张大小。新增的 `numbered` 决定每篇笔记各导出一个文件时，文件名是否以编号开头。新增的 `imageHeight` 让每张图片都是同一个高度，笔记不足就留白，超过就拆分，传 `null` 则每篇笔记一张图片。`watermark` 和 `author` 设置 PDF 或图片上的两种标记，`watermarkStyle` 设置水印的字号、颜色、不透明度、旋转角度和密度。`pageNumbers` 决定 PDF 和拆分后的图片是否显示页码。调用时不指定格式，就按你设置的导出格式导出，`getSettings` 现在也会给出纸张大小、页码、编号前缀、图片高度和两种标记的设置。桌面端无法打印 PDF 时，调用会被拒绝，返回 `409 format-unavailable`，不会写入任何文件。调用会在新图片旁留下上次导出的图片时，会被拒绝并返回 `409 path-conflict`，和文件已经存在时一样。带上 `overwrite`，这些图片会被移至回收站。新增的操作 `formatManuscript` 对指定的笔记或整部正文做**排版**按钮所做的事。带上 `dryRun` 时，它只数出每一类更改的数量，以及排版会破坏多少处标记。`splitManuscriptNote` 多了 `heading`，`mergeManuscriptNoteWithNext` 多了 `removeHeading`。接口约定现在共有 164 个操作。
+
+### 变更
+
+- 导出按钮和命令的名称里不再有“为纯文本”，因为它们现在按你选的格式导出。两条命令现在叫**导出全篇正文**和**导出当前正文笔记**。为它们设置的快捷键仍然有效。
+- **保留首行缩进**和**保留段落间空行**现在只在**导出格式**为纯文本或 Markdown 时显示。其他格式的缩进和段间距都取自**排版**设置。
+- 每篇笔记各导出一个文件时，文件名前的编号现在是四位，例如 `0001 第一章.txt`，以前是三位。以前导出的文件仍是三位编号，不会被替换。可以删掉它们，或者导出到另一个文件夹。
+- 通过本地接口拆分或合并笔记时，如果调用没有说明怎样处理首个一级标题，现在按插件对话框里开关的默认状态处理。拆分时，被拆分的笔记仍以自己的名称作标题、移走的文字又没有标题，新笔记就以自己的名称作首个一级标题。合并时，被并入笔记的首个一级标题仍与它的名称一致，就会被删除。发送 `heading: false` 或 `removeHeading: false`，文字就保持原样。
+
+### 修复
+
+- 通过本地接口修复项目时，不会再清空每个场景的**时间**和**地点**。修复以前仍把这两项当作一行文字，就像场景改用笔记记录它们之前那样，遇到列表就清空了。它还会把角色链接显示的名字换成文件名。现在两者都保持原样。
+- 提到已删除笔记的笔记，又可以通过本地接口保存了。视点人物已被删除的场景，读出来时只有这个角色的名字，没有 `id`。与已删除角色的关系也是这样。以前把读到的内容原样发回会被拒绝，现在它会按笔记里原有的样子保留。
+- 场景已是当前格式时，**更新旧格式的笔记**不会再把它**时间**或**地点**里的文字变成笔记。只有旧格式的场景才会为这些文字创建笔记。通过本地接口调用时，`migrateProjectNotes` 现在会在 `created` 里列出它创建的笔记。那里的 `outdatedNotes` 也和工作台一样，把角色、场景和世界观笔记算在内。
+- 保存场景时，不会再改掉其中已删除角色显示的名字。名字里有文件名不能用的字符时（比如冒号），场景以前会改为显示文件名。
+- 本地接口在两个字段标题相同时返回的错误，现在带的是它自己的标题。以前这里放的是字段的标题，现在那个标题放在 `fieldTitle` 里。
+- **更新旧格式的笔记**不会再把它跳过的笔记当作已更新。区段标记受损的角色或场景会被跳过，但它的格式版本以前照样被提高，之后就不会再被处理。旧格式场景的冲突也可能因此显示为空。现在这样的笔记会保留原来的格式版本，在你修复它之前仍算作旧格式的笔记。
+- 场景的概览现在会保留链接为已删除角色显示的名字。名字里有文件名不能用的字符时（比如冒号），以前保存场景后概览里会换成文件名。本地接口读取场景的视点人物和出场人物时，现在给出的也是这个名字，以前给出的是文件名。
+- 通过本地接口用 `force=true` 删除笔记后，提到它的场景会立刻更新概览。以前，场景的概览里还会暂时留着被删除的角色、时间或地点。插件稍后才重写概览，调用方刚读到的 `etag` 也就随之失效，其实什么都没有改。
+- 通过本地接口创建的角色、场景和世界观笔记，现在和插件表单里创建的一样，进度状态是**未开始**。以前，调用时不指定进度状态，笔记就没有进度状态，按 `not-started` 筛选的列表也会漏掉它。发送 `null` 仍然会创建没有进度状态的笔记。
+- 视点人物不是角色时，本地接口返回的错误现在指向 `/pov/character`。以前指向的是 `/pov/character/0`，而请求体里并没有这个位置。
+- 在平板上，设置页里带滑块的行不会再把名称挤窄。竖屏时，**字号**这类行的名称几乎没有宽度。现在每个滑块都和其他控件一样宽，数值显示在滑轨上方。**排版**一节的下拉框也和它们对齐了。
 
 ## [0.34.0]
 
