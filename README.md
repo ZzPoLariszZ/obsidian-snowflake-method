@@ -163,6 +163,8 @@ Each chapter stays its own note, yet the manuscript stream reads as one continuo
 <tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_typewriter.webp" width="100%" alt="Typewriter scrolling and focus mode, with the paragraph above faded" /><br /><sub>Typewriter and focus modes</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_replace.webp" width="100%" alt="Search and replace across the manuscript, asking before it replaces six matches in two notes" /><br /><sub>Search and replace</sub></td></tr>
 <tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_marks.webp" width="100%" alt="A word milestone in the margin, beside the line that reaches 100 words" /><br /><sub>Word milestones</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_exported.webp" width="100%" alt="The manuscript exported as plain text into the Snowflake Export folder" /><br /><sub>Plain-text export</sub></td></tr>
 <tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_alias.webp" width="100%" alt="The right-click menu on selected words, with Add to existing entity as alias highlighted" /><br /><sub>The right-click menu</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_typography.webp" width="100%" alt="A chapter in the theme's default look, above the same chapter with a handwriting font, justified lines, first-line indents and a tinted page" /><br /><sub>Your own typography</sub></td></tr>
+<tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_format.webp" width="100%" alt="One-click formatting over a chapter pasted with single line breaks, counting the line breaks, blank lines and spaces it will change" /><br /><sub>One-click formatting</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_split.webp" width="100%" alt="The split form with Add the name as the first heading on, above the merge dialog with Remove the first heading on" /><br /><sub>First heading on split and merge</sub></td></tr>
+<tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_preview.webp" width="100%" alt="The image export preview, a page tiled with a Clocktower Snow watermark over an author line and 1/4, beside the image height and watermark settings" /><br /><sub>Image export with a watermark</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/en/ms_pdf.webp" width="100%" alt="The PDF export preview at the foot of page 1 of 18, with the author line on the left and 1/18 on the right" /><br /><sub>PDF export with page numbers</sub></td></tr>
 </table>
 
 </details>
@@ -303,8 +305,8 @@ Snowflake Method adds over eighty commands to the Command palette. The website's
 | Count project words | Show the current project's word count, for the whole project and for the manuscript alone. |
 | Create project | Create a new Markdown-native Snowflake project. |
 | Create worldbuilding kind | Add a new kind of worldbuilding note with its own folder, pane, and vocabularies. |
-| Export the current manuscript note as plain text | Save the note at the center of the page as plain text in the export folder. |
-| Export the manuscript as plain text | Save the whole manuscript as plain text in the export folder. |
+| Export the current manuscript note | Save the note at the center of the page in the export folder, in the format you chose. |
+| Export the manuscript | Save the whole manuscript in the export folder, in the format you chose. |
 | Go back to where the stream opened | Return to the note where you opened the manuscript stream. |
 | Go to the next manuscript note | Move one note forward in the manuscript. |
 | Go to the previous manuscript note | Move one note back in the manuscript. |
@@ -406,6 +408,7 @@ The settings tab has a section for each part of the plugin. The website's [Setti
 | New notes from a field | Open its form | Choose whether a note created from a picker field opens its form first or is created directly. |
 | Enhancement scope | Snowflake projects | Apply the file explorer enhancement to Snowflake projects or to the whole Vault, or turn it off. |
 | Immersive mode | Off | Show only the project you're working on in the file explorer. |
+| Sort manuscript notes in reading order | On | List manuscript notes in the file explorer as the manuscript orders them, not by name. |
 | Hide numbering prefixes | On | Show `50_Manuscript` as Manuscript without renaming anything. |
 | Hide plugin-managed files | On | Hide the JSON files and sticky notes the plugin keeps. |
 | Additional files to hide | None | More files to hide, one name or path per line, with `*` as a wildcard. |
@@ -460,11 +463,22 @@ The settings tab has a section for each part of the plugin. The website's [Setti
 | Custom highlight rules | None | Your own rules, as literal text or regular expressions, each shown in the color and decoration you choose. |
 | Read File recovery snapshots | On | Read the versions Obsidian's File recovery keeps. |
 | Export folder | Snowflake Export beside the projects | The folder where exported files are saved. A folder inside a project is not accepted. |
-| Export format | Plain text (.txt) | Markdown (.md) or plain text (.txt). Both contain the same plain text, with every Markdown and Obsidian mark removed. |
-| Preserve first-line indentation | On | Keep the first-line indent on paragraphs. |
-| Preserve extra paragraph spacing | Off | Keep blank lines between paragraphs. |
-| Layout | One file | Export the manuscript as one file or as one file per note. |
-| Between notes | Blank line | What goes between notes when you export the manuscript as one file: a blank line, a line of dashes or three asterisks. |
+| Export format | Plain text (.txt) | Plain text (.txt), Markdown (.md), Word (.docx), PDF (.pdf) or image (.png). Plain text and Markdown contain the same plain text, with every Markdown and Obsidian mark removed. The others follow your typography. An image or PDF export opens a preview of the whole export first. |
+| Paper size | A4 | The page size of Word and PDF files: A4, Letter, A5 or B5. |
+| Image height | Fit | The height of every image, in pixels, from 1000 to 16000. A shorter note is padded to it and a longer one is split. Left empty, each note is one image as tall as its text. |
+| Page numbers | On | Number each PDF page and each image of a split note at the bottom right, such as 3/12. |
+| Author attribution | None | A line at the bottom left of each page or image, in PDF and image exports. |
+| Watermark | None | Text tiled across each page or image, in PDF and image exports. |
+| Watermark font size | 16 px | The font size of the watermark, from 8 to 96 pixels. |
+| Watermark color | Black | The color of the watermark text. |
+| Watermark opacity | 15% | How strongly the watermark shows, from 5% to 100%. |
+| Watermark rotation | 30° | The angle of the watermark, from -90° to 90°. |
+| Watermark density | 5 | How closely the watermark repeats, from 1 to 15. |
+| Preserve first-line indentation | On | Keep the first-line indent on paragraphs in plain text and Markdown. |
+| Preserve extra paragraph spacing | Off | Keep blank lines between paragraphs in plain text and Markdown. |
+| Layout | One file | Export the manuscript as one file or as one file per note. Images are always per note. |
+| Add numbering prefixes | On | Start each file name with the note's place in the manuscript, such as 0001, when you export one file per note. |
+| Between notes | Blank line | What goes between notes when you export the manuscript as one file: a blank line, a line of dashes, three asterisks or, in Word and PDF, a new page. |
 | Confirm before recording | On | Ask before each recording, with what a recording shows and costs. |
 | Recording tool | macOS native on a Mac, OBS Studio elsewhere | The program that records the screen: macOS's own recorder or OBS Studio. |
 | Save recordings to | In the vault | Keep recordings in the Vault, where sync carries them too, or outside it. |
@@ -669,6 +683,8 @@ Boundary protection is on by default. To edit the markers in one note, right-cli
 - [x] Six more languages (0.33.0)
 - [x] Screen recording (0.33.0)
 - [x] Local API (0.34.0)
+- [x] Reading order in the file explorer (1.0.0)
+- [x] Export to Word, PDF and images (1.0.0)
 
 </details>
 
@@ -908,6 +924,8 @@ Randy Ingermanson 讲雪花写作法的书有中文版[《雪花写作法：10�
 <tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_typewriter.webp" width="100%" alt="打字机滚动与专注模式，上一段已经淡化" /><br /><sub>打字机滚动与专注模式</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_replace.webp" width="100%" alt="在整部正文里查找和替换，替换两篇笔记中的六处匹配前先询问" /><br /><sub>全书查找和替换</sub></td></tr>
 <tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_marks.webp" width="100%" alt="页边的字数里程碑，标出一百字和两百字的位置" /><br /><sub>字数里程碑</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_exported.webp" width="100%" alt="导出到 Snowflake Export 文件夹里的纯文本正文" /><br /><sub>纯文本导出</sub></td></tr>
 <tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_alias.webp" width="100%" alt="选中文字后的右键菜单，加入已有实体作为别名处于高亮" /><br /><sub>右键菜单</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_typography.webp" width="100%" alt="上方是主题默认样式下的一章，下方是同一章换上手写风格的字体、两端对齐、首行缩进和带底色的页面" /><br /><sub>自定义排版</sub></td></tr>
+<tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_format.webp" width="100%" alt="一键排版对话框，下方是用单个换行写成的一章，对话框列出将要更改的换行、空行和空格" /><br /><sub>一键排版</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_split.webp" width="100%" alt="拆分笔记时的命名表单，开启了将名称添加为首个一级标题，下方的合并对话框开启了删除首个一级标题" /><br /><sub>拆分与合并时的首个标题</sub></td></tr>
+<tr><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_preview.webp" width="100%" alt="图片导出预览，页面上平铺着“钟楼雪”水印，页脚是作者署名和 1/3，右侧是图片高度和水印设置" /><br /><sub>带水印的图片导出</sub></td><td width="50%" align="center" valign="top"><img src="assets/screenshots/zh/ms_pdf.webp" width="100%" alt="PDF 导出预览停在第 1 页的页脚，左侧是作者署名，右侧是 1/15" /><br /><sub>带页码的 PDF 导出</sub></td></tr>
 </table>
 
 </details>
@@ -1063,8 +1081,8 @@ Randy Ingermanson 讲雪花写作法的书有中文版[《雪花写作法：10�
 | 在这一篇之后插入正文笔记 | 在你正在读的这一篇后面新增一篇。 |
 | 在光标处拆分正文笔记 | 从光标处把正在写的笔记一分为二。 |
 | 退出当前正文笔记的编辑 | 让页面正中的那一篇退出写作状态，回到渲染后的样子。 |
-| 将全篇正文导出为纯文本 | 把整部正文导出为纯文本，写进导出文件夹。 |
-| 将当前正文笔记导出为纯文本 | 把页面正中的这一篇导出为纯文本，写进导出文件夹。 |
+| 导出全篇正文 | 把整部正文按你选的格式导出，写进导出文件夹。 |
+| 导出当前正文笔记 | 把页面正中的这一篇按你选的格式导出，写进导出文件夹。 |
 | 复制当前正文笔记为纯文本 | 去掉页面正中这一篇的所有标记，再放到剪贴板。 |
 | 在正文中查找 | 打开正文流上方的查找栏，在整部正文里查找。 |
 | 在正文中查找并替换 | 打开带替换栏的查找栏，在整部正文里替换。 |
@@ -1143,6 +1161,7 @@ Randy Ingermanson 讲雪花写作法的书有中文版[《雪花写作法：10�
 | 从字段新建笔记 | 打开它的表单 | 从字段新建笔记时，选择先打开表单还是直接创建。 |
 | 增强范围 | 雪花项目 | 文件列表增强应用于雪花项目或整个仓库，也可以关闭。 |
 | 沉浸模式 | 关闭 | 文件列表里只显示你正在写的项目。 |
+| 按阅读顺序排列正文笔记 | 开启 | 文件列表里按正文中的顺序列出正文笔记，而不是按名称。 |
 | 隐藏编号前缀 | 开启 | 把 `50_正文` 显示为 正文，不会重命名任何东西。 |
 | 隐藏插件管理的文件 | 开启 | 隐藏插件存放的 JSON 文件和便签。 |
 | 额外隐藏的文件 | 无 | 还要隐藏的文件，每行一个名称或路径，`*` 为通配符。 |
@@ -1197,11 +1216,22 @@ Randy Ingermanson 讲雪花写作法的书有中文版[《雪花写作法：10�
 | 自定义高亮规则 | 无 | 你自己定的规则，用文本或正则表达式来写，颜色和装饰都由你选。 |
 | 读取文件恢复快照 | 开启 | 读取 Obsidian 文件恢复保留的笔记版本。 |
 | 导出文件夹 | 项目旁的 Snowflake Export | 导出文件存放的文件夹。不能设为项目内部的文件夹。 |
-| 导出格式 | 纯文本（.txt） | Markdown（.md）或纯文本（.txt）。两种格式内容相同，所有 Markdown 和 Obsidian 标记都会被去掉。 |
-| 保留首行缩进 | 开启 | 保留段落的首行缩进。 |
-| 保留段落间空行 | 关闭 | 保留段落之间的空行。 |
-| 布局 | 一个文件 | 把正文导出为一个文件，或者每篇笔记各导出一个文件。 |
-| 笔记之间 | 空行 | 导出为一个文件时，笔记之间用什么分隔：空行、一行短横线或三个星号。 |
+| 导出格式 | 纯文本（.txt） | 纯文本（.txt）、Markdown（.md）、Word（.docx）、PDF（.pdf）或图片（.png）。纯文本和 Markdown 内容相同，所有 Markdown 和 Obsidian 标记都会被去掉。其余格式遵循排版设置。导出图片或 PDF 前会先打开预览，显示全部导出内容。 |
+| 纸张大小 | A4 | Word 和 PDF 文件的页面大小：A4、Letter、A5 或 B5。 |
+| 图片高度 | 自适应 | 每张图片的高度，单位为像素，可设为 1000 到 16000。笔记不足这个高度就留白，超过就拆分成多张。留空时，每篇笔记是一张图片，高度随文字而定。 |
+| 页码 | 开启 | 在 PDF 每页和拆分后每张图片的右下角显示页码，例如 3/12。 |
+| 作者署名 | 无 | 导出 PDF 和图片时，显示在每页或每张图片左下角的一行文字。 |
+| 水印 | 无 | 导出 PDF 和图片时，平铺在每页或每张图片上的文字。 |
+| 水印字号 | 16 px | 水印文字的字号，8 到 96 像素。 |
+| 水印颜色 | 黑色 | 水印文字的颜色。 |
+| 水印不透明度 | 15% | 水印的不透明度，5% 到 100%。 |
+| 水印旋转角度 | 30° | 水印的旋转角度，-90° 到 90°。 |
+| 水印密度 | 5 | 水印重复排布的疏密程度，1 到 15。 |
+| 保留首行缩进 | 开启 | 导出纯文本和 Markdown 时，保留段落的首行缩进。 |
+| 保留段落间空行 | 关闭 | 导出纯文本和 Markdown 时，保留段落之间的空行。 |
+| 布局 | 一个文件 | 把正文导出为一个文件，或者每篇笔记各导出一个文件。图片总是按笔记导出。 |
+| 添加编号前缀 | 开启 | 每篇笔记各导出一个文件时，按阅读顺序在每个文件名前加上编号，例如 0001。 |
+| 笔记之间 | 空行 | 导出为一个文件时，笔记之间用什么分隔：空行、一行短横线、三个星号，Word 和 PDF 还可以另起一页。 |
 | 录制前确认 | 开启 | 每次开始录制前，先用对话框说明录屏的用途与风险。 |
 | 录制工具 | Mac 上为 macOS 原生，其他系统为 OBS Studio | 用来录屏的程序：macOS 自带的录屏工具或 OBS Studio。 |
 | 录屏保存位置 | 仓库之内 | 把录屏保存在仓库里，同步也会带上它们，或者保存在仓库之外。 |
@@ -1400,6 +1430,8 @@ Obsidian 雪花写作法采用本地优先的设计。项目文件和插件设�
 - [x] 新增六种语言 (0.33.0)
 - [x] 屏幕录制 (0.33.0)
 - [x] 本地接口 (0.34.0)
+- [x] 文件列表里的阅读顺序 (1.0.0)
+- [x] 导出为 Word、PDF 和图片 (1.0.0)
 
 </details>
 
