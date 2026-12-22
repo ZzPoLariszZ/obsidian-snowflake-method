@@ -240,6 +240,31 @@ describe('what a dressed line keeps', () => {
 		expect(exportLanguageTag(null, 'latin')).toBeNull();
 	});
 
+	it('takes the face each writing is drawn with from the window, and the first face where none drew', () => {
+		const dressed = { ...DEFAULT_MANUSCRIPT_PRESENTATION, fontFamily: 'Georgia, Songti SC, serif' };
+		const first = { cjk: 'Georgia', kana: 'Georgia', hangul: 'Georgia' };
+		expect(resolveExportLook(dressed, null).eastAsianFaces).toEqual(first);
+		expect(resolveExportLook(DEFAULT_MANUSCRIPT_PRESENTATION, null).eastAsianFaces).toEqual({
+			cjk: null,
+			kana: null,
+			hangul: null,
+		});
+		const asked: MeasuredLook = {
+			fontFamily: '',
+			width: null,
+			body: null,
+			headings: [],
+			eastAsianFaces: { cjk: 'Songti SC', kana: 'Songti SC', hangul: null },
+		};
+		expect(resolveExportLook(dressed, asked).eastAsianFaces).toEqual({
+			cjk: 'Songti SC',
+			kana: 'Songti SC',
+			hangul: null,
+		});
+		// A window that could not draw says nothing, and the first face stands.
+		expect(resolveExportLook(dressed, { ...asked, eastAsianFaces: null }).eastAsianFaces).toEqual(first);
+	});
+
 	it('names the faces of a font list without its generic keywords', () => {
 		expect(namedFontFaces('')).toEqual([]);
 		expect(namedFontFaces('serif')).toEqual([]);

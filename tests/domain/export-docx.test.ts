@@ -197,8 +197,9 @@ describe('a Word file', () => {
 			'<w:p><w:pPr><w:spacing w:before="0"/></w:pPr><w:r><w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr>' +
 				'<w:t xml:space="preserve">“钟声”响了。</w:t></w:r></w:p>',
 		);
+		// With no face named, the words are left to Word and the characters are still given one.
 		const themed = part(docxParts(document, lookOf(), 'a4'), 'word/styles.xml');
-		expect(themed).toContain('<w:rPrDefault><w:rPr><w:rFonts w:hint="eastAsia"/><w:sz');
+		expect(themed).toContain('<w:rPrDefault><w:rPr><w:rFonts w:hint="eastAsia" w:eastAsia="SimSun"/><w:sz');
 
 		const tagged = (language: ExportDocument['language'], script: ExportDocument['script']): string =>
 			/<w:lang[^>]*\/>/u.exec(
@@ -264,6 +265,57 @@ describe('a Word file', () => {
 		const styles = part(docxParts(document, look, 'a4'), 'word/styles.xml');
 		expect(styles).toContain('w:ascii="A&amp;B &quot;C&quot;"');
 		expect(wellFormed(styles)).toBe(true);
+	});
+
+	it('always names a face for characters: the first of the list that draws them, or Word\'s own for the language', () => {
+		const fonts = (
+			over: Partial<ExportDocument>,
+			look: ExportLook,
+		): string =>
+			/<w:rFonts[^>]*\/>/u.exec(part(docxParts(documentOf(['字。\n'], over), look, 'a4'), 'word/styles.xml'))?.[0] ?? '';
+		const drawn = (
+			fontFamily: string,
+			eastAsianFaces: ExportLook['eastAsianFaces'],
+		): ExportLook => ({ ...lookOf({ fontFamily }), eastAsianFaces });
+		const none = { cjk: null, kana: null, hangul: null };
+
+		// No face named: Word's own for each language, and for a note of no project, for its letters.
+		expect(fonts({ language: 'zh-CN', script: 'cjk' }, lookOf())).toBe('<w:rFonts w:hint="eastAsia" w:eastAsia="SimSun"/>');
+		expect(fonts({ language: 'zh-TW', script: 'cjk' }, lookOf())).toBe('<w:rFonts w:hint="eastAsia" w:eastAsia="PMingLiU"/>');
+		expect(fonts({ language: 'ja', script: 'kana' }, lookOf())).toBe('<w:rFonts w:hint="eastAsia" w:eastAsia="Yu Mincho"/>');
+		expect(fonts({ language: 'ko', script: 'hangul' }, lookOf())).toBe('<w:rFonts w:hint="eastAsia" w:eastAsia="Batang"/>');
+		expect(fonts({ language: null, script: 'cjk' }, lookOf())).toBe('<w:rFonts w:hint="eastAsia" w:eastAsia="SimSun"/>');
+		expect(fonts({ language: null, script: 'kana' }, lookOf())).toBe('<w:rFonts w:hint="eastAsia" w:eastAsia="Yu Mincho"/>');
+		expect(fonts({ language: null, script: 'hangul' }, lookOf())).toBe('<w:rFonts w:hint="eastAsia" w:eastAsia="Batang"/>');
+
+		// A face for words and another for characters: each kind of text is told its own.
+		expect(
+			fonts(
+				{ language: 'zh-CN', script: 'cjk' },
+				drawn('Georgia, Songti SC', { cjk: 'Songti SC', kana: 'Songti SC', hangul: null }),
+			),
+		).toBe('<w:rFonts w:hint="eastAsia" w:ascii="Georgia" w:hAnsi="Georgia" w:eastAsia="Songti SC" w:cs="Georgia"/>');
+		// A face that draws no characters is kept for the words alone.
+		expect(fonts({ language: 'zh-CN', script: 'cjk' }, drawn('Georgia', none))).toBe(
+			'<w:rFonts w:hint="eastAsia" w:ascii="Georgia" w:hAnsi="Georgia" w:eastAsia="SimSun" w:cs="Georgia"/>',
+		);
+		expect(fonts({ language: 'ko', script: 'hangul' }, drawn('Songti SC', { cjk: 'Songti SC', kana: 'Songti SC', hangul: null }))).toBe(
+			'<w:rFonts w:hint="eastAsia" w:ascii="Songti SC" w:hAnsi="Songti SC" w:eastAsia="Batang" w:cs="Songti SC"/>',
+		);
+		// Word's own face for words is never given to characters, whatever drew them.
+		expect(
+			fonts(
+				{ language: 'zh-CN', script: 'cjk' },
+				drawn('Times New Roman', { cjk: 'Times New Roman', kana: null, hangul: null }),
+			),
+		).toBe(
+			'<w:rFonts w:hint="eastAsia" w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="SimSun" w:cs="Times New Roman"/>',
+		);
+		// Writing set in words is told one face for all of it, or none.
+		expect(fonts({ language: 'en', script: 'latin' }, drawn('Georgia, Songti SC', none))).toBe(
+			'<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:eastAsia="Georgia" w:cs="Georgia"/>',
+		);
+		expect(fonts({ language: 'en', script: 'latin' }, lookOf())).toBe('');
 	});
 
 	it('sets a soft hyphen as the place a word may break, never as a character', () => {

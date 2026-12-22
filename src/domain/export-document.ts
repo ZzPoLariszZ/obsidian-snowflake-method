@@ -51,6 +51,9 @@ export const PAPER_SHEETS: Readonly<Record<ExportPaper, PaperSheet>> = {
 	b5: { width: 182, height: 257, margin: 20 },
 };
 
+/** A writing set one character at a time: Chinese by its characters, Japanese by its kana, Korean by its hangul. */
+export type EastAsianScript = Exclude<ExportScript, 'latin'>;
+
 /** One note of a document: the name it goes by, and what it says. */
 export interface ExportNote {
 	title: string;
@@ -103,6 +106,13 @@ export interface ExportLook {
 	 * which no other program knows by a name.
 	 */
 	faces: string[];
+	/**
+	 * For each writing set a character at a time, the first named face that
+	 * draws it, and null where none of them does and a page takes what the
+	 * device has. A list often names a face for words first and one for
+	 * characters after it, and a format with a place for each is told both.
+	 */
+	eastAsianFaces: Readonly<Record<EastAsianScript, string | null>>;
 	fontSize: number;
 	/** One line of a paragraph. */
 	lineHeight: number;
@@ -141,6 +151,11 @@ export interface MeasuredLook {
 	boldWeight?: number | null;
 	/** The levels of heading, the first level first. A level the window gave nothing for is null or missing. */
 	headings: readonly (MeasuredText | null)[];
+	/**
+	 * Which named face draws each writing set a character at a time, as the
+	 * window found by drawing. Missing or null where it could not draw.
+	 */
+	eastAsianFaces?: Readonly<Record<EastAsianScript, string | null>> | null;
 }
 
 /**
@@ -218,9 +233,14 @@ export function resolveExportLook(
 	});
 	const resolved = measured?.fontFamily.trim() ?? '';
 	const typed = fontFamilyValue(presentation.fontFamily);
+	const faces = namedFontFaces(presentation.fontFamily);
+	// Where no window drew, the first face stands for every writing, as it
+	// does for words.
+	const first = faces[0] ?? null;
 	return {
 		fontFamily: resolved.length > 0 ? resolved : typed.length > 0 ? typed : 'sans-serif',
-		faces: namedFontFaces(presentation.fontFamily),
+		faces,
+		eastAsianFaces: measured?.eastAsianFaces ?? { cjk: first, kana: first, hangul: first },
 		fontSize,
 		lineHeight,
 		paragraphGap,

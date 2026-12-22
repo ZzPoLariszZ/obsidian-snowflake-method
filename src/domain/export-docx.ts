@@ -33,6 +33,7 @@ import {
 	markupAttribute,
 	markupText,
 	separatorLine,
+	type EastAsianScript,
 	type ExportDocument,
 	type ExportHeadingLook,
 	type ExportLook,
@@ -97,6 +98,35 @@ const ELEMENT = /([\t\u00ad])/u;
 const APART =
 	/[^\p{M}\uf900-\ufaff\u{2f800}-\u{2fa1f}][\u0300-\u036f\u3099\u309a]+|[\u1100-\u115f][\u1160-\u11a7][\u11a8-\u11ff]?/gu;
 const joined = (text: string): string => text.replace(APART, (part) => part.normalize('NFC'));
+
+/**
+ * The face Word sets each language's characters with where the author named
+ * none that draws them: the one it has long set that language's manuscripts
+ * in beside Times New Roman, which is what it sets the words with when it
+ * is told no face. Word carries all four on a Mac and finds them on Windows.
+ * A note of no project says its language only by its letters, and
+ * characters alone are taken for Chinese.
+ */
+const WORD_FACES: Readonly<Record<EastAsianScript, string>> = {
+	cjk: 'SimSun',
+	kana: 'Yu Mincho',
+	hangul: 'Batang',
+};
+const TRADITIONAL_FACE = 'PMingLiU';
+/** The face Word sets words with when it is told none. */
+const WORD_OWN_FACE = 'times new roman';
+
+/**
+ * The face a file names for its characters, and it always names one. Told
+ * none, or told its own face for words, Word reads Chinese as English: it
+ * counts a chapter as a few words, marks every line as misspelt, and lets a
+ * full stop begin a line.
+ */
+function eastAsianFace(document: ExportDocument, look: ExportLook, script: EastAsianScript): string {
+	const named = look.eastAsianFaces[script];
+	if (named !== null && named.toLowerCase() !== WORD_OWN_FACE) return named;
+	return document.language === 'zh-TW' ? TRADITIONAL_FACE : WORD_FACES[script];
+}
 
 function runXml(run: ExportRun, eastAsian: boolean): string {
 	const dress = `${eastAsian ? EAST_ASIAN_HINT : ''}${run.bold === true ? '<w:b/><w:bCs/>' : ''}${
@@ -202,18 +232,22 @@ function headingStyleXml(heading: ExportHeadingLook, level: number): string {
 }
 
 function stylesXml(document: ExportDocument, look: ExportLook): string {
-	const eastAsian = document.script !== 'latin';
 	const face = look.faces[0] ?? '';
-	// One face for every kind of text, as the page draws all of it with one
-	// list. No face named leaves Word its own, which is what the theme's
-	// font comes to in a program that has no theme.
+	// The author's first face for words, as the page draws them with it. No
+	// face named leaves Word its own, which is what the theme's font comes
+	// to in a program that has no theme. Characters take the first face of
+	// the list that draws them, which is the same face unless the list
+	// names one for words and another for characters.
 	const named = face.length > 0 ? markupAttribute(face) : '';
+	const words = named.length > 0 ? ` w:ascii="${named}" w:hAnsi="${named}"` : '';
+	const other = named.length > 0 ? ` w:cs="${named}"` : '';
 	const fonts =
-		named.length > 0
-			? `<w:rFonts${eastAsian ? ' w:hint="eastAsia"' : ''} w:ascii="${named}" w:hAnsi="${named}" w:eastAsia="${named}" w:cs="${named}"/>`
-			: eastAsian
-				? EAST_ASIAN_HINT
+		document.script !== 'latin'
+			? `<w:rFonts w:hint="eastAsia"${words} w:eastAsia="${markupAttribute(eastAsianFace(document, look, document.script))}"${other}/>`
+			: named.length > 0
+				? `<w:rFonts${words} w:eastAsia="${named}"${other}/>`
 				: '';
+	const eastAsian = document.script !== 'latin';
 	const size = String(halfPoints(look.fontSize));
 	// The indent in characters is the one a writer of Chinese sets and
 	// reads back in Word. The same indent in twentieths of a point is what

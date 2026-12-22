@@ -1,6 +1,9 @@
 import {
+	fontFamilyValue,
+	namedFontFaces,
 	presentationStyle,
 	resolveExportLook,
+	type EastAsianScript,
 	type ExportLook,
 	type ManuscriptPresentation,
 	type MeasuredLook,
@@ -29,6 +32,65 @@ function read(win: Window, el: HTMLElement): MeasuredText {
 }
 
 const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
+
+/** One character of each writing set a character at a time, and a language written in it. */
+const SAMPLES: Readonly<Record<EastAsianScript, { sample: string; lang: string }>> = {
+	cjk: { sample: '\u6c38', lang: 'zh-CN' },
+	kana: { sample: '\u3042', lang: 'ja' },
+	hangul: { sample: '\ud55c', lang: 'ko' },
+};
+/** The side of the square a sample is drawn in, and the size it is drawn at. */
+const TILE = 32;
+
+/**
+ * The first named face that draws each writing's characters itself, or null
+ * for a writing none of them draws, where the page takes whatever the
+ * device has.
+ *
+ * A window never says which faces it holds, so each is asked by drawing. A
+ * character is drawn under the face with one generic family behind it, and
+ * again with another behind it. Where the two drawings differ, it was the
+ * family behind that drew, and the face has no such character.
+ *
+ * Each writing is drawn on a canvas of its own that says a language written
+ * in it. A generic family is a different face for each language, and with
+ * no language said, a device draws a missing character the same way behind
+ * every face it holds, so nothing would ever differ. A device that draws
+ * both families with one face shows no difference either, and the first
+ * named face is kept there, as it is where nothing can be drawn.
+ */
+function drawnFaces(
+	sheet: HTMLElement,
+	faces: readonly string[],
+): Record<EastAsianScript, string | null> | null {
+	if (faces.length === 0) return { cjk: null, kana: null, hangul: null };
+	let blind = false;
+	const first = (script: EastAsianScript): string | null => {
+		const { sample, lang } = SAMPLES[script];
+		const canvas = sheet.createEl('canvas', { attr: { lang } });
+		canvas.width = TILE * 2;
+		canvas.height = TILE * 2;
+		const pen = canvas.getContext('2d', { willReadFrequently: true });
+		if (pen === null) {
+			blind = true;
+			return null;
+		}
+		const drawing = (face: string, behind: string): Uint8ClampedArray => {
+			pen.clearRect(0, 0, canvas.width, canvas.height);
+			pen.font = `${String(TILE)}px ${fontFamilyValue(face)}, ${behind}`;
+			pen.fillText(sample, TILE / 2, TILE * 1.5);
+			return pen.getImageData(0, 0, canvas.width, canvas.height).data;
+		};
+		const draws = (face: string): boolean => {
+			const one = drawing(face, 'serif');
+			const other = drawing(face, 'sans-serif');
+			return one.every((value, index) => value === other[index]);
+		};
+		return faces.find(draws) ?? null;
+	};
+	const found = { cjk: first('cjk'), kana: first('kana'), hangul: first('hangul') };
+	return blind ? null : found;
+}
 
 /**
  * The look the dressed formats wear, measured in a window.
@@ -73,6 +135,7 @@ export function measureExportLook(
 			body: read(win, body),
 			boldWeight: read(win, bold).weight,
 			headings: headings.map((heading) => read(win, heading)),
+			eastAsianFaces: drawnFaces(sheet, namedFontFaces(presentation.fontFamily)),
 		};
 		return resolveExportLook(presentation, measured);
 	} finally {

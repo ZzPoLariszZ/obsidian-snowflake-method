@@ -113,6 +113,85 @@ describe('measuring the look of a dressed export', () => {
 		expect(look.headings[3]?.before).toBeCloseTo(28, 6);
 	});
 
+	it('asks by drawing which named face draws each writing, and passes over one that leaves it to the family behind', () => {
+		underTheme();
+		// A pen that draws as a window does: a face that holds a character
+		// draws it the same whatever stands behind it, and a face that does
+		// not leaves it to the family behind, which draws it its own way.
+		const holds: Record<string, string> = {
+			Georgia: '',
+			'Songti SC': '\u6c38\u3042',
+			'Apple SD Gothic Neo': '\ud55c',
+		};
+		let font = '';
+		let ink = 0;
+		const asked: string[] = [];
+		const pen = {
+			clearRect: (): void => {
+				ink = 0;
+			},
+			set font(value: string) {
+				font = value;
+			},
+			fillText: (sample: string): void => {
+				asked.push(font);
+				const [face = '', behind = ''] = font
+					.replace(/^\d+px /u, '')
+					.split(', ')
+					.map((part) => part.replace(/"/gu, ''));
+				ink = (holds[face] ?? '').includes(sample) ? 1 : behind === 'serif' ? 2 : 3;
+			},
+			getImageData: (): { data: Uint8ClampedArray } => ({
+				data: new Uint8ClampedArray([ink, ink, ink, 255]),
+			}),
+		};
+		const said: string[] = [];
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+			this: HTMLCanvasElement,
+		) {
+			said.push(this.lang);
+			return pen as never;
+		});
+
+		const look = measureExportLook(
+			document,
+			dress({ fontFamily: 'Georgia, Songti SC, Apple SD Gothic Neo, serif' }),
+		);
+		expect(look.faces).toEqual(['Georgia', 'Songti SC', 'Apple SD Gothic Neo']);
+		expect(look.eastAsianFaces).toEqual({
+			cjk: 'Songti SC',
+			kana: 'Songti SC',
+			hangul: 'Apple SD Gothic Neo',
+		});
+		// Each face was asked under one generic family and again under another,
+		// on a canvas that says a language of the writing asked about.
+		expect(asked.slice(0, 2)).toEqual(['32px "Georgia", serif', '32px "Georgia", sans-serif']);
+		expect(said).toEqual(['zh-CN', 'ja', 'ko']);
+		// A face that draws none of them leaves every writing to the device.
+		expect(measureExportLook(document, dress({ fontFamily: 'Georgia' })).eastAsianFaces).toEqual({
+			cjk: null,
+			kana: null,
+			hangul: null,
+		});
+		// No face named: nothing is drawn at all.
+		asked.length = 0;
+		expect(measureExportLook(document, dress()).eastAsianFaces).toEqual({
+			cjk: null,
+			kana: null,
+			hangul: null,
+		});
+		expect(asked).toEqual([]);
+		expect(document.body.childElementCount).toBe(0);
+	});
+
+	it('keeps the first face for every writing where the window cannot draw', () => {
+		underTheme();
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+		const look = measureExportLook(document, dress({ fontFamily: 'Georgia, Songti SC' }));
+		expect(look.eastAsianFaces).toEqual({ cjk: 'Georgia', kana: 'Georgia', hangul: 'Georgia' });
+		expect(document.body.childElementCount).toBe(0);
+	});
+
 	it('answers Obsidian\'s own theme where the window says nothing', () => {
 		vi.spyOn(window, 'getComputedStyle').mockImplementation(
 			() => ({ fontFamily: '', fontSize: '', lineHeight: '', marginTop: '', marginBottom: '', fontWeight: '', fontStyle: '', width: '' }) as CSSStyleDeclaration,
