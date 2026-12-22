@@ -7618,18 +7618,13 @@ body {
 	margin-inline-start: auto;
 }
 
-/* The two lines of words have one width, and the height's box is as wide
-   as a rail, so every control with a width of its own ends on one column
-   and the three boxes stand on it. */
-.snowflake-method-export-preview-rows input[type='text'] {
+/* The height's box and the two lines of words under it have one width, so
+   the three boxes begin and end on one column. */
+.snowflake-method-export-preview-rows input[type='text'],
+.snowflake-method-export-preview-rows input[type='number'] {
 	box-sizing: border-box;
 	width: 13rem;
 	max-width: 100%;
-}
-
-.snowflake-method-export-preview-rows input[type='number'] {
-	box-sizing: border-box;
-	width: 102px;
 }
 
 /* The paper's list is one of the column's boxes too. The app fits a list

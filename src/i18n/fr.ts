@@ -2590,7 +2590,7 @@ export const fr = (): Readonly<Record<TranslationKey, string>> => ({
 	'modal.exportPreview.drawing': 'Création de l\'aperçu…',
 	'modal.exportPreview.failed': 'L\'aperçu n\'a pas pu être créé.',
 	'modal.exportImage.title': 'Exporter en image',
-	'modal.exportImage.height': 'Hauteur des images (px)',
+	'modal.exportImage.height': 'Hauteur d\'image (px)',
 	'modal.exportImage.caption': 'Image {index} sur {count} · {width} × {height} px',
 	'modal.exportPdf.title': 'Exporter en PDF',
 	'modal.exportPdf.caption': 'Page {index} sur {count}',
