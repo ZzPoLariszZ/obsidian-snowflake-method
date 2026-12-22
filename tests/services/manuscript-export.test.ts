@@ -354,6 +354,7 @@ describe("ManuscriptExportService, dressed formats", () => {
   let cut: Record<string, number>;
   /** Every picture drawn, in order: whose, which, and of how many. */
   let pictures: string[];
+  let trashed: string[];
   const options: ManuscriptExportOptions = {
     folder: "Out",
     format: "docx",
@@ -412,6 +413,7 @@ describe("ManuscriptExportService, dressed formats", () => {
       environment.fileManager,
       environment.metadataCache,
     );
+    trashed = environment.fakeFileManager.trashCalls;
     project = await service.createProject({ title: "Novel", locale: "en" });
     await service.manuscript.writeSegment(DRAFT, "# One\n\nFirst **bold** words.\nSame paragraph.\n");
     const second = await service.manuscript.appendSegment(project, "Two");
@@ -1040,6 +1042,149 @@ describe("ManuscriptExportService, dressed formats", () => {
       ["Out/Novel/Draft - 1.png", false],
       ["Out/Novel/Draft - 2.png", true],
     ]);
+  });
+
+  /** Pictures an earlier export wrote into the project's folder, each by its name. */
+  const older = async (...names: string[]): Promise<void> => {
+    for (const name of names) await fakeVault.seedFile(`Out/Novel/${name}.png`, "an older picture");
+  };
+
+  it("names the pictures an earlier export left that this one does not write, and trashes them once its own stand", async () => {
+    // Five pictures before and two now: the last three would read as part of the two.
+    await older("Draft - 1", "Draft - 2", "Draft - 3", "Draft - 4", "Draft - 5");
+    cut = { Draft: 2 };
+    const fewer = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(fewer.targets.map((target) => [target.path, target.exists])).toEqual([
+      ["Out/Novel/Draft - 1.png", true],
+      ["Out/Novel/Draft - 2.png", true],
+    ]);
+    expect(fewer.leftover).toEqual([
+      "Out/Novel/Draft - 3.png",
+      "Out/Novel/Draft - 4.png",
+      "Out/Novel/Draft - 5.png",
+    ]);
+    // A plan takes nothing away. Writing it does.
+    expect(trashed).toEqual([]);
+    await service.exporter.write(fewer);
+    expect(trashed).toEqual(fewer.leftover);
+    expect(fakeVault.getFileByPath("Out/Novel/Draft - 3.png")).toBeNull();
+    expect(written("Out/Novel/Draft - 2.png")).toBe("picture Draft 2 of 2");
+    // One picture now: the two numbered ones are left over.
+    cut = {};
+    const one = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(one.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft.png"]);
+    expect(one.leftover).toEqual(["Out/Novel/Draft - 1.png", "Out/Novel/Draft - 2.png"]);
+    await service.exporter.write(one);
+    // Several again: the one picture is.
+    cut = { Draft: 2 };
+    const again = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(again.targets.map((target) => target.exists)).toEqual([false, false]);
+    expect(again.leftover).toEqual(["Out/Novel/Draft.png"]);
+  });
+
+  it("takes a whole earlier set for left over where its numbers are written in another width", async () => {
+    const nine = Array.from({ length: 9 }, (_, at) => `Draft - ${String(at + 1)}`);
+    await older(...nine);
+    cut = { Draft: 12 };
+    const plan = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    // Twelve are numbered in two digits, so none of them stands where one of the nine does.
+    expect(plan.targets.some((target) => target.exists)).toBe(false);
+    expect(plan.leftover).toEqual(nine.map((name) => `Out/Novel/${name}.png`));
+  });
+
+  it("leaves a picture that is not one of the note's earlier set, and another note's own", async () => {
+    // No run leads up to the seventh, so it is nobody's leftover.
+    await older("Draft - 1", "Draft - 2", "Draft - 3", "Draft - 7");
+    // A note named as the third picture is, exported on its own, writes that very file.
+    const third = await service.manuscript.appendSegment(project, "Draft - 3");
+    await service.manuscript.writeSegment(third, "A third note.\n");
+    const alone = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(alone.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft.png"]);
+    expect(alone.leftover).toEqual(["Out/Novel/Draft - 1.png", "Out/Novel/Draft - 2.png"]);
+    // With the whole manuscript the third note writes the file itself.
+    cut = { Draft: 2 };
+    const whole = await service.exporter.plan(
+      project,
+      { kind: "manuscript" },
+      { ...pictured, numbered: false },
+    );
+    expect(whole.targets.map((target) => target.path)).toContain("Out/Novel/Draft - 3.png");
+    expect(whole.leftover).toEqual([]);
+    // Numbered, a note's earlier pictures stand under its place.
+    await older("0001 Draft - 1", "0001 Draft - 2", "0001 Draft - 3");
+    const numbered = await service.exporter.plan(project, { kind: "manuscript" }, pictured);
+    expect(numbered.leftover).toEqual(["Out/Novel/0001 Draft - 3.png"]);
+    // Only pictures are cut into sets, so no other format leaves any.
+    await older("Draft");
+    for (const format of ["txt", "docx", "pdf"] as const) {
+      const plan = await service.exporter.plan(
+        project,
+        { kind: "manuscript" },
+        { ...options, format, layout: "folder", numbered: false },
+      );
+      expect(plan.leftover).toEqual([]);
+    }
+  });
+
+  it("clears what the notes of a whole manuscript left, each under the name it is written by", async () => {
+    await older("Draft - 1", "Draft - 2", "Two - 1", "Two - 2", "Two - 3");
+    cut = { Two: 2 };
+    const unnumbered = { ...pictured, numbered: false };
+    const whole = await service.exporter.plan(project, { kind: "manuscript" }, unnumbered);
+    expect(whole.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft.png",
+      "Out/Novel/Two - 1.png",
+      "Out/Novel/Two - 2.png",
+    ]);
+    expect(whole.leftover).toEqual([
+      "Out/Novel/Draft - 1.png",
+      "Out/Novel/Draft - 2.png",
+      "Out/Novel/Two - 3.png",
+    ]);
+    // A note named as that third picture is, with nothing in it to export now, keeps the file its own export wrote.
+    const third = await service.manuscript.appendSegment(project, "Two - 3");
+    await service.manuscript.writeSegment(third, "\n\n");
+    const kept = await service.exporter.plan(project, { kind: "manuscript" }, unnumbered);
+    expect(kept.targets.map((target) => target.path)).toEqual(whole.targets.map((target) => target.path));
+    expect(kept.leftover).toEqual(["Out/Novel/Draft - 1.png", "Out/Novel/Draft - 2.png"]);
+    // A name that gave way to another note's pictures clears nothing: the note is written under the next.
+    await older("Two - 1 - 1", "Two - 1 - 2");
+    const first = await service.manuscript.appendSegment(project, "Two - 1");
+    await service.manuscript.writeSegment(first, "A fourth note.\n");
+    const apart = await service.exporter.plan(project, { kind: "manuscript" }, unnumbered);
+    expect(apart.targets.map((target) => target.path)).toEqual([
+      "Out/Novel/Draft.png",
+      "Out/Novel/Two - 1.png",
+      "Out/Novel/Two - 2.png",
+      "Out/Novel/Two - 1 (2).png",
+    ]);
+    expect(apart.leftover).toEqual(["Out/Novel/Draft - 1.png", "Out/Novel/Draft - 2.png"]);
+  });
+
+  it("takes nothing away where the export stops half way, and passes over a leftover that has gone", async () => {
+    await older("Draft - 1", "Draft - 2", "Draft - 3", "Draft - 4", "Draft - 5");
+    cut = { Draft: 3 };
+    service.exporter.rich = {
+      word: async () => bytes("word"),
+      pdf: null,
+      images: {
+        count: images.count,
+        draw: async (document, index, count) => {
+          if (index === 1) throw new Error("The picture could not be made a file.");
+          return images.draw(document, index, count);
+        },
+      },
+    };
+    const failing = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    expect(failing.leftover).toEqual(["Out/Novel/Draft - 4.png", "Out/Novel/Draft - 5.png"]);
+    await expect(service.exporter.write(failing)).rejects.toThrow("The picture could not be made a file.");
+    expect(trashed).toEqual([]);
+    // One of the two is deleted by hand between the plan and the writing.
+    service.exporter.rich = { word: async () => bytes("word"), pdf: null, images };
+    const plan = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, pictured);
+    fakeVault.delete("Out/Novel/Draft - 4.png");
+    expect(await service.exporter.write(plan)).toHaveLength(3);
+    expect(trashed).toEqual(["Out/Novel/Draft - 5.png"]);
   });
 
   it("gives a passage the first number none of its pictures took", async () => {

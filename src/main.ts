@@ -10050,9 +10050,9 @@ export default class SnowflakeMethodPlugin
 	}
 
 	/**
-	 * Plans, asks once about the files that already stand, writes, and says
-	 * where, in the project's language, or the plugin's own for a note of no
-	 * project. A folder inside the project is refused before anything is
+	 * Plans, asks once about the files that already stand and the images an
+	 * earlier export left over, writes, and says where, in the project's
+	 * language, or the plugin's own for a note of no project. A folder inside the project is refused before anything is
 	 * planned, because a file written there would read as a note. A dressed
 	 * file is drawn as it is written, which takes a moment, so a notice
 	 * stands while it lasts.
@@ -10105,12 +10105,16 @@ export default class SnowflakeMethodPlugin
 			new Notice(t('messages.exportNothing'));
 			return;
 		}
+		// A file that stands is written over, and an image an earlier export
+		// left that this one does not write goes to the trash. Both are asked
+		// about first, in the one dialog.
 		const standing = plan.targets.filter((target) => target.exists);
-		if (standing.length > 0) {
+		if (standing.length > 0 || plan.leftover.length > 0) {
 			const agreed = await confirmExportReplace(
 				this.app,
 				t,
 				standing.map((target) => target.path),
+				plan.leftover,
 			);
 			if (!agreed) return;
 		}

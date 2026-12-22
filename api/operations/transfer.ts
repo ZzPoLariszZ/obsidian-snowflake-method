@@ -130,11 +130,23 @@ const within = (path: string, folder: string): boolean => {
 	return at === root || at.startsWith(`${root}/`);
 };
 
-const standsThere = (paths: readonly string[]): ApiError =>
-	new ApiError('path-conflict', 'A file already stands where this would be written. Send overwrite to write over it.', {
-		path: paths[0] ?? '',
-		paths: [...paths],
-	});
+/**
+ * What refuses an export that was not told to overwrite: the files that stand where it would write, and the
+ * pictures an earlier export of the same notes left under their names, which it would move to the trash.
+ */
+const standsThere = (paths: readonly string[], leftover: readonly string[] = []): ApiError =>
+	new ApiError(
+		'path-conflict',
+		leftover.length === 0
+			? 'A file already stands where this would be written. Send overwrite to write over it.'
+			: paths.length === 0
+				? 'An earlier export left pictures under the same name that this one does not write. Send overwrite to move them to the trash.'
+				: 'Files already stand where this would be written, and an earlier export left pictures under the same name that this one does not write. Send overwrite to write over the first and move the others to the trash.',
+		{
+			path: paths[0] ?? leftover[0] ?? '',
+			paths: [...paths, ...leftover],
+		},
+	);
 
 // ---- gallery ---------------------------------------------------------------
 
@@ -296,8 +308,9 @@ export const transferOperations: OperationGroup = {
 				'The files would be written into the folder of a project, this one or another, where they would stand among its notes or over them. Name a folder no project stands in.',
 			);
 		}
+		// Writing takes the pictures an earlier export left away with the files it writes over, so both wait for the word.
 		const standing = plan.targets.filter((target) => target.exists).map((target) => target.path);
-		if (standing.length > 0 && body['overwrite'] !== true) throw standsThere(standing);
+		if ((standing.length > 0 || plan.leftover.length > 0) && body['overwrite'] !== true) throw standsThere(standing, plan.leftover);
 		return { status: 200, body: { written: await context.host.projects.exporter.write(plan), unchanged: [] } };
 	},
 

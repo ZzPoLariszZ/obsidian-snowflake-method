@@ -8,6 +8,7 @@ import {
   exportScriptOfLanguage,
   fileStem,
   imageFirstNames,
+  imageNamesLeft,
   imagePieceNames,
   isDocumentType,
   isPlainExportFormat,
@@ -169,6 +170,16 @@ export class ExportFormatUnavailableError extends Error {
 
 export interface ManuscriptExportPlan {
   targets: ManuscriptExportTarget[];
+  /**
+   * Pictures an earlier export of the same notes left under their names,
+   * which this export does not write: more of them than a note is cut into
+   * now, numbered in another width, or the one picture of a note now cut
+   * into several. Left standing they would read as part of the new set, so
+   * writing the plan moves them to the trash once the new files stand, and
+   * whoever asks before writing asks about them too. None for any format
+   * but pictures.
+   */
+  leftover: string[];
 }
 
 /** The export folder lies inside the project, where a written file would read as one of its notes. */
@@ -222,7 +233,8 @@ export class ManuscriptExportService {
 
   /**
    * The files an export would write, each with its text, and whether a file
-   * already stands at its path. A note with no writing in it makes no file;
+   * already stands at its path, with the pictures an earlier export left
+   * that it would take away. A note with no writing in it makes no file;
    * a single file made of nothing makes none either. A note of no project
    * has no manuscript to be part of, so only it alone is ever written, and
    * keeping its folder out of every project is the caller's to see to.
@@ -253,12 +265,12 @@ export class ManuscriptExportService {
     }
     if (scope.kind === "segment") {
       const note = await this.noteText(project, scope.path, options);
-      if (note.content.length === 0) return { targets: [] };
+      if (note.content.length === 0) return { targets: [], leftover: [] };
       const path = this.clearOfNote(
         pathFor(this.noteFileName(project, scope.path, note.title)),
         scope.path,
       );
-      return { targets: [target(path, note.content)] };
+      return { targets: [target(path, note.content)], leftover: [] };
     }
     if (scope.kind === "passage") {
       // The words as selected, read the way a note is: a passage is no note,
@@ -271,14 +283,14 @@ export class ManuscriptExportService {
             ? exportScriptOf(scope.text)
             : exportScriptOfLanguage(project.locale),
       });
-      if (content.length === 0) return { targets: [] };
+      if (content.length === 0) return { targets: [], leftover: [] };
       // The first number no file holds yet, so one passage never writes
       // over another taken from the same place.
       let number = 1;
       while (this.repository.getFile(pathFor(scope.name(number))) !== null) number += 1;
-      return { targets: [target(pathFor(scope.name(number)), content)] };
+      return { targets: [target(pathFor(scope.name(number)), content)], leftover: [] };
     }
-    if (project === null) return { targets: [] };
+    if (project === null) return { targets: [], leftover: [] };
     const title = safeFileName(project.title);
     const chapters: { path: string; title: string; text: string }[] = [];
     for (const segment of await this.manuscript.listSegments(project)) {
@@ -294,9 +306,10 @@ export class ManuscriptExportService {
         chapters.map((chapter) => chapter.text),
         options.separator,
       );
-      if (content.length === 0) return { targets: [] };
+      if (content.length === 0) return { targets: [], leftover: [] };
       return {
         targets: [target(normalizePath(`${base}${title}.${options.format}`), content)],
+        leftover: [],
       };
     }
     const targets: ManuscriptExportTarget[] = [];
@@ -317,7 +330,7 @@ export class ManuscriptExportService {
           ),
         );
       });
-      return { targets };
+      return { targets, leftover: [] };
     }
     // Unnumbered, a note's file goes by the name the note is exported
     // under on its own, so both ways of exporting it write the one file.
@@ -332,7 +345,7 @@ export class ManuscriptExportService {
         )),
       );
     }
-    return { targets };
+    return { targets, leftover: [] };
   }
 
   /**
@@ -358,12 +371,18 @@ export class ManuscriptExportService {
       exists: this.repository.getFile(path) !== null,
       render,
     });
+    // Each set of pictures made here, beside the pictures an earlier export
+    // left under the same name, and the note they are of where they are of
+    // one. A set made under a name that then gave way to another note's
+    // files is listed too, and passed over at the end.
+    const sets: { made: DrawnExportTarget[]; earlier: string[]; note: string | null }[] = [];
     // The files one document makes under a name: the one file, or a
     // picture for each stretch the document is cut into.
     const files = async (
       document: ExportDocument,
       name: string,
       pathOf: (name: string) => string,
+      note: string | null = null,
     ): Promise<DrawnExportTarget[]> => {
       if (draw.kind === "file") {
         return [target(pathOf(name), () => draw.render(document))];
@@ -376,9 +395,49 @@ export class ManuscriptExportService {
         pageNumbers: options.pageNumbers,
       };
       const count = await draw.images.count(document, dress);
-      return imagePieceNames(name, count).map((piece, index) =>
+      const made = imagePieceNames(name, count).map((piece, index) =>
         target(pathOf(piece), () => draw.images.draw(document, index, count, dress)),
       );
+      sets.push({
+        made,
+        earlier: imageNamesLeft(
+          name,
+          (piece) => this.repository.getFile(pathOf(piece)) !== null,
+        ).map(pathOf),
+        note: note === null ? null : normalizePath(note),
+      });
+      return made;
+    };
+    /**
+     * The plan that writes these files. Beside them it names the pictures
+     * an earlier export left under the same names and this one does not
+     * write. The one picture a note of the project goes out as on its own
+     * is that note's: it is left over only under the note itself, now cut
+     * into several, and never under another whose numbered pictures are
+     * named as it is.
+     */
+    const planOf = (targets: DrawnExportTarget[]): ManuscriptExportPlan => {
+      const kept = new Set(targets);
+      const written = new Set(targets.map((file) => file.path.toLowerCase()));
+      const left = new Map<string, { path: string; note: string | null }>();
+      for (const set of sets) {
+        if (!set.made.some((file) => kept.has(file))) continue;
+        for (const path of set.earlier) {
+          const key = path.toLowerCase();
+          if (!written.has(key) && !left.has(key)) left.set(key, { path, note: set.note });
+        }
+      }
+      if (left.size > 0 && project !== null) {
+        const shared = this.sharedNames(project);
+        for (const file of this.repository.listFilesBelow(project.rootPath)) {
+          if (!file.path.endsWith(".md")) continue;
+          const alone = this.noteFileName(project, file.path, fileStem(file.path), shared);
+          const key = pathFor(alone).toLowerCase();
+          const found = left.get(key);
+          if (found !== undefined && found.note !== file.path) left.delete(key);
+        }
+      }
+      return { targets, leftover: [...left.values()].map((found) => found.path) };
     };
     const documentOf = (
       title: string,
@@ -389,19 +448,20 @@ export class ManuscriptExportService {
     if (scope.kind === "segment") {
       const { body, kind } = await this.noteBody(scope.path);
       const blocks = exportBlocks(body, pluginWrittenRanges(body, kind));
-      if (blocks.length === 0) return { targets: [] };
+      if (blocks.length === 0) return { targets: [], leftover: [] };
       const title = fileStem(normalizePath(scope.path));
-      return {
-        targets: await files(
+      return planOf(
+        await files(
           documentOf(title, [{ title, blocks }], body, "blank"),
           this.noteFileName(project, scope.path, title),
           pathFor,
+          scope.path,
         ),
-      };
+      );
     }
     if (scope.kind === "passage") {
       const blocks = exportBlocks(scope.text, []);
-      if (blocks.length === 0) return { targets: [] };
+      if (blocks.length === 0) return { targets: [], leftover: [] };
       // A passage cut into pictures stands under its name numbered, so a
       // number is taken where the first of such pictures stands too.
       const taken = (name: string): boolean =>
@@ -411,29 +471,29 @@ export class ManuscriptExportService {
       let number = 1;
       while (taken(scope.name(number))) number += 1;
       const title = scope.name(number);
-      return {
-        targets: await files(
+      return planOf(
+        await files(
           documentOf(title, [{ title, blocks }], scope.text, "blank"),
           title,
           pathFor,
         ),
-      };
+      );
     }
-    if (project === null) return { targets: [] };
+    if (project === null) return { targets: [], leftover: [] };
     const title = safeFileName(project.title);
     const listed = await this.listedNotes(project);
     if (layoutFor(options.format, options.layout) === "single") {
       const written = listed
         .map((entry) => entry.note)
         .filter((note) => note.blocks.length > 0);
-      if (written.length === 0) return { targets: [] };
-      return {
-        targets: await files(
+      if (written.length === 0) return { targets: [], leftover: [] };
+      return planOf(
+        await files(
           documentOf(project.title, written, "", options.separator),
           title,
           (name) => normalizePath(`${base}${name}.${options.format}`),
         ),
-      };
+      );
     }
     const targets: DrawnExportTarget[] = [];
     const shared = options.numbered ? null : this.sharedNames(project);
@@ -443,10 +503,14 @@ export class ManuscriptExportService {
       const document = documentOf(note.title, [note], "", "blank");
       if (shared === null) {
         targets.push(
-          ...(await files(document, safeFileName(note.title), (name) =>
-            normalizePath(
-              `${base}${title}/${exportFileName(index, listed.length, name, options.format)}`,
-            ),
+          ...(await files(
+            document,
+            safeFileName(note.title),
+            (name) =>
+              normalizePath(
+                `${base}${title}/${exportFileName(index, listed.length, name, options.format)}`,
+              ),
+            path,
           )),
         );
         continue;
@@ -455,11 +519,11 @@ export class ManuscriptExportService {
       // counted a second time only where a name had to give way.
       targets.push(
         ...(await apart(this.noteFileName(project, path, note.title, shared), (name) =>
-          files(document, name, pathFor),
+          files(document, name, pathFor, path),
         )),
       );
     }
-    return { targets };
+    return planOf(targets);
   }
 
   /** A document of a project's, or of none. The words say how they are set where no project's language does. */
@@ -571,6 +635,10 @@ export class ManuscriptExportService {
    * their paths. A dressed file is drawn here, one at a time, and written
    * before the next is drawn. A note's pictures stand together in the
    * plan, so whoever draws them lays the note out once for all of them.
+   *
+   * The pictures an earlier export left go to the trash last, once every
+   * new file stands, so an export that stops half way has taken nothing
+   * away. One that has gone by then is gone, which is all that was asked.
    */
   async write(plan: ManuscriptExportPlan): Promise<string[]> {
     for (const target of plan.targets) {
@@ -579,6 +647,9 @@ export class ManuscriptExportService {
       } else {
         await createOrUpdatePlainFile(this.repository, target.path, target.content);
       }
+    }
+    for (const path of plan.leftover) {
+      if (this.repository.getFile(path) !== null) await this.repository.trashFile(path);
     }
     return plan.targets.map((target) => target.path);
   }

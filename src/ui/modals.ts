@@ -6711,14 +6711,17 @@ class ConfirmChapterNumberRuleDeletionModal extends ConfirmModal {
 
 /**
  * Asks whether an export may write over the files already standing at its
- * paths, naming them. Closing any other way is a refusal, and a refusal
- * writes nothing.
+ * paths, naming them, and whether the images an earlier export left that
+ * this one does not write may go to the trash, naming those. Either list
+ * may be empty, and not both. Closing any other way is a refusal, and a
+ * refusal writes nothing and takes nothing away.
  */
 class ConfirmExportReplaceModal extends ConfirmModal {
 	constructor(
 		app: App,
 		t: Translate,
 		private readonly paths: readonly string[],
+		private readonly leftover: readonly string[],
 		onResolve: (confirmed: boolean) => void,
 	) {
 		super(
@@ -6731,31 +6734,47 @@ class ConfirmExportReplaceModal extends ConfirmModal {
 	}
 
 	protected renderBody(body: HTMLElement): void {
+		const { paths, leftover } = this;
+		if (paths.length > 0) this.renderPaths(body, 'modal.exportReplace.question', paths);
+		if (leftover.length > 0) this.renderPaths(body, 'modal.exportReplace.leftover', leftover);
+		// One sentence for what happens to the files named, whichever lists there are.
 		body.createEl('p', {
-			text: this.t('modal.exportReplace.question', { count: this.paths.length }),
+			text: this.t(
+				leftover.length === 0
+					? 'modal.exportReplace.consequence'
+					: paths.length === 0
+						? 'modal.exportReplace.leftoverConsequence'
+						: 'modal.exportReplace.bothConsequence',
+			),
 		});
-		const shown = this.paths.slice(0, 8);
+	}
+
+	/** A sentence that counts some files, then the first of them by their paths. */
+	private renderPaths(body: HTMLElement, key: string, paths: readonly string[]): void {
+		body.createEl('p', { text: this.t(key, { count: paths.length }) });
+		const shown = paths.slice(0, 8);
 		const list = body.createEl('ul', { cls: 'snowflake-method-export-paths' });
 		for (const path of shown) list.createEl('li', { text: path });
-		if (this.paths.length > shown.length) {
+		if (paths.length > shown.length) {
 			list.createEl('li', {
-				text: this.t('modal.exportReplace.more', {
-					count: this.paths.length - shown.length,
-				}),
+				text: this.t('modal.exportReplace.more', { count: paths.length - shown.length }),
 			});
 		}
-		body.createEl('p', { text: this.t('modal.exportReplace.consequence') });
 	}
 }
 
-/** True when the author agreed to write over the files named. */
+/**
+ * True when the author agreed to write over the files named, and to have
+ * the images an earlier export left, where any are named, moved to the trash.
+ */
 export function confirmExportReplace(
 	app: App,
 	t: Translate,
 	paths: readonly string[],
+	leftover: readonly string[] = [],
 ): Promise<boolean> {
 	return new Promise((resolve) => {
-		new ConfirmExportReplaceModal(app, t, paths, resolve).open();
+		new ConfirmExportReplaceModal(app, t, paths, leftover, resolve).open();
 	});
 }
 

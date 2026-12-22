@@ -356,14 +356,43 @@ export function imagePieceNames(name: string, count: number): string[] {
 	);
 }
 
+/** The widths a count of pictures is written in. Four digits is past what any note is cut into. */
+const PIECE_WIDTHS = [1, 2, 3, 4] as const;
+
 /**
  * Every name the first of a note's pictures could go by, however many the
  * note was cut into: the note's own, and its own with the first number at
  * each width a count is written in. Where none of them stands, no picture
- * of that name was made. Four digits is past what any note is cut into.
+ * of that name was made.
  */
 export function imageFirstNames(name: string): string[] {
-	return [name, ...[1, 2, 3, 4].map((width) => `${name} - ${'1'.padStart(width, '0')}`)];
+	return [name, ...PIECE_WIDTHS.map((width) => `${name} - ${'1'.padStart(width, '0')}`)];
+}
+
+/**
+ * The names an earlier export left a note's pictures under, as far as
+ * `stands` says a picture stands under one: the note's own, where the note
+ * was one picture, and at each width a count is written in the numbered
+ * names from the first for as long as one follows another. An export that
+ * cuts the note into fewer pictures, or into more than the next width
+ * holds, or into one, writes over some of them or none, and the rest would
+ * read as part of what it writes.
+ *
+ * A run ends at the first number nothing stands under, so a picture named
+ * much the same way by someone else, with no run leading up to it, is not
+ * taken for one of them.
+ */
+export function imageNamesLeft(name: string, stands: (piece: string) => boolean): string[] {
+	const left = stands(name) ? [name] : [];
+	for (const width of PIECE_WIDTHS) {
+		const most = 10 ** width - 1;
+		for (let number = 1; number <= most; number += 1) {
+			const piece = `${name} - ${String(number).padStart(width, '0')}`;
+			if (!stands(piece)) break;
+			left.push(piece);
+		}
+	}
+	return left;
 }
 
 /** Nothing to draw: a space, a tab, a break, the wide space of Chinese and Japanese. */

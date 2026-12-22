@@ -1357,6 +1357,9 @@ describe('plaintext export copy', () => {
 			'modal.exportReplace.question',
 			'modal.exportReplace.more',
 			'modal.exportReplace.consequence',
+			'modal.exportReplace.leftover',
+			'modal.exportReplace.leftoverConsequence',
+			'modal.exportReplace.bothConsequence',
 			'modal.exportReplace.confirm',
 			'messages.exported',
 			'messages.exportedMany',
@@ -1375,6 +1378,7 @@ describe('plaintext export copy', () => {
 			expect(locale['messages.exported']).toContain('{path}');
 			expect(locale['messages.exportedMany']).toContain('{count}');
 			expect(locale['modal.exportReplace.question']).toContain('{count}');
+			expect(locale['modal.exportReplace.leftover']).toContain('{count}');
 			expect(locale['errors.exportIntoManuscript']).toContain('{path}');
 			expect(locale['errors.exportIntoProject']).toContain('{path}');
 		}

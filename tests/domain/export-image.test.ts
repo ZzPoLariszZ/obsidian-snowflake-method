@@ -12,6 +12,7 @@ import {
 	imageFirstNames,
 	imageHeight,
 	imageMargin,
+	imageNamesLeft,
 	imagePieceNames,
 	imageRoom,
 	imageRows,
@@ -356,6 +357,37 @@ describe('the names a note\u2019s pictures go by', () => {
 		]);
 		for (const count of [1, 2, 10, 100, 1000]) {
 			expect(imageFirstNames('Chapter')).toContain(imagePieceNames('Chapter', count)[0]);
+		}
+	});
+
+	it('names the pictures an earlier export left under a note, run by run from the first', () => {
+		const left = (...standing: string[]): string[] =>
+			imageNamesLeft('Chapter', (piece) => standing.includes(piece));
+		expect(left()).toEqual([]);
+		expect(left('Chapter')).toEqual(['Chapter']);
+		expect(left('Chapter - 1', 'Chapter - 2', 'Chapter - 3')).toEqual([
+			'Chapter - 1',
+			'Chapter - 2',
+			'Chapter - 3',
+		]);
+		// One picture and several, in two widths: whatever earlier exports left.
+		const mixed = ['Chapter', 'Chapter - 1', 'Chapter - 2', 'Chapter - 01', 'Chapter - 02'];
+		expect(left(...mixed)).toEqual(mixed);
+		// A run ends at the first number nothing stands under, and none begins past the first.
+		expect(left('Chapter - 1', 'Chapter - 3')).toEqual(['Chapter - 1']);
+		expect(left('Chapter - 2', 'Chapter - 3')).toEqual([]);
+		// A width holds no number wider than itself: ten in one digit's run is no name of a set.
+		const nine = Array.from({ length: 9 }, (_, at) => `Chapter - ${String(at + 1)}`);
+		expect(left(...nine, 'Chapter - 10')).toEqual(nine);
+		// Another note's pictures are another name's.
+		expect(left('Chapter 2', 'Chapter 2 - 1', 'Chapters - 1')).toEqual([]);
+	});
+
+	it('finds every picture a count of any width was written under', () => {
+		for (const count of [1, 2, 9, 10, 12, 100, 1000]) {
+			const names = imagePieceNames('Chapter', count);
+			const standing = new Set(names);
+			expect(imageNamesLeft('Chapter', (piece) => standing.has(piece))).toEqual(names);
 		}
 	});
 });

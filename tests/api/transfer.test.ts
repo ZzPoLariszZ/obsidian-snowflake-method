@@ -229,6 +229,39 @@ describe('the manuscript written out to a file', () => {
 		expect(faults(await golden.call('exportManuscript', P, { body: { format: 'png', overwrite: true } }))).toEqual([]);
 	});
 
+	it('refuses to leave the pictures of an earlier export beside a new one, and trashes them when told to overwrite', async () => {
+		const golden = await createGolden();
+		const P = { projectId: golden.project.id };
+		const cut: Record<string, number> = { 'Chapter 1': 3 };
+		dressed(golden, cut);
+		const piece = (number: number): string => `${EXPORTS}/North Wind/Chapter 1 - ${String(number)}.png`;
+		const one = `${EXPORTS}/North Wind/Chapter 1.png`;
+		const png = { note: FIRST, format: 'png' };
+		expect(await ok(golden, 'exportManuscript', P, png)).toEqual({ written: [piece(1), piece(2), piece(3)], unchanged: [] });
+		// One picture now. Nothing stands where it would be written, yet the three would read as part of it.
+		cut['Chapter 1'] = 1;
+		const trashed = golden.host.environment.fakeFileManager.trashCalls;
+		const before = trashed.length;
+		const left = await golden.call('exportManuscript', P, { body: png });
+		expect([refusal(left), faults(left), bodyOf(left.body)['paths']]).toEqual([[409, 'path-conflict'], [], [piece(1), piece(2), piece(3)]]);
+		expect([trashed.length, binary(golden, one)]).toEqual([before, '']);
+		// Told to overwrite, the call writes its picture and moves the three to the trash.
+		expect(await ok(golden, 'exportManuscript', P, { ...png, overwrite: true })).toEqual({ written: [one], unchanged: [] });
+		expect(trashed.slice(before)).toEqual([piece(1), piece(2), piece(3)]);
+		// Three again, then two: the refusal names the files written over first, then the picture left over.
+		cut['Chapter 1'] = 3;
+		expect(await ok(golden, 'exportManuscript', P, { ...png, overwrite: true })).toEqual({ written: [piece(1), piece(2), piece(3)], unchanged: [] });
+		expect(trashed.slice(before + 3)).toEqual([one]);
+		cut['Chapter 1'] = 2;
+		const both = await golden.call('exportManuscript', P, { body: png });
+		expect([refusal(both), faults(both), bodyOf(both.body)['path'], bodyOf(both.body)['paths']]).toEqual([
+			[409, 'path-conflict'],
+			[],
+			piece(1),
+			[piece(1), piece(2), piece(3)],
+		]);
+	});
+
 	it('keeps a note in one picture as tall as its text unless the author or the call names a height', async () => {
 		const golden = await createGolden();
 		const P = { projectId: golden.project.id };

@@ -4905,6 +4905,15 @@ paths:
         A file that already stands where one would be written is left alone and
         the call refused, unless it says `overwrite`.
 
+        Exported as pictures again, a note may be cut into fewer than before,
+        or into one where it was several. The pictures the earlier export
+        left under its name, which this one does not write, would then read
+        as part of the new set. They refuse the call as a file that stands
+        does, and the refusal lists them after the files that stand. With
+        `overwrite` they are moved to the trash once the new files are
+        written. The one picture another note of the project is exported as
+        is never taken for one of them.
+
         Nothing is written into the folder of a project, this one or another.
         The files go under the project's own name, so a `folder` that holds
         the projects themselves is refused where a file would land in one.
@@ -11556,7 +11565,10 @@ components:
         overwrite:
           type: boolean
           default: false
-          description: Whether a file that already stands is written over.
+          description: |
+            Whether a file that already stands is written over, and whether
+            the pictures an earlier export of the same note left over are
+            moved to the trash.
 
     CanvasExport:
       type: object

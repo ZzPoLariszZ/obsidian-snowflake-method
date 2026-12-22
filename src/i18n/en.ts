@@ -2892,6 +2892,11 @@ export const en = {
 	'modal.exportReplace.more': 'and {count} more',
 	'modal.exportReplace.consequence':
 		'Exporting writes over them. Nothing else in the vault is touched.',
+	'modal.exportReplace.leftover': '{count} of the images from an earlier export are left over:',
+	'modal.exportReplace.leftoverConsequence':
+		'Exporting moves them to the trash. Nothing else in the vault is touched.',
+	'modal.exportReplace.bothConsequence':
+		'Exporting writes over the files that stand and moves the earlier images to the trash. Nothing else in the vault is touched.',
 	'modal.exportReplace.confirm': 'Replace',
 	'modal.exportPreview.confirm': 'Export',
 	'modal.exportPreview.preview': 'Preview',
