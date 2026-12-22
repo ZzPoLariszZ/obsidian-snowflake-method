@@ -22056,6 +22056,14 @@ body.is-tablet .snowflake-method-settings .snowflake-method-font-picker {
 	max-width: var(--snowflake-method-settings-box);
 }
 
+/* The typography section nudges its dropdowns two pixels past the column,
+   for a desktop that paints a dropdown's slab two pixels inside its box.
+   A touch screen paints the box whole, so the nudge carried these four
+   past the edge every other control ends on. */
+body.is-tablet .snowflake-method-typography-settings .setting-item select.dropdown {
+	margin-inline-end: 0;
+}
+
 /* A slider's row stood its value in words and the button that puts the
    measure back before a rail already as wide as the column, a hundred and
    forty pixels more than any other control takes: in a tablet's upright

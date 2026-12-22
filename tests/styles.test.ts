@@ -2663,6 +2663,10 @@ describe('styles.css', () => {
 				'body.is-tablet .snowflake-method-settings .snowflake-method-color-well-row .snowflake-method-presentation-reset',
 			),
 		).toContain('order: 1');
+		// The desktop's two pixel nudge of the typography dropdowns is taken back, where a dropdown is painted to its edge.
+		expect(
+			declarations('body.is-tablet .snowflake-method-typography-settings .setting-item select.dropdown'),
+		).toContain('margin-inline-end: 0');
 		// A card's standing keeps the card's ground on a phone.
 		expect(declarations('body.is-mobile .snowflake-method-scene-cards select.snowflake-method-corkboard-status-select')).toContain(
 			'background-color: transparent',
