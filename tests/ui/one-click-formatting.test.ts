@@ -78,8 +78,8 @@ import type { App } from 'obsidian';
 import { applyReplacements, passageContext } from '../../src/domain';
 import { SnowflakeManuscriptView } from '../../src/ui/manuscript-view';
 import {
-	confirmLineBreakConversion,
-	type LineBreakScopePlan,
+	confirmOneClickFormatting,
+	type FormattingScopePlan,
 	type Translate,
 } from '../../src/ui/modals';
 
@@ -99,7 +99,7 @@ const dialog = (): OpenedDialog => {
 };
 const paragraphs = (): string[] =>
 	[...dialog().contentEl.querySelectorAll('p, li')].map((el) => el.textContent ?? '');
-/** The dialog's closing sentence: whether Undo reaches what it converts. */
+/** The dialog's closing sentence: whether Undo reaches what it formats. */
 const lastParagraph = (): string | undefined => {
 	const all = paragraphs();
 	return all[all.length - 1];
@@ -121,8 +121,10 @@ const choose = (scope: 'note' | 'manuscript'): void => {
 	list.dispatchEvent(new Event('change'));
 };
 
-const plan = (over: Partial<LineBreakScopePlan> = {}): LineBreakScopePlan => ({
-	count: 0,
+const plan = (over: Partial<FormattingScopePlan> = {}): FormattingScopePlan => ({
+	lineBreaks: 0,
+	blankLines: 0,
+	spaces: 0,
 	notes: 0,
 	revisions: 0,
 	occurrences: 0,
@@ -140,76 +142,84 @@ afterEach(() => {
 	notices.length = 0;
 });
 
-describe('the dialog that converts single line breaks', () => {
-	it('opens on the note at hand, and says what converting it comes to', async () => {
-		const answer = confirmLineBreakConversion(app, t, {
-			note: plan({ count: 3, notes: 1, editing: 'only' }),
-			manuscript: plan({ count: 40, notes: 6, editing: 'some' }),
+describe('the dialog that asks before one-click formatting', () => {
+	it('opens on the note at hand, and says what formatting it comes to, kind by kind', async () => {
+		const answer = confirmOneClickFormatting(app, t, {
+			note: plan({ lineBreaks: 3, spaces: 2, notes: 1, editing: 'only' }),
+			manuscript: plan({ lineBreaks: 40, blankLines: 7, spaces: 12, notes: 6, editing: 'some' }),
 		});
-		expect(dialog().titleEl.textContent).toBe('modal.lineBreaks.title');
+		expect(dialog().titleEl.textContent).toBe('manuscript.format.name');
 		expect(scopeList()?.value).toBe('note');
 		expect([...(scopeList()?.options ?? [])].map((option) => option.textContent)).toEqual([
-			'modal.lineBreaks.scopeNote',
-			'modal.lineBreaks.scopeManuscript',
+			'modal.format.scopeNote',
+			'modal.format.scopeManuscript',
 		]);
 		// The list is named by the words beside it.
 		expect(dialog().contentEl.querySelector('.snowflake-method-choice-label')?.textContent).toBe(
-			'modal.lineBreaks.scope',
+			'modal.format.scope',
 		);
-		expect(scopeList()?.getAttribute('aria-label')).toBe('modal.lineBreaks.scope');
+		expect(scopeList()?.getAttribute('aria-label')).toBe('modal.format.scope');
+		// A kind there is none of gets no line, and one note needs no count of notes.
 		expect(paragraphs()).toEqual([
-			'modal.lineBreaks.about',
-			'modal.lineBreaks.countOneNote {"count":3,"notes":1}',
+			'manuscript.format.about',
+			'modal.format.lead',
+			'modal.format.lineBreaks {"count":3}',
+			'modal.format.spaces {"count":2}',
 			'modal.streamReplace.undo',
 		]);
-		expect(button('yes').textContent).toBe('manuscript.lineBreaks.convert');
+		expect(button('yes').textContent).toBe('manuscript.format.run');
 		expect(button('yes').disabled).toBe(false);
 		button('yes').click();
 		await expect(answer).resolves.toBe('note');
 	});
 
 	it('counts again when the scope changes, and answers with the scope chosen', async () => {
-		const answer = confirmLineBreakConversion(app, t, {
-			note: plan({ count: 1, notes: 1, editing: 'only' }),
-			manuscript: plan({ count: 40, notes: 6, editing: 'some', revisions: 2, occurrences: 1 }),
+		const answer = confirmOneClickFormatting(app, t, {
+			note: plan({ blankLines: 1, notes: 1, editing: 'only' }),
+			manuscript: plan({ lineBreaks: 40, blankLines: 7, spaces: 12, notes: 6, editing: 'some', revisions: 2, occurrences: 1 }),
 		});
 		expect(paragraphs()).toEqual([
-			'modal.lineBreaks.about',
-			'modal.lineBreaks.countOne {"count":1,"notes":1}',
+			'manuscript.format.about',
+			'modal.format.lead',
+			'modal.format.blankLines {"count":1}',
 			'modal.streamReplace.undo',
 		]);
 		choose('manuscript');
 		expect(paragraphs()).toEqual([
-			'modal.lineBreaks.about',
-			'modal.lineBreaks.count {"count":40,"notes":6}',
-			'modal.lineBreaks.marked',
+			'manuscript.format.about',
+			'modal.format.lead',
+			'modal.format.lineBreaks {"count":40}',
+			'modal.format.blankLines {"count":7}',
+			'modal.format.spaces {"count":12}',
+			'modal.format.notes {"count":6}',
+			'modal.format.marked',
 			'modal.streamReplace.revisions {"count":2}',
 			'modal.streamReplace.occurrencesOne {"count":1}',
-			'modal.lineBreaks.undoEditing',
+			'modal.format.undoEditing',
 		]);
 		button('yes').click();
 		await expect(answer).resolves.toBe('manuscript');
 	});
 
 	it('says which notes Undo does not reach', () => {
-		void confirmLineBreakConversion(app, t, {
-			note: plan({ count: 2, notes: 1, editing: 'none' }),
-			manuscript: plan({ count: 9, notes: 3, editing: 'none' }),
+		void confirmOneClickFormatting(app, t, {
+			note: plan({ lineBreaks: 2, notes: 1, editing: 'none' }),
+			manuscript: plan({ lineBreaks: 9, notes: 3, editing: 'none' }),
 		});
 		expect(lastParagraph()).toBe('modal.streamReplace.noUndoOne');
 		choose('manuscript');
 		expect(lastParagraph()).toBe('modal.streamReplaceAll.noUndo');
 	});
 
-	it('opens on the whole manuscript where the note at hand has nothing to convert, and offers no yes for it', async () => {
-		const answer = confirmLineBreakConversion(app, t, {
+	it('opens on the whole manuscript where the note at hand has nothing to format, and offers no yes for it', async () => {
+		const answer = confirmOneClickFormatting(app, t, {
 			note: plan(),
-			manuscript: plan({ count: 5, notes: 2 }),
+			manuscript: plan({ spaces: 5, notes: 2 }),
 		});
 		expect(scopeList()?.value).toBe('manuscript');
 		expect(button('yes').disabled).toBe(false);
 		choose('note');
-		expect(paragraphs()).toEqual(['modal.lineBreaks.about', 'manuscript.lineBreaks.none']);
+		expect(paragraphs()).toEqual(['manuscript.format.about', 'manuscript.format.none']);
 		expect(button('yes').disabled).toBe(true);
 		// A press that reaches the button anyway agrees to nothing.
 		button('yes').click();
@@ -221,18 +231,19 @@ describe('the dialog that converts single line breaks', () => {
 	});
 
 	it('leaves the scope out where the stream stands on no note, and answers null when declined', async () => {
-		const answer = confirmLineBreakConversion(app, t, {
+		const answer = confirmOneClickFormatting(app, t, {
 			note: null,
-			manuscript: plan({ count: 5, notes: 2 }),
+			manuscript: plan({ lineBreaks: 5, notes: 2 }),
 		});
 		expect(scopeList()).toBeNull();
-		expect(paragraphs()).toContain('modal.lineBreaks.count {"count":5,"notes":2}');
+		expect(paragraphs()).toContain('modal.format.lineBreaks {"count":5}');
+		expect(paragraphs()).toContain('modal.format.notes {"count":2}');
 		button('cancel').click();
 		await expect(answer).resolves.toBeNull();
 
-		const dismissed = confirmLineBreakConversion(app, t, {
-			note: plan({ count: 1, notes: 1 }),
-			manuscript: plan({ count: 5, notes: 2 }),
+		const dismissed = confirmOneClickFormatting(app, t, {
+			note: plan({ lineBreaks: 1, notes: 1 }),
+			manuscript: plan({ lineBreaks: 5, notes: 2 }),
 		});
 		// Closed by Escape or the title bar: the same as declining.
 		dialog().close();
@@ -351,10 +362,10 @@ function stream(notes: Record<string, NoteSpec>, options: { readOnly?: boolean; 
 			throw error;
 		},
 	});
-	const convert = (): Promise<void> =>
-		(view as unknown as { convertLineBreaks(): Promise<void> }).convertLineBreaks();
+	const format = (): Promise<void> =>
+		(view as unknown as { formatInOneClick(): Promise<void> }).formatInOneClick();
 	return {
-		convert,
+		format,
 		host,
 		saves,
 		edits,
@@ -368,61 +379,76 @@ function stream(notes: Record<string, NoteSpec>, options: { readOnly?: boolean; 
 	};
 }
 
-describe('converting single line breaks in the stream', () => {
-	it('converts the note being written in as one edit of its editor, and leaves the others', async () => {
+describe('one-click formatting in the stream', () => {
+	it('formats the note being written in as one edit of its editor, and leaves the others', async () => {
 		const page = stream({
-			One: { body: 'First.\nSecond.\nThird.', editing: true },
+			One: { body: 'First. \nSecond.\n\n\nThe  third.', editing: true },
 			Two: { body: 'Alpha.\nBeta.' },
 		});
-		const converting = page.convert();
+		const formatting = page.format();
 		await settle();
-		// Both scopes were counted before the dialog opened.
+		// Both scopes were counted before the dialog opened, each kind by itself.
 		expect(scopeList()?.value).toBe('note');
-		expect(paragraphs()).toContain('modal.lineBreaks.countOneNote {"count":2,"notes":1}');
-		expect(paragraphs()).toContain('modal.streamReplace.undo');
+		expect(paragraphs()).toEqual([
+			'manuscript.format.about',
+			'modal.format.lead',
+			'modal.format.lineBreaks {"count":1}',
+			'modal.format.blankLines {"count":1}',
+			'modal.format.spaces {"count":1}',
+			'modal.streamReplace.undo',
+		]);
 		button('yes').click();
-		await converting;
-		expect(page.held('One')).toBe('First.\n\nSecond.\n\nThird.');
-		expect(page.edits).toEqual([{ path: page.path('One'), count: 2 }]);
+		await formatting;
+		// The row of spaces inside the last paragraph is the author's, and stays.
+		expect(page.held('One')).toBe('First.\n\nSecond.\n\nThe  third.');
+		// One edit of three changes: the space, the break and the blank line.
+		expect(page.edits).toEqual([{ path: page.path('One'), count: 3 }]);
 		// Undo's to take back, so nothing was written past the editor.
 		expect(page.saves).toEqual([]);
 		expect(page.body('Two')).toBe('Alpha.\nBeta.');
-		expect(notices).toEqual(['manuscript.lineBreaks.convertedOneNote {"count":2,"notes":1}']);
+		expect(notices).toEqual(['manuscript.format.doneOne {"notes":1}']);
 		expect(page.reconcile).toHaveBeenCalledTimes(1);
 	});
 
-	it('converts the whole manuscript: the editor’s note as an edit, every other note in one write', async () => {
+	it('formats the whole manuscript: the editor’s note as an edit, every other note in one write', async () => {
 		const page = stream({
 			One: { body: 'First.\nSecond.', editing: true },
-			Two: { body: 'Alpha.\nBeta.\nGamma.', mounted: true },
+			Two: { body: 'Alpha.\nBeta.  \n\n\n\nGamma. ', mounted: true },
 			Three: { body: 'Already.\n\nSpaced.' },
-			Four: { body: '- a list\n- of two\n\nThen prose.\nAnd more.' },
+			Four: { body: '- a  list\n- of two\n\nThen  prose.\nAnd more.' },
 		});
-		const converting = page.convert();
+		const formatting = page.format();
 		await settle();
 		choose('manuscript');
-		expect(paragraphs()).toContain('modal.lineBreaks.count {"count":4,"notes":3}');
-		expect(paragraphs()).toContain('modal.lineBreaks.undoEditing');
+		expect(paragraphs()).toEqual([
+			'manuscript.format.about',
+			'modal.format.lead',
+			'modal.format.lineBreaks {"count":3}',
+			'modal.format.blankLines {"count":2}',
+			'modal.format.spaces {"count":2}',
+			'modal.format.notes {"count":3}',
+			'modal.format.undoEditing',
+		]);
 		button('yes').click();
-		await converting;
+		await formatting;
 		expect(page.held('One')).toBe('First.\n\nSecond.');
 		expect(page.saves).toEqual([
 			{ path: page.path('Two'), body: 'Alpha.\n\nBeta.\n\nGamma.' },
-			{ path: page.path('Four'), body: '- a list\n- of two\n\nThen prose.\n\nAnd more.' },
+			{ path: page.path('Four'), body: '- a  list\n- of two\n\nThen  prose.\n\nAnd more.' },
 		]);
 		// The note on the page is drawn again from what was written.
 		expect(page.redrawn).toEqual([page.path('Two')]);
 		expect(page.mounted.get(page.path('Two'))?.text.body).toBe('Alpha.\n\nBeta.\n\nGamma.');
 		expect(page.body('Three')).toBe('Already.\n\nSpaced.');
-		expect(notices).toEqual(['manuscript.lineBreaks.converted {"count":4,"notes":3}']);
+		expect(notices).toEqual(['manuscript.format.done {"notes":3}']);
 	});
 
 	it('changes nothing when the dialog is declined', async () => {
 		const page = stream({ One: { body: 'First.\nSecond.', editing: true } });
-		const converting = page.convert();
+		const formatting = page.format();
 		await settle();
 		button('cancel').click();
-		await converting;
+		await formatting;
 		expect(page.held('One')).toBe('First.\nSecond.');
 		expect(page.edits).toEqual([]);
 		expect(page.saves).toEqual([]);
@@ -430,14 +456,14 @@ describe('converting single line breaks in the stream', () => {
 		expect(page.reconcile).not.toHaveBeenCalled();
 	});
 
-	it('says so, and opens no dialog, where there is nothing to convert', async () => {
+	it('says so, and opens no dialog, where there is nothing to format', async () => {
 		const page = stream({
 			One: { body: 'First.\n\nSecond.', editing: true },
-			Two: { body: '# Title\n\n- a\n- b' },
+			Two: { body: '# Title  \n\n- a  \n- b' },
 		});
-		await page.convert();
+		await page.format();
 		expect(opened).toEqual([]);
-		expect(notices).toEqual(['manuscript.lineBreaks.none']);
+		expect(notices).toEqual(['manuscript.format.none']);
 	});
 
 	it('passes over a note that may not be written, in the count and in the writing', async () => {
@@ -446,72 +472,70 @@ describe('converting single line breaks in the stream', () => {
 			Locked: { body: 'Kept.\nAs it is.', readOnly: true },
 			Three: { body: 'Alpha.\nBeta.' },
 		}, { active: `${ROOT}/One.md` });
-		const converting = page.convert();
+		const formatting = page.format();
 		await settle();
 		choose('manuscript');
-		expect(paragraphs()).toContain('modal.lineBreaks.count {"count":2,"notes":2}');
-		// No editor is open, so no note's conversion can be undone.
+		expect(paragraphs()).toContain('modal.format.lineBreaks {"count":2}');
+		expect(paragraphs()).toContain('modal.format.notes {"count":2}');
+		// No editor is open, so no note's formatting can be undone.
 		expect(paragraphs()).toContain('modal.streamReplaceAll.noUndo');
 		button('yes').click();
-		await converting;
+		await formatting;
 		expect(page.saves.map((save) => save.path)).toEqual([page.path('One'), page.path('Three')]);
 		expect(page.body('Locked')).toBe('Kept.\nAs it is.');
 	});
 
 	it('does nothing at all in a manuscript that may not be written', async () => {
 		const page = stream({ One: { body: 'First.\nSecond.', mounted: true } }, { readOnly: true });
-		await page.convert();
+		await page.format();
 		expect(opened).toEqual([]);
 		expect(notices).toEqual([]);
 		expect(page.host.readManuscriptSegment).not.toHaveBeenCalled();
 	});
 
-	it('counts the marks a conversion breaks: the ones lying across a break', async () => {
-		const body = 'She waited.\nHe came.\nThey left.';
+	it('counts the marks formatting breaks: the ones a change reaches into', async () => {
+		const body = 'She waited.\nHe came.  \nThey left.';
 		const page = stream({ One: { body, editing: true } });
-		const across = 'waited.\nHe';
-		const from = body.indexOf(across);
-		page.marked.push({
-			path: page.path('One'),
-			family: 'revision',
-			kind: 'replace',
-			from,
-			to: from + across.length,
-			originalText: across,
-			...passageContext(body, from, from + across.length),
-		});
-		const inside = 'They';
-		const at = body.indexOf(inside);
-		page.marked.push({
-			path: page.path('One'),
-			family: 'foreshadowing',
-			kind: 'replace',
-			from: at,
-			to: at + inside.length,
-			originalText: inside,
-			...passageContext(body, at, at + inside.length),
-		});
-		const converting = page.convert();
+		const mark = (words: string, family: 'revision' | 'foreshadowing'): void => {
+			const from = body.indexOf(words);
+			page.marked.push({
+				path: page.path('One'),
+				family,
+				kind: 'replace',
+				from,
+				to: from + words.length,
+				originalText: words,
+				...passageContext(body, from, from + words.length),
+			});
+		};
+		// Across a break that is doubled, into the spaces a paragraph ends in, and clear of both.
+		mark('waited.\nHe', 'revision');
+		mark('came.  ', 'foreshadowing');
+		mark('They', 'foreshadowing');
+		const formatting = page.format();
 		await settle();
 		expect(paragraphs()).toEqual([
-			'modal.lineBreaks.about',
-			'modal.lineBreaks.countOneNote {"count":2,"notes":1}',
-			'modal.lineBreaks.marked',
+			'manuscript.format.about',
+			'modal.format.lead',
+			'modal.format.lineBreaks {"count":2}',
+			'modal.format.spaces {"count":1}',
+			'modal.format.marked',
 			'modal.streamReplace.revisionsOne {"count":1}',
+			'modal.streamReplace.occurrencesOne {"count":1}',
 			'modal.streamReplace.undo',
 		]);
 		button('cancel').click();
-		await converting;
+		await formatting;
 	});
 
 	it('offers only the whole manuscript where the stream stands on no note', async () => {
 		const page = stream({ One: { body: 'First.\nSecond.' } }, { active: null });
-		const converting = page.convert();
+		const formatting = page.format();
 		await settle();
 		expect(scopeList()).toBeNull();
 		button('yes').click();
-		await converting;
+		await formatting;
 		expect(page.saves).toEqual([{ path: page.path('One'), body: 'First.\n\nSecond.' }]);
-		expect(notices).toEqual(['manuscript.lineBreaks.convertedOne {"count":1,"notes":1}']);
+		expect(notices).toEqual(['manuscript.format.doneOne {"notes":1}']);
 	});
 });

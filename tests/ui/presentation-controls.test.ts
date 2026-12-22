@@ -1,7 +1,7 @@
 import { Setting } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 
-import { addStopSlider } from '../../src/ui/presentation-controls';
+import { addRowInfo, addStopSlider } from '../../src/ui/presentation-controls';
 import { CorkboardDom, type CorkboardElement } from '../helpers/corkboard-dom';
 
 /** The fake's controls, as a test moves them. */
@@ -100,5 +100,58 @@ describe('a slider over a list of stops', () => {
 		// A measure between two stops reads as the nearer one.
 		view.handle.sync(300);
 		expect(view.words()).toBe('320 px');
+	});
+});
+
+describe('the button that says what a row does', () => {
+	function told() {
+		const dom = new CorkboardDom();
+		const host = dom.container.createDiv();
+		const setting = new Setting(host as unknown as HTMLElement).setName('One-click formatting');
+		addRowInfo(setting, { label: 'What it does', text: 'Doubles single line breaks.\nRemoves spare blank lines.' });
+		const row: CorkboardElement | null = host.querySelector('.setting-item');
+		const button: CorkboardElement | null = host.querySelector('.snowflake-method-presentation-info');
+		const about: CorkboardElement | null = host.querySelector('.snowflake-method-presentation-info-text');
+		if (row === null || button === null || about === null) throw new Error('the row drew no button');
+		const scrolls = (): number => dom.operations.filter((operation) => operation.kind === 'scroll').length;
+		return { row, button, about, scrolls };
+	}
+
+	it('stands in the row’s name, folded, and names the words it unfolds', () => {
+		const { row, button, about } = told();
+		expect(button.parent?.classes.has('setting-item-name')).toBe(true);
+		expect(button.getAttribute('type')).toBe('button');
+		expect(button.getAttribute('aria-label')).toBe('What it does');
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		// The words wait in a line of the row's own, dressed as a description, which the button points at.
+		// A sentence a line, each line of the words a line of its own.
+		expect(about.children.map((line) => line.textContent)).toEqual([
+			'Doubles single line breaks.',
+			'Removes spare blank lines.',
+		]);
+		expect(about.parent).toBe(row);
+		expect(about.classes.has('setting-item-description')).toBe(true);
+		expect(button.getAttribute('aria-controls')).toBe((about as unknown as { id: string }).id);
+		expect(row.classes.has('snowflake-method-presentation-info-row')).toBe(true);
+		expect(row.classes.has('is-open')).toBe(false);
+	});
+
+	it('unfolds the words on a click and brings them into sight, and folds them on the next', () => {
+		const { row, button, scrolls } = told();
+		button.click();
+		expect(button.getAttribute('aria-expanded')).toBe('true');
+		expect(row.classes.has('is-open')).toBe(true);
+		expect(scrolls()).toBe(1);
+		button.click();
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		expect(row.classes.has('is-open')).toBe(false);
+		// Folding moves nothing.
+		expect(scrolls()).toBe(1);
+	});
+
+	it('gives each row’s words a name of their own', () => {
+		const first = told();
+		const second = told();
+		expect(first.button.getAttribute('aria-controls')).not.toBe(second.button.getAttribute('aria-controls'));
 	});
 });

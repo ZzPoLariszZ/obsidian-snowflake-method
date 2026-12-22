@@ -10237,6 +10237,52 @@ body.snowflake-method-reduce-motion.snowflake-method-focus-app.snowflake-method-
 	width: var(--snowflake-method-presentation-control, 100px);
 }
 
+/* A row that does a thing rather than sets one: its button stands in the
+   column the two lists stand in and at their width, whatever word it says,
+   so the row ends on the line the rows above it end on. */
+.snowflake-method-presentation-row button.snowflake-method-presentation-action {
+	width: var(--snowflake-method-presentation-control, 100px);
+}
+
+/* A row with a button after its name that says what the row does. The
+   words the button unfolds are a line of the row's own, under the name and
+   the control alike: they read at the row's whole measure, and the control
+   stays on the name's line instead of sinking to the middle of a taller
+   row. So the row is a grid of two columns, the control's as wide as the
+   control, and the words span both. Folded, the words take no room at all
+   and the row is as tall as its neighbours. */
+.setting-item.snowflake-method-presentation-info-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.snowflake-method-presentation-info-row .setting-item-name {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+}
+
+/* The button rides on the name's own line, small and quiet until it is
+   wanted, and wears the accent while its words are open. */
+.snowflake-method-presentation-info {
+	--icon-size: var(--icon-s);
+	flex: 0 0 auto;
+	color: var(--text-faint);
+}
+
+.snowflake-method-presentation-info[aria-expanded='true'] {
+	color: var(--text-accent);
+}
+
+.snowflake-method-presentation-info-text {
+	grid-column: 1 / -1;
+	padding-top: var(--size-4-2);
+}
+
+.snowflake-method-presentation-info-row:not(.is-open) .snowflake-method-presentation-info-text {
+	display: none;
+}
+
 /* On the settings page the app leaves a dropdown's own box transparent and
    paints a chevron on a round slab two pixels inside it, so the choice rows
    stopped short of the column the sliders, toggles and swatches beside them

@@ -6909,63 +6909,73 @@ export function confirmStreamReplaceMarked(
 	});
 }
 
-// ---- Converting single line breaks --------------------------------------------
+// ---- One-click formatting ------------------------------------------------------
 
-/** Which notes a conversion of line breaks reaches. */
-export type LineBreakScope = 'note' | 'manuscript';
+/** Which notes one-click formatting reaches. */
+export type FormattingScope = 'note' | 'manuscript';
 
-/** What converting the single line breaks of one scope comes to. */
-export interface LineBreakScopePlan extends MarksLostPrompt {
-	/** The line breaks that would be doubled. */
-	count: number;
-	/** The notes they stand in. */
+/** What formatting one scope comes to. */
+export interface FormattingScopePlan extends MarksLostPrompt {
+	/** The single line breaks that would be doubled. */
+	lineBreaks: number;
+	/** The blank lines that would be taken out from under another. */
+	blankLines: number;
+	/** The places spare spaces would be taken out of. */
+	spaces: number;
+	/** The notes all of these stand in. */
 	notes: number;
 	/** The note being written in: the only one written, one of several, or none of them. */
 	editing: 'only' | 'some' | 'none';
 }
 
 /** Both scopes counted before the dialog opens, so choosing between them is instant. */
-export interface LineBreakConversionPrompt {
+export interface FormattingPrompt {
 	/** The note at hand, or null when the stream stands on none. */
-	note: LineBreakScopePlan | null;
-	manuscript: LineBreakScopePlan;
+	note: FormattingScopePlan | null;
+	manuscript: FormattingScopePlan;
 }
 
+/** Whether a scope holds anything for one-click formatting to change. */
+const formattingChanges = (plan: FormattingScopePlan): boolean =>
+	plan.lineBreaks + plan.blankLines + plan.spaces > 0;
+
 /**
- * Asked before the stream turns single line breaks into paragraph breaks:
- * what that means, where, how many, the marks it breaks, and whether Undo
- * reaches it, the last two as Replace all says them. The count follows the
- * scope chosen, and a scope with nothing to convert cannot be agreed to.
+ * Asked before the stream formats a manuscript's line breaks and spaces:
+ * what that means, where, how much of each kind, the marks it breaks, and
+ * whether Undo reaches it, the last two as Replace all says them. The
+ * counts follow the scope chosen, each kind on a line of its own and only
+ * where there is some of it, and a scope with nothing to format cannot be
+ * agreed to.
  */
-class ConfirmLineBreakConversionModal extends ConfirmModal {
+class ConfirmFormattingModal extends ConfirmModal {
 	private detailEl: HTMLElement | null = null;
 
 	constructor(
 		app: App,
 		t: Translate,
-		private readonly prompt: LineBreakConversionPrompt,
-		private readonly choice: { scope: LineBreakScope },
+		private readonly prompt: FormattingPrompt,
+		private readonly choice: { scope: FormattingScope },
 		onResolve: (confirmed: boolean) => void,
 	) {
-		super(
-			app,
-			t,
-			{ label: t('manuscript.lineBreaks.convert'), style: 'mod-warning' },
-			onResolve,
-		);
-		this.setTitle(t('modal.lineBreaks.title'));
-		this.modalEl.addClass('snowflake-method-line-breaks-modal');
+		super(app, t, { label: t('manuscript.format.run'), style: 'mod-warning' }, onResolve);
+		this.setTitle(t('manuscript.format.name'));
+		this.modalEl.addClass('snowflake-method-formatting-modal');
 	}
 
 	protected renderBody(body: HTMLElement): void {
-		body.createEl('p', { text: this.t('modal.lineBreaks.about') });
+		// A sentence a line, as the panel's own row unfolds them.
+		const about = body.createEl('p');
+		for (const [at, line] of this.t('manuscript.format.about').split('\n').entries()) {
+			if (at > 0) about.createEl('br');
+			about.createSpan({ text: line });
+		}
 		if (this.prompt.note !== null) {
-			choiceRow<LineBreakScope>(
+			choiceRow<FormattingScope>(
 				body,
-				this.t('modal.lineBreaks.scope'),
+				this.t('modal.format.scope'),
 				[
-					{ value: 'note', label: this.t('modal.lineBreaks.scopeNote') },
-					{ value: 'manuscript', label: this.t('modal.lineBreaks.scopeManuscript') },
+					{ value: 'note', label: this.t('modal.format.scopeNote') },
+					{ value: 'manuscript', label: this.t('modal.format.scopeManuscript') },
 				],
 				this.choice.scope,
 				(scope) => {
@@ -6978,40 +6988,42 @@ class ConfirmLineBreakConversionModal extends ConfirmModal {
 		this.renderDetail();
 	}
 
-	private plan(): LineBreakScopePlan {
+	/** The scope in hand, and whether it is the one note or the manuscript. */
+	private plan(): { plan: FormattingScopePlan; whole: boolean } {
 		return this.choice.scope === 'note' && this.prompt.note !== null
-			? this.prompt.note
-			: this.prompt.manuscript;
+			? { plan: this.prompt.note, whole: false }
+			: { plan: this.prompt.manuscript, whole: true };
 	}
 
 	private renderDetail(): void {
 		const detail = this.detailEl;
 		if (detail === null) return;
 		detail.empty();
-		const plan = this.plan();
-		const { count, notes, editing } = plan;
-		this.allowProceed(count > 0);
-		if (count === 0) {
-			detail.createEl('p', { text: this.t('manuscript.lineBreaks.none') });
+		const { plan, whole } = this.plan();
+		const { lineBreaks, blankLines, spaces, notes, editing } = plan;
+		const any = formattingChanges(plan);
+		this.allowProceed(any);
+		if (!any) {
+			detail.createEl('p', { text: this.t('manuscript.format.none') });
 			return;
 		}
-		detail.createEl('p', {
-			text: this.t(
-				count === 1
-					? 'modal.lineBreaks.countOne'
-					: notes === 1
-						? 'modal.lineBreaks.countOneNote'
-						: 'modal.lineBreaks.count',
-				{ count, notes },
-			),
-		});
-		renderMarksLost(detail, this.t, this.t('modal.lineBreaks.marked'), plan);
+		detail.createEl('p', { text: this.t('modal.format.lead') });
+		const list = detail.createEl('ul');
+		const line = (key: string, count: number): void => {
+			if (count > 0) list.createEl('li', { text: this.t(key, { count }) });
+		};
+		line('modal.format.lineBreaks', lineBreaks);
+		line('modal.format.blankLines', blankLines);
+		line('modal.format.spaces', spaces);
+		// One note needs no count of notes: the scope above already says it.
+		if (whole) line('modal.format.notes', notes);
+		renderMarksLost(detail, this.t, this.t('modal.format.marked'), plan);
 		detail.createEl('p', {
 			text: this.t(
 				editing === 'only'
 					? 'modal.streamReplace.undo'
 					: editing === 'some'
-						? 'modal.lineBreaks.undoEditing'
+						? 'modal.format.undoEditing'
 						: notes === 1
 							? 'modal.streamReplace.noUndoOne'
 							: 'modal.streamReplaceAll.noUndo',
@@ -7021,20 +7033,20 @@ class ConfirmLineBreakConversionModal extends ConfirmModal {
 }
 
 /**
- * The scope the author agreed to convert, or null when they declined. The
- * dialog opens on the note at hand where it has line breaks to convert, and
- * on the whole manuscript otherwise.
+ * The scope the author agreed to format, or null when they declined. The
+ * dialog opens on the note at hand where it has something to format, and on
+ * the whole manuscript otherwise.
  */
-export function confirmLineBreakConversion(
+export function confirmOneClickFormatting(
 	app: App,
 	t: Translate,
-	prompt: LineBreakConversionPrompt,
-): Promise<LineBreakScope | null> {
+	prompt: FormattingPrompt,
+): Promise<FormattingScope | null> {
 	return new Promise((resolve) => {
-		const choice: { scope: LineBreakScope } = {
-			scope: prompt.note !== null && prompt.note.count > 0 ? 'note' : 'manuscript',
+		const choice: { scope: FormattingScope } = {
+			scope: prompt.note !== null && formattingChanges(prompt.note) ? 'note' : 'manuscript',
 		};
-		new ConfirmLineBreakConversionModal(app, t, prompt, choice, (confirmed) => {
+		new ConfirmFormattingModal(app, t, prompt, choice, (confirmed) => {
 			resolve(confirmed ? choice.scope : null);
 		}).open();
 	});

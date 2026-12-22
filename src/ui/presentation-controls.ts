@@ -1,4 +1,5 @@
 import {
+	setIcon,
 	setTooltip,
 	type App,
 	type ColorComponent,
@@ -502,6 +503,55 @@ export function addChoicePicker<T extends string>(
 			}
 		},
 	};
+}
+
+export interface RowInfoSpec {
+	/** Names the button, for a screen reader and for the hint a pointer raises. */
+	label: string;
+	/** What the row does, a sentence to a line: each line of the words is drawn as one. */
+	text: string;
+}
+
+let rowInfoCount = 0;
+
+/**
+ * A button after a row's name that says what the row does: a click unfolds
+ * the words under the row, and another folds them away. For a row whose
+ * name cannot say it all, in a panel that keeps every row to one line, and
+ * a click rather than a hover, which a finger does not have. The words are
+ * a line of the row's own, under its name and its control alike, so they
+ * have the row's whole measure and the control stays where it stood. They
+ * are dressed as the app dresses a description, and the row is scrolled
+ * into sight when they open under the foot of a panel.
+ */
+export function addRowInfo(setting: Setting, spec: RowInfoSpec): void {
+	const row = setting.settingEl;
+	row.addClass('snowflake-method-presentation-info-row');
+	rowInfoCount += 1;
+	const about = row.createDiv({
+		cls: 'setting-item-description snowflake-method-presentation-info-text',
+	});
+	// A sentence a line, as the words are written.
+	for (const line of spec.text.split('\n')) about.createDiv({ text: line });
+	about.id = `snowflake-method-row-info-${String(rowInfoCount)}`;
+	const button = setting.nameEl.createEl('button', {
+		cls: 'clickable-icon snowflake-method-presentation-info',
+		attr: {
+			type: 'button',
+			'aria-label': spec.label,
+			'aria-expanded': 'false',
+			'aria-controls': about.id,
+		},
+	});
+	setIcon(button, 'info');
+	setTooltip(button, spec.label);
+	button.addEventListener('click', () => {
+		const open = button.getAttribute('aria-expanded') !== 'true';
+		button.setAttribute('aria-expanded', open ? 'true' : 'false');
+		row.toggleClass('is-open', open);
+		// The row, not the words alone: its foot comes into sight with them.
+		if (open) row.scrollIntoView({ block: 'nearest' });
+	});
 }
 
 export interface ToggleSpec {

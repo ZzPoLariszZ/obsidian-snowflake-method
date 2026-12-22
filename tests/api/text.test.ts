@@ -256,8 +256,8 @@ describe('single line breaks made into paragraph breaks', () => {
 		return bodyOf(reply.body);
 	};
 	/** A chapter as a plain text file has it: a line a paragraph, with a list and a line of verse that keep theirs. */
-	const PASTED = '# Chapter 1\nThe clock stopped at midnight.\nNobody wound it.\n\n- one\n- two\n\nA line of verse,  \nand its second.\n';
-	const SPACED = '# Chapter 1\nThe clock stopped at midnight.\n\nNobody wound it.\n\n- one\n- two\n\nA line of verse,  \nand its second.\n';
+	const PASTED = '# Chapter 1\nThe clock stopped at midnight.\nNobody wound it.\n\n- one\n- two\n\nA line of verse,\\\nand its second.\n';
+	const SPACED = '# Chapter 1\nThe clock stopped at midnight.\n\nNobody wound it.\n\n- one\n- two\n\nA line of verse,\\\nand its second.\n';
 	const pasted = async (golden: Golden, path: string, body: string): Promise<void> => {
 		const standing = await golden.host.projects.manuscript.readSegment(path);
 		await golden.host.projects.manuscript.writeSegment(path, body, standing.revision);

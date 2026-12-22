@@ -1826,6 +1826,9 @@ describe('every interface language', () => {
 			// Two sentences beside a button: a line each where both fit, and
 			// run on where a language's words are too long for that.
 			'localApi.bridge.obsidian.off',
+			// Two sentences under a row of a narrow panel: a line each in the
+			// two languages whose sentences fit one, and run on in the rest.
+			'manuscript.format.about',
 		]);
 		for (const [locale, table] of Object.entries(locales)) {
 			if (locale === 'zh-CN') continue;
@@ -1999,6 +2002,24 @@ describe('the screen recording’s words', () => {
 			'Obsidian’s own command line interface is switched off.\nSwitch it on in Obsidian’s general settings.',
 		);
 		expect(zhCN['localApi.bridge.obsidian.off']).toBe('Obsidian 自己的命令行界面尚未开启。\n请在 Obsidian 设置的“关于”中开启它。');
+	});
+
+	it('says what one-click formatting does in two sentences, a line each in English and Simplified Chinese alone', () => {
+		// The author's own rule. The two languages whose sentences each fit a
+		// line of the panel's row break between them. The other six run the
+		// two on, and wrap where their own words do.
+		const broken = Object.entries(locales)
+			.filter(([, table]) => table['manuscript.format.about'].includes('\n'))
+			.map(([locale]) => locale);
+		expect(broken.sort()).toEqual(['en', 'zh-CN']);
+		expect(en['manuscript.format.about']).toBe(
+			'Turns single line breaks into paragraph breaks.\nTrims extra lines and spaces between paragraphs.',
+		);
+		expect(zhCN['manuscript.format.about']).toBe('把单个换行变成段落之间的空行。\n删除段落之间多余的空行和空格。');
+		for (const [locale, table] of Object.entries(locales)) {
+			const sentences = table['manuscript.format.about'].split(/[.。]\s*/u).filter((part) => part.length > 0);
+			expect(sentences, locale).toHaveLength(2);
+		}
 	});
 
 	it('writes the guide in Chinese as it was asked for', () => {

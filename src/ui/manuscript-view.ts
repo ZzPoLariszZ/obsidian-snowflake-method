@@ -68,7 +68,7 @@ import {
 	type WritingCountMode,
 	revealSpan,
 } from '../domain';
-import { lineBreakReplacements } from '../editor';
+import { oneClickFormatting, type FormattingTally, type OneClickFormatting } from '../editor';
 import type { RevisionOutcome } from '../services';
 import { pluginWrittenRanges } from '../templates';
 import {
@@ -119,10 +119,10 @@ import {
 } from './revision-cards';
 import { projectedIndexAt } from './prose-projection';
 import {
-	confirmLineBreakConversion,
+	confirmOneClickFormatting,
 	confirmStreamReplaceAll,
 	confirmStreamReplaceMarked,
-	type LineBreakScopePlan,
+	type FormattingScopePlan,
 } from './modals';
 import { addExportEntries, addSelectionMakers } from './selection-menu';
 import {
@@ -1702,12 +1702,12 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 			recentFonts: () => this.host.manuscriptWindowSettings().recentFonts,
 			enterParagraph: () => this.host.manuscriptWindowSettings().enterParagraph,
 			setEnterParagraph: (on) => this.host.setManuscriptEnterParagraph(on),
-			// A manuscript that may not be written has nothing to convert.
+			// A manuscript that may not be written has nothing to format.
 			...(this.model?.readOnly === true
 				? {}
 				: {
-						convertLineBreaks: () => {
-							void this.convertLineBreaks().catch((error: unknown) => {
+						oneClickFormat: () => {
+							void this.formatInOneClick().catch((error: unknown) => {
 								this.showError(error);
 							});
 						},
@@ -2171,8 +2171,8 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	}
 
 	/**
-	 * Makes a set of replacements in one note: a find bar's, or the line
-	 * break conversion's. The note being written in takes them in its
+	 * Makes a set of replacements in one note: a find bar's, or one-click
+	 * formatting's. The note being written in takes them in its
 	 * editor, as one edit Undo takes back; any other note is read afresh,
 	 * written once, and put back on the page where it stands there. Typing
 	 * not yet saved is saved first, so no note is written from behind what
@@ -2251,8 +2251,10 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	}
 
 	/**
-	 * Turns single line breaks into paragraph breaks, in the note at hand
-	 * or in the whole manuscript, as the author chooses in the dialog.
+	 * Formats line breaks and spaces in one go, in the note at hand or in
+	 * the whole manuscript, as the author chooses in the dialog: single line
+	 * breaks made paragraph breaks, blank lines in a row brought down to
+	 * one, spare spaces taken out.
 	 *
 	 * Both scopes are counted first, from the text each note holds now, so
 	 * the dialog can say what either choice comes to and switch between
@@ -2261,20 +2263,20 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	 * back, every other note is read afresh and saved once. A note that may
 	 * not be written is passed over, in the count as in the writing.
 	 */
-	private async convertLineBreaks(): Promise<void> {
+	private async formatInOneClick(): Promise<void> {
 		const model = this.model;
 		if (model === null || model.readOnly) return;
 		await this.flushPendingSave();
-		const changesIn = (text: string): TextReplacement[] =>
-			lineBreakReplacements(text, pluginWrittenRanges(text, 'draft'));
+		const formattingOf = (text: string): OneClickFormatting =>
+			oneClickFormatting(text, pluginWrittenRanges(text, 'draft'));
 		const marked = new Map<string, MarkedPassage[]>();
 		for (const passage of await this.markedPassages().catch(() => [])) {
 			const kept = marked.get(passage.path);
 			if (kept === undefined) marked.set(passage.path, [passage]);
 			else kept.push(passage);
 		}
-		/** What converting one note comes to: its line breaks, and the marks they break. */
-		type Found = MarksLost & { count: number };
+		/** What formatting one note comes to: its changes by kind, and the marks they break. */
+		type Found = MarksLost & FormattingTally;
 		const found = new Map<string, Found>();
 		for (const segment of model.segments) {
 			const entry = this.mounted.get(segment.path);
@@ -2288,23 +2290,23 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 					if (read.readOnly) continue;
 					text = read.body;
 				} catch {
-					// A note that will not read is one this cannot convert.
+					// A note that will not read is one this cannot format.
 					continue;
 				}
 			}
-			const changes = changesIn(text);
+			const { changes, tally } = formattingOf(text);
 			if (changes.length === 0) continue;
 			found.set(segment.path, {
-				count: changes.length,
+				...tally,
 				...marksLost(text, marked.get(segment.path) ?? [], changes),
 			});
 		}
 		if (found.size === 0) {
-			new Notice(this.t('manuscript.lineBreaks.none'));
+			new Notice(this.t('manuscript.format.none'));
 			return;
 		}
 		const editing = this.editingPath;
-		const planOf = (paths: readonly string[]): LineBreakScopePlan => {
+		const planOf = (paths: readonly string[]): FormattingScopePlan => {
 			const reached = paths.filter((path) => found.has(path));
 			const sum = (pick: (entry: Found) => number): number =>
 				reached.reduce((total, path) => {
@@ -2313,7 +2315,9 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 				}, 0);
 			const written = editing !== null && reached.includes(editing);
 			return {
-				count: sum((entry) => entry.count),
+				lineBreaks: sum((entry) => entry.lineBreaks),
+				blankLines: sum((entry) => entry.blankLines),
+				spaces: sum((entry) => entry.spaces),
 				notes: reached.length,
 				revisions: sum((entry) => entry.revisions),
 				occurrences: sum((entry) => entry.occurrences),
@@ -2321,34 +2325,25 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 			};
 		};
 		const here = editing ?? this.activePath;
-		const scope = await confirmLineBreakConversion(this.app, this.t, {
+		const scope = await confirmOneClickFormatting(this.app, this.t, {
 			note: here === null ? null : planOf([here]),
 			manuscript: planOf([...found.keys()]),
 		});
 		if (scope === null) return;
 		const paths = scope === 'note' ? (here === null ? [] : [here]) : [...found.keys()];
-		let count = 0;
 		let notes = 0;
 		for (const path of paths) {
-			const done = await this.rewriteNote(path, changesIn);
+			const done = await this.rewriteNote(path, (text) => formattingOf(text).changes);
 			if (done === null || done.count === 0) continue;
-			count += done.count;
 			notes += 1;
 		}
-		if (count === 0) return;
+		if (notes === 0) return;
 		// An open find bar counts the manuscript as it now reads.
 		void this.search.reconcile().catch((error: unknown) => {
 			this.showError(error);
 		});
 		new Notice(
-			this.t(
-				count === 1
-					? 'manuscript.lineBreaks.convertedOne'
-					: notes === 1
-						? 'manuscript.lineBreaks.convertedOneNote'
-						: 'manuscript.lineBreaks.converted',
-				{ count, notes },
-			),
+			this.t(notes === 1 ? 'manuscript.format.doneOne' : 'manuscript.format.done', { notes }),
 		);
 	}
 

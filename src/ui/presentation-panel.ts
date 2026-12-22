@@ -20,6 +20,7 @@ import { numberFormat } from '../i18n/numbers';
 import {
 	addChoicePicker,
 	addFontFamilyPicker,
+	addRowInfo,
 	addStopSlider,
 	addTintSwatches,
 	addToggleControl,
@@ -54,12 +55,12 @@ export interface PresentationPanelDeps {
 	 */
 	guides?: boolean;
 	/**
-	 * Turns a manuscript's single line breaks into paragraph breaks, after
-	 * asking. The stream offers it under the Enter row, which is the same
-	 * question asked of the text already written; a note of the app's own
-	 * hands nothing in, and the row is left out.
+	 * Formats a manuscript's line breaks and spaces in one go, after asking.
+	 * The stream offers it under the Enter row, which asks the same of the
+	 * text still to be written; a note of the app's own hands nothing in,
+	 * and the row is left out.
 	 */
-	convertLineBreaks?: () => void;
+	oneClickFormat?: () => void;
 	/** Told when the panel has gone, by whichever route it went. */
 	onClose: (how: PanelCloseReason) => void;
 }
@@ -266,17 +267,25 @@ export function openPresentationPanel(
 			},
 		},
 	);
-	const convert = deps.convertLineBreaks;
-	if (convert !== undefined) {
-		const breaks = row(t('manuscript.lineBreaks.name'));
-		breaks.settingEl.addClass('snowflake-method-presentation-row');
-		breaks.addButton((button) => {
-			button.setButtonText(t('manuscript.lineBreaks.convert')).onClick(() => {
+	const format = deps.oneClickFormat;
+	if (format !== undefined) {
+		const formatting = row(t('manuscript.format.name'));
+		formatting.settingEl.addClass('snowflake-method-presentation-row');
+		// The name says what the button is for and not what it does to the
+		// text, which the button after the name unfolds.
+		addRowInfo(formatting, {
+			label: t('manuscript.format.info'),
+			text: t('manuscript.format.about'),
+		});
+		formatting.addButton((button) => {
+			// As wide as the pickers above it, in the column they stand in.
+			button.buttonEl.addClass('snowflake-method-presentation-action');
+			button.setButtonText(t('manuscript.format.run')).onClick(() => {
 				// The question is asked in a dialog of its own, which takes the
 				// keyboard: the panel goes as a click elsewhere takes it, so no
 				// editor is handed the focus under the dialog.
 				close('pointer');
-				convert();
+				format();
 			});
 		});
 	}

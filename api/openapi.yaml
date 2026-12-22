@@ -3831,8 +3831,8 @@ paths:
         Only a break between two lines of prose is doubled. A list, a quote,
         a table, a code block, a math block, a comment and raw HTML keep
         theirs, as does what the plugin itself wrote into a note. So does a
-        break written on purpose: under a line that ends in two spaces, a
-        backslash or `<br>`, and above a line indented as code.
+        break written on purpose: under a line that ends in a backslash or
+        `<br>`, and above a line indented as code.
 
         Each note is changed as `replaceInProject` changes one, and left the
         same way: a note the author typed into in that very moment, one whose

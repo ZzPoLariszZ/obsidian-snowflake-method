@@ -203,7 +203,7 @@ import {
 	type ManagedSectionEditorContext,
 	type ManagedSectionEditorIdentity,
 	type ManagedSectionEditorStrings,
-	lineBreakReplacements,
+	oneClickFormatting,
 	paragraphBreakWhen,
 	paragraphLinesWhen,
 	refreshParagraphLines,
@@ -6121,7 +6121,11 @@ export default class SnowflakeMethodPlugin
 			derivedTaskSources: (project) => this.deriveTaskSources(project),
 			analysisConfig: (project) => this.analysisConfigFor(project),
 			mentionSources: (project) => this.listWikilinkTargets(project.projectFile),
-			singleLineBreaks: (body) => lineBreakReplacements(body, pluginWrittenRanges(body, 'draft')),
+			// The line breaks alone, which are the edits that put something in.
+			singleLineBreaks: (body) =>
+				oneClickFormatting(body, pluginWrittenRanges(body, 'draft')).changes.filter(
+					(change) => change.insert !== '',
+				),
 			frequencyFilters: async (project) => ({
 				stopwords: this.frequencyStopwords(project.locale),
 				names: await this.entityExclusionTerms(project),
