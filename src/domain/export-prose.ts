@@ -434,6 +434,8 @@ export function joinChapters(
 /**
  * The name of one note's file in a folder export: its place in the manuscript
  * first, zero-padded so the folder lists in reading order, then its name.
+ * Four digits at the least, so a manuscript that grows past a thousand notes
+ * keeps the names it was exported under before.
  */
 export function exportFileName(
 	index: number,
@@ -441,6 +443,6 @@ export function exportFileName(
 	title: string,
 	format: ExportFormat,
 ): string {
-	const width = Math.max(3, String(count).length);
+	const width = Math.max(4, String(count).length);
 	return `${String(index + 1).padStart(width, '0')} ${title}.${format}`;
 }

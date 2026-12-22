@@ -76,10 +76,10 @@ describe("ManuscriptExportService", () => {
     );
     await service.exporter.write(plan);
     expect(plan.targets.map((target) => target.path)).toEqual([
-      "Out/Novel/001 Draft.md",
-      "Out/Novel/002 Two.md",
+      "Out/Novel/0001 Draft.md",
+      "Out/Novel/0002 Two.md",
     ]);
-    expect(fakeVault.contents.get("Out/Novel/001 Draft.md")).toBe(
+    expect(fakeVault.contents.get("Out/Novel/0001 Draft.md")).toBe(
       "One\n\nFirst bold words.\n",
     );
   });
@@ -259,8 +259,8 @@ describe("ManuscriptExportService", () => {
       { ...options, folder: "/", layout: "folder" },
     );
     expect(plan.targets.map((target) => target.path)).toEqual([
-      "Novel/001 Draft.txt",
-      "Novel/002 Two.txt",
+      "Novel/0001 Draft.txt",
+      "Novel/0002 Two.txt",
     ]);
     expect(
       (await service.exporter.plan(project, { kind: "segment", path: empty }, options))
@@ -432,12 +432,12 @@ describe("ManuscriptExportService, dressed formats", () => {
       { ...options, layout: "folder" },
     );
     expect(plan.targets.map((target) => target.path)).toEqual([
-      "Out/Novel/001 Draft.docx",
-      "Out/Novel/002 Two.docx",
+      "Out/Novel/0001 Draft.docx",
+      "Out/Novel/0002 Two.docx",
     ]);
     await service.exporter.write(plan);
-    expect(written("Out/Novel/001 Draft.docx")).toBe("word 1");
-    expect(written("Out/Novel/002 Two.docx")).toBe("word 2");
+    expect(written("Out/Novel/0001 Draft.docx")).toBe("word 1");
+    expect(written("Out/Novel/0002 Two.docx")).toBe("word 2");
     expect(drawn.map((document) => document.notes.map((note) => note.title))).toEqual([
       ["Draft"],
       ["Two"],
@@ -551,8 +551,8 @@ describe("ManuscriptExportService, dressed formats", () => {
 
     const each = await service.exporter.plan(project, { kind: "manuscript" }, { ...paged, layout: "folder" });
     expect(each.targets.map((target) => target.path)).toEqual([
-      "Out/Novel/001 Draft.pdf",
-      "Out/Novel/002 Two.pdf",
+      "Out/Novel/0001 Draft.pdf",
+      "Out/Novel/0002 Two.pdf",
     ]);
     const note = await service.exporter.plan(project, { kind: "segment", path: DRAFT }, paged);
     expect(note.targets.map((target) => target.path)).toEqual(["Out/Novel/Draft.pdf"]);
@@ -699,9 +699,9 @@ describe("ManuscriptExportService, dressed formats", () => {
     for (const layout of ["single", "folder"] as const) {
       const plan = await service.exporter.plan(project, { kind: "manuscript" }, { ...pictured, layout });
       expect(plan.targets.map((target) => target.path), layout).toEqual([
-        "Out/Novel/001 Draft.png",
-        "Out/Novel/002 Two - 1.png",
-        "Out/Novel/002 Two - 2.png",
+        "Out/Novel/0001 Draft.png",
+        "Out/Novel/0002 Two - 1.png",
+        "Out/Novel/0002 Two - 2.png",
       ]);
     }
     // A picture holds one note: the note with nothing to say is counted for none.
@@ -715,12 +715,12 @@ describe("ManuscriptExportService, dressed formats", () => {
     expect(counted.map((document) => document.separator)).toEqual(["blank", "blank", "blank", "blank"]);
     const plan = await service.exporter.plan(project, { kind: "manuscript" }, pictured);
     expect(await service.exporter.write(plan)).toEqual([
-      "Out/Novel/001 Draft.png",
-      "Out/Novel/002 Two - 1.png",
-      "Out/Novel/002 Two - 2.png",
+      "Out/Novel/0001 Draft.png",
+      "Out/Novel/0002 Two - 1.png",
+      "Out/Novel/0002 Two - 2.png",
     ]);
     expect(pictures).toEqual(["Draft 1/1", "Two 1/2", "Two 2/2"]);
-    expect(written("Out/Novel/002 Two - 2.png")).toBe("picture Two 2 of 2");
+    expect(written("Out/Novel/0002 Two - 2.png")).toBe("picture Two 2 of 2");
   });
 
   it("says which of a note's pictures stand already", async () => {

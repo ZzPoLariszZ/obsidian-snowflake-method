@@ -252,8 +252,9 @@ describe('joining notes into one file', () => {
 
 describe('naming the files', () => {
 	it('puts the note in reading order ahead of its name, padded to the manuscript', () => {
-		expect(exportFileName(0, 12, '第一章', 'md')).toBe('001 第一章.md');
+		expect(exportFileName(0, 12, '第一章', 'md')).toBe('0001 第一章.md');
 		expect(exportFileName(9, 1500, 'x', 'txt')).toBe('0010 x.txt');
+		expect(exportFileName(9, 12000, 'x', 'txt')).toBe('00010 x.txt');
 	});
 
 	it('knows its options', () => {
