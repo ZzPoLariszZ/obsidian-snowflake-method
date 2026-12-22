@@ -357,6 +357,8 @@ export const en = {
 	'settings.exportPaperSize.letter': 'Letter (8.5 × 11 in)',
 	'settings.exportPaperSize.a5': 'A5 (148 × 210 mm)',
 	'settings.exportPaperSize.b5': 'B5 (182 × 257 mm)',
+	'settings.exportSplitImages.name': 'Split long images',
+	'settings.exportSplitImages.desc': 'Cut a long note into several images.',
 	'settings.exportIndent.name': 'Preserve first-line indentation',
 	'settings.exportIndent.desc': 'Keep first-line indentation to paragraphs.',
 	'settings.exportParagraphSpacing.name': 'Preserve extra paragraph spacing',
@@ -367,7 +369,8 @@ export const en = {
 		'Export the manuscript as one file or as one file per note.',
 	'settings.exportManuscriptLayout.single': 'One file',
 	'settings.exportManuscriptLayout.folder': 'One file per note',
-	'settings.exportManuscriptLayout.images':
+	'settings.exportManuscriptLayout.images': 'Each note becomes one image.',
+	'settings.exportManuscriptLayout.imagesSplit':
 		'Each note becomes one image, or several where it is long.',
 	'settings.exportNumberFiles.name': 'Add numbering prefixes',
 	'settings.exportNumberFiles.desc':

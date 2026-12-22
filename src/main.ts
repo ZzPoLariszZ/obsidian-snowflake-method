@@ -172,6 +172,7 @@ import {
 	OBS_DOWNLOAD_PAGE,
 	sanitizeLocalApiPreferences,
 	type LocalApiPreferences,
+	IMAGE_FILE_LIMITS,
 	IMAGE_LIMITS,
 	PAPER_SHEETS,
 	docxFile,
@@ -236,6 +237,7 @@ import {
 	ExportIntoManuscriptError,
 	ExportOverSourceError,
 	deflateRaw,
+	pngSqueezer,
 	projectExportRoot,
 	type ManuscriptExportOptions,
 	type RichExportPort,
@@ -9722,6 +9724,7 @@ export default class SnowflakeMethodPlugin
 			separator: this.settings.exportChapterSeparator,
 			paper: this.settings.exportPaperSize,
 			numbered: this.settings.exportNumberFiles,
+			splitImages: this.settings.exportSplitImages,
 		};
 	}
 
@@ -9740,8 +9743,9 @@ export default class SnowflakeMethodPlugin
 	 * What draws the dressed formats for the export service. A PDF is
 	 * printed by the desktop's own shell, asked for at each export, so a
 	 * device that has none answers that it cannot. A picture is drawn in
-	 * the main window's own page, on any device, no larger than that
-	 * device's canvas can hold.
+	 * the main window's own page, on any device: on one canvas where that
+	 * device's canvas can hold it, and a strip at a time where it cannot,
+	 * its file written by hand and squeezed by the platform's own stream.
 	 */
 	private richExportPort(): RichExportPort {
 		const print =
@@ -9770,6 +9774,9 @@ export default class SnowflakeMethodPlugin
 				doc: () => this.app.workspace.containerEl.doc,
 				look: () => this.exportLook(),
 				limits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),
+				file: () =>
+					isMobileDevice() ? IMAGE_FILE_LIMITS.mobile : IMAGE_FILE_LIMITS.desktop,
+				squeezer: pngSqueezer,
 			}),
 		};
 	}

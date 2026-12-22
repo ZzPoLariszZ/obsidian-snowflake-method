@@ -1,7 +1,8 @@
 /**
- * An image export's pure parts: how large a picture may be on each kind of
- * device, where a note too tall for one picture is cut, what its files are
- * called, and how a line of text is taken apart for a canvas to draw.
+ * An image export's pure parts: how large a canvas and a picture's file may
+ * be on each kind of device, where a note too tall for one picture is cut,
+ * what its files are called, and how a line of text is taken apart for a
+ * canvas to draw.
  *
  * A picture is drawn by hand. The note is laid out in the page, out of
  * sight, and asked where each of its words fell, and the words are then
@@ -38,6 +39,46 @@ export const IMAGE_LIMITS: Readonly<Record<'desktop' | 'mobile', ImageLimits>> =
 	desktop: { side: 16_000, area: 64_000_000 },
 	mobile: { side: 8_000, area: 16_000_000 },
 };
+
+/**
+ * What one picture's file may hold where it is written a strip at a time
+ * and no canvas has to hold it whole. A Mac's own programs open a picture
+ * of two hundred thousand pixels a side and none of one pixel more, though
+ * the file is sound, so a picture stops there. Its area is held to what
+ * was seen to open, with room to spare.
+ *
+ * A phone's stops much sooner. The file is held whole in the page's memory
+ * and then again as text on its way to the device's store, and a page that
+ * asks for too much there is closed without a word.
+ */
+export const IMAGE_FILE_LIMITS: Readonly<Record<'desktop' | 'mobile', ImageLimits>> = {
+	desktop: { side: 200_000, area: 500_000_000 },
+	mobile: { side: 200_000, area: 128_000_000 },
+};
+
+/** How tall a strip of such a picture is drawn, in canvas pixels. */
+export const IMAGE_STRIP = 2048;
+
+/**
+ * How many rows of canvas are kept spare above a strip and below it, drawn
+ * on and never read. A canvas softens a letter's edge a shade differently
+ * in its own last row, where the letter runs off it, so no row that is
+ * read is one of those.
+ */
+export const IMAGE_STRIP_GUARD = 8;
+
+/**
+ * How far from its baseline a letter's ink may stand, in ems of its size.
+ * A strip draws every word whose baseline lies no farther than this from
+ * it, so a letter a strip's edge runs through is drawn in both, each with
+ * its own part.
+ */
+export const IMAGE_REACH_EM = 4;
+
+/** Whether a canvas so wide and so tall, in canvas pixels, is one a device's can be. */
+export function imageFits(limits: ImageLimits, width: number, height: number): boolean {
+	return width <= limits.side && height <= limits.side && width * height <= limits.area;
+}
 
 /** The border around the text, in CSS pixels, for text of a size. */
 export function imageMargin(fontSize: number): number {

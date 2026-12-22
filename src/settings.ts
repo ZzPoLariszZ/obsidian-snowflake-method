@@ -277,6 +277,8 @@ export interface SnowflakeSettings {
 	exportManuscriptLayout: ExportLayout;
 	/** Begin each file of a manuscript exported one file per note with its note's place. */
 	exportNumberFiles: boolean;
+	/** Cut a note too tall for one canvas into several pictures, and not keep it as one tall one. */
+	exportSplitImages: boolean;
 	/** What stands between two notes in a single exported file. */
 	exportChapterSeparator: ExportSeparator;
 	/** The line being written held at the middle of the page. */
@@ -482,6 +484,7 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	exportParagraphSpacing: false,
 	exportManuscriptLayout: 'single',
 	exportNumberFiles: true,
+	exportSplitImages: false,
 	exportChapterSeparator: 'blank',
 	manuscriptTypewriter: true,
 	manuscriptAutoPairBrackets: true,
@@ -598,6 +601,7 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'exportParagraphSpacing',
 	'exportManuscriptLayout',
 	'exportNumberFiles',
+	'exportSplitImages',
 	'exportChapterSeparator',
 	'manuscriptTypewriter',
 	'manuscriptAutoPairBrackets',
@@ -891,6 +895,10 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 			typeof raw.exportNumberFiles === 'boolean'
 				? raw.exportNumberFiles
 				: DEFAULT_SETTINGS.exportNumberFiles,
+		exportSplitImages:
+			typeof raw.exportSplitImages === 'boolean'
+				? raw.exportSplitImages
+				: DEFAULT_SETTINGS.exportSplitImages,
 		// A new page is kept only beside a format that has pages.
 		exportChapterSeparator: isExportSeparator(raw.exportChapterSeparator)
 			? separatorFor(exportFormat, raw.exportChapterSeparator)
@@ -2597,6 +2605,20 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							},
 						},
 					},
+					// A picture has no paper. What it has to choose is how a
+					// note too long for one canvas goes out: as one tall
+					// picture, or cut into several. Every export of pictures
+					// reads it, the whole manuscript and one note alike.
+					{
+						name: this.t('settings.exportSplitImages.name'),
+						desc: this.t('settings.exportSplitImages.desc'),
+						visible: () => this.owner.settings.exportFormat === 'png',
+						control: {
+							type: 'toggle',
+							key: 'exportSplitImages',
+							defaultValue: DEFAULT_SETTINGS.exportSplitImages,
+						},
+					},
 					{
 						name: this.t('settings.exportIndent.name'),
 						desc: this.lines('settings.exportIndent.desc'),
@@ -2639,10 +2661,19 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 					},
 					// A picture holds one note, so there the layout is said and
 					// not asked. The choice made for the other formats is kept.
+					// It is said as the row above has long notes go out: one
+					// picture each, or several for a long one.
 					{
 						name: this.t('settings.exportManuscriptLayout.name'),
 						desc: this.t('settings.exportManuscriptLayout.images'),
-						visible: () => !this.exportLayoutIsChosen(),
+						visible: () =>
+							!this.exportLayoutIsChosen() && !this.owner.settings.exportSplitImages,
+					},
+					{
+						name: this.t('settings.exportManuscriptLayout.name'),
+						desc: this.t('settings.exportManuscriptLayout.imagesSplit'),
+						visible: () =>
+							!this.exportLayoutIsChosen() && this.owner.settings.exportSplitImages,
 					},
 					// Only files that stand side by side in a folder are told
 					// apart by a number, so the row stands only where each note
@@ -4124,6 +4155,13 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 				break;
 			case 'exportNumberFiles':
 				if (typeof value === 'boolean') this.owner.settings.exportNumberFiles = value;
+				break;
+			case 'exportSplitImages':
+				if (typeof value === 'boolean') {
+					this.owner.settings.exportSplitImages = value;
+					// The line that says the layout follows it at once.
+					this.update();
+				}
 				break;
 			case 'exportChapterSeparator':
 				if (isExportSeparator(value)) {

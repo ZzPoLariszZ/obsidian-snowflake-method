@@ -64,11 +64,15 @@ describe('what the plugin hangs on the app as it starts', () => {
 		// The margin is said in inches, as the print reads it, from the paper the sheet was cut for.
 		expect(main).toContain('PAPER_SHEETS[paper].margin / 25.4,');
 		// A picture is drawn in the main window's page under the look every
-		// dressed file wears, no larger than this device's canvas holds: a
-		// phone's engine answers a canvas too large with an empty one.
+		// dressed file wears, on a canvas no larger than this device's holds:
+		// a phone's engine answers a canvas too large with an empty one. A
+		// taller picture is written a strip at a time, to no more than one
+		// file may hold on this device, and squeezed by the platform's stream.
 		expect(main).toContain(
-			'\t\t\timages: imageDrawer({\n\t\t\t\tdoc: () => this.app.workspace.containerEl.doc,\n\t\t\t\tlook: () => this.exportLook(),\n\t\t\t\tlimits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),\n\t\t\t}),',
+			'\t\t\timages: imageDrawer({\n\t\t\t\tdoc: () => this.app.workspace.containerEl.doc,\n\t\t\t\tlook: () => this.exportLook(),\n\t\t\t\tlimits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),\n\t\t\t\tfile: () =>\n\t\t\t\t\tisMobileDevice() ? IMAGE_FILE_LIMITS.mobile : IMAGE_FILE_LIMITS.desktop,\n\t\t\t\tsqueezer: pngSqueezer,\n\t\t\t}),',
 		);
+		// The author's choice to cut a long note goes with every export.
+		expect(main).toContain('\t\t\tsplitImages: this.settings.exportSplitImages,');
 		// The pictures are counted while the files are planned, so a page
 		// that cannot lay a note out is said, and not thrown at nobody.
 		expect(main).toContain(

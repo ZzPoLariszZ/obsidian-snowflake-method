@@ -1,13 +1,17 @@
 import {
 	IMAGE_GROUND,
 	IMAGE_INK,
+	IMAGE_REACH_EM,
 	IMAGE_SCALE,
+	IMAGE_STRIP,
+	IMAGE_STRIP_GUARD,
 	STRETCH_SLACK,
 	cutImageRows,
 	dressedLead,
 	drawUnits,
 	exportLanguageTag,
 	graphemeSpans,
+	imageFits,
 	imageMargin,
 	imageRoom,
 	imageRows,
@@ -18,6 +22,8 @@ import {
 	onOneLine,
 	ownBox,
 	pictureSpan,
+	pngFile,
+	pngRows,
 	stretchBefore,
 	trimmedShift,
 	type DrawUnit,
@@ -27,6 +33,7 @@ import {
 	type ImageBlock,
 	type ImageBox,
 	type ImageLimits,
+	type PngSqueezer,
 	type StandsBefore,
 } from '../domain';
 
@@ -63,9 +70,18 @@ import {
  *   pixels, so on the second a word may stand up to a pixel from where
  *   the page has it.
  *
- * A note taller than one canvas can hold is cut into several pictures
- * between two paragraphs. How many is told from the lines alone, which is
- * quick, so the files can be named before anything is drawn.
+ * A note is one picture however long it is. One a canvas can hold is
+ * drawn on a canvas and made a file by the page. A taller one is drawn a
+ * strip at a time on a canvas of an ordinary size, and its file is written
+ * by hand from the strips, each drawn from the same places on the same
+ * whole pixels, so no seam shows where two of them meet.
+ *
+ * Where the author would sooner have several pictures than one tall one,
+ * and on a device with nothing to write such a file with, a note taller
+ * than a canvas is cut between two paragraphs. So is one past what a
+ * picture's file may hold at all. How many pictures a note makes is told
+ * from the lines alone, which is quick, so the files can be named before
+ * anything is drawn.
  */
 
 const ROOT = 'snowflake-method-export-image';
@@ -74,12 +90,16 @@ const PROPERTY = '--snowflake-method-image-';
 /** How long the fonts a sheet asks for are waited on before it is measured as it stands. */
 const FONT_WAIT_MS = 3000;
 
-/** What draws a document as pictures. */
+/**
+ * What draws a document as pictures. `split` says a note too tall for a
+ * canvas is cut into several, and not kept as one tall picture. The two
+ * calls for one document are told the same.
+ */
 export interface ImageDrawer {
 	/** How many pictures the document takes. */
-	count(document: ExportDocument): Promise<number>;
+	count(document: ExportDocument, split: boolean): Promise<number>;
 	/** One of them, by its place, of as many as `count` said. */
-	draw(document: ExportDocument, index: number, count: number): Promise<ArrayBuffer>;
+	draw(document: ExportDocument, index: number, count: number, split: boolean): Promise<ArrayBuffer>;
 }
 
 export interface ImageDrawerDeps {
@@ -89,6 +109,14 @@ export interface ImageDrawerDeps {
 	look: () => ExportLook;
 	/** What a canvas can hold on this device. */
 	limits: () => ImageLimits;
+	/** What one picture's file may hold on this device, where a note is kept whole. */
+	file: () => ImageLimits;
+	/**
+	 * Opens what squeezes a picture written a strip at a time, or answers
+	 * null where this device has nothing that does. No picture is then
+	 * taller than a canvas.
+	 */
+	squeezer: () => PngSqueezer | null;
 }
 
 /** A length as the styles say it, to a thousandth of a pixel. */
@@ -140,6 +168,8 @@ interface Layout {
 	/** The picture's width and the border around its text, in CSS pixels. */
 	width: number;
 	margin: number;
+	/** How far from its baseline anything drawn may stand, in CSS pixels. */
+	reach: number;
 	pieces: Piece[];
 }
 
@@ -612,12 +642,14 @@ async function layOut(
 		if (rows.length === 0) throw new Error('The note could not be laid out.');
 		const margin = imageMargin(look.fontSize);
 		const width = look.width + 2 * margin;
+		const largest = Math.max(look.fontSize, ...look.headings.map((level) => level.fontSize));
+		const reach = Math.ceil(largest * IMAGE_REACH_EM);
 		const starts = cutImageRows(rows, imageRoom(limits, width, margin));
 		const pieces = starts.map((start, index): Piece => {
 			const last = (starts[index + 1] ?? rows.length) - 1;
 			return { ...pictureSpan(rows[start]?.top ?? 0, rows[last]?.bottom ?? 0), strokes: [] };
 		});
-		if (!drawn) return { width, margin, pieces };
+		if (!drawn) return { width, margin, reach, pieces };
 		const pen = root.createEl('canvas').getContext('2d');
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
 		const faces = measureFaces(root, look, specs, range, pen);
@@ -628,7 +660,7 @@ async function layOut(
 			const strokes = strokesOf(placed[at] ?? [], !block.heading, look.justify, faces, pen, alone);
 			for (const stroke of strokes) pieceAt(pieces, stroke.y)?.strokes.push(stroke);
 		});
-		return { width, margin, pieces };
+		return { width, margin, reach, pieces };
 	} finally {
 		root.remove();
 	}
@@ -649,6 +681,14 @@ function pieceAt(pieces: readonly Piece[], y: number): Piece | undefined {
 	return nearest;
 }
 
+/** How large one picture is, in canvas pixels. */
+function pieceSize(layout: Layout, piece: Piece): { width: number; height: number } {
+	return {
+		width: Math.round(layout.width * IMAGE_SCALE),
+		height: Math.round((piece.bottom - piece.top + 2 * layout.margin) * IMAGE_SCALE),
+	};
+}
+
 /** One picture drawn and made a file. */
 async function drawPiece(
 	doc: Document,
@@ -659,8 +699,9 @@ async function drawPiece(
 	const host = standRoot(doc, document);
 	try {
 		const canvas = host.createEl('canvas');
-		canvas.width = Math.round(layout.width * IMAGE_SCALE);
-		canvas.height = Math.round((piece.bottom - piece.top + 2 * layout.margin) * IMAGE_SCALE);
+		const size = pieceSize(layout, piece);
+		canvas.width = size.width;
+		canvas.height = size.height;
 		const pen = canvas.getContext('2d');
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
 		pen.fillStyle = IMAGE_GROUND;
@@ -695,24 +736,121 @@ async function drawPiece(
 }
 
 /**
+ * One picture taller than a canvas, drawn a strip at a time and made a
+ * file by hand. One canvas of an ordinary size is drawn on again for each
+ * strip and read, and what it shows is handed on to be squeezed before the
+ * next is drawn, so no more than a strip is ever held as pixels.
+ *
+ * Every word is drawn from the place and on the whole pixel it would have
+ * in one picture, the strip's own top taken away, and a word near a
+ * strip's edge is drawn in both. The canvas is a few rows taller than the
+ * strip above and below, and those rows are drawn on and not read, so no
+ * letter is read from where it ran off a canvas. So the strips meet
+ * without a seam.
+ */
+async function drawTall(
+	doc: Document,
+	document: ExportDocument,
+	layout: Layout,
+	piece: Piece,
+	squeezer: PngSqueezer,
+): Promise<ArrayBuffer> {
+	const host = standRoot(doc, document);
+	const canvas = host.createEl('canvas');
+	try {
+		const { width, height } = pieceSize(layout, piece);
+		canvas.width = width;
+		canvas.height = Math.min(IMAGE_STRIP, height) + 2 * IMAGE_STRIP_GUARD;
+		// Read after every strip, so the canvas is kept where reading is quick.
+		const pen = canvas.getContext('2d', { willReadFrequently: true });
+		if (pen === null) throw new Error('This page has no canvas to draw on.');
+		// Each word with the row of the picture its baseline is drawn on, top
+		// to bottom. A page sets every baseline on a whole pixel, as one
+		// picture does, and a strip begins on one, so a baseline is on a
+		// whole pixel of every strip that draws it.
+		const words = piece.strokes
+			.map((stroke) => ({
+				stroke,
+				row: Math.round((layout.margin + stroke.y - piece.top) * IMAGE_SCALE),
+			}))
+			.sort((a, b) => a.row - b.row);
+		const reach = layout.reach * IMAGE_SCALE;
+		let first = 0;
+		let font = '';
+		for (let top = 0; top < height; top += IMAGE_STRIP) {
+			const tall = Math.min(IMAGE_STRIP, height - top);
+			pen.setTransform(1, 0, 0, 1, 0, 0);
+			pen.fillStyle = IMAGE_GROUND;
+			pen.fillRect(0, 0, canvas.width, canvas.height);
+			// The strip's own top row stands under the spare rows.
+			pen.setTransform(IMAGE_SCALE, 0, 0, IMAGE_SCALE, 0, IMAGE_STRIP_GUARD);
+			pen.fillStyle = IMAGE_INK;
+			pen.textBaseline = 'alphabetic';
+			pen.textAlign = 'left';
+			while (first < words.length && (words[first]?.row ?? 0) < top - reach) first += 1;
+			for (let at = first; at < words.length; at += 1) {
+				const word = words[at];
+				if (word === undefined || word.row > top + tall + reach) break;
+				if (word.stroke.font !== font) {
+					font = word.stroke.font;
+					pen.font = font;
+				}
+				pen.fillText(
+					word.stroke.text,
+					layout.margin + word.stroke.x,
+					(word.row - top) / IMAGE_SCALE,
+				);
+			}
+			const shown = pen.getImageData(0, IMAGE_STRIP_GUARD, width, tall);
+			await squeezer.write(pngRows(shown.data, width, tall));
+		}
+		return pngFile(width, height, await squeezer.finish()).buffer;
+	} catch (error) {
+		squeezer.cancel();
+		throw error;
+	} finally {
+		// A phone counts every canvas against one small store until its size is given back.
+		canvas.width = 0;
+		canvas.height = 0;
+		host.remove();
+	}
+}
+
+/**
  * What draws documents as pictures in a page. A document's pictures are
  * drawn one after another, so the last document laid out is kept until its
  * last picture is drawn, and a note is measured once however many it makes.
  */
 export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
-	let held: { source: ExportDocument; layout: Layout } | null = null;
+	let held: { source: ExportDocument; split: boolean; layout: Layout } | null = null;
+	// Whether this device can write a picture a strip at a time. Asked once,
+	// of the very thing that would do it, and what was opened to ask is
+	// given up unused.
+	let strips: boolean | null = null;
+	const canStrip = (): boolean => {
+		if (strips === null) {
+			const asked = deps.squeezer();
+			asked?.cancel();
+			strips = asked !== null;
+		}
+		return strips;
+	};
+	/** What one picture may hold: a file's worth where a note is kept whole, and a canvas's where it is cut. */
+	const room = (split: boolean): ImageLimits =>
+		split || !canStrip() ? deps.limits() : deps.file();
 	return {
-		async count(document) {
-			const layout = await layOut(deps.doc(), document, deps.look(), deps.limits(), false);
+		async count(document, split) {
+			const layout = await layOut(deps.doc(), document, deps.look(), room(split), false);
 			return layout.pieces.length;
 		},
-		async draw(document, index, count) {
+		async draw(document, index, count, split) {
 			const doc = deps.doc();
-			if (held?.source !== document) {
+			if (held?.source !== document || held.split !== split) {
 				held = null;
 				held = {
 					source: document,
-					layout: await layOut(doc, document, deps.look(), deps.limits(), true),
+					split,
+					layout: await layOut(doc, document, deps.look(), room(split), true),
 				};
 			}
 			const { layout } = held;
@@ -725,7 +863,15 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 				held = null;
 				throw new Error('The note no longer fits the pictures planned for it.');
 			}
-			return drawPiece(doc, document, layout, piece);
+			// A picture cut to a canvas is drawn on one, and so is a whole
+			// note that fits one. Only a taller one is written in strips.
+			const size = pieceSize(layout, piece);
+			if (split || imageFits(deps.limits(), size.width, size.height)) {
+				return drawPiece(doc, document, layout, piece);
+			}
+			const squeezer = deps.squeezer();
+			if (squeezer === null) throw new Error('The picture could not be made a file.');
+			return drawTall(doc, document, layout, piece, squeezer);
 		},
 	};
 }

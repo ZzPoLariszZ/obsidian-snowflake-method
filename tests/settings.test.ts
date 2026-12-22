@@ -1014,6 +1014,8 @@ describe('export settings', () => {
 		expect(DEFAULT_SETTINGS.exportChapterSeparator).toBe('blank');
 		// A note a file is numbered by its place until the author says otherwise.
 		expect(DEFAULT_SETTINGS.exportNumberFiles).toBe(true);
+		// And a note is one picture however long, until the author would have it cut.
+		expect(DEFAULT_SETTINGS.exportSplitImages).toBe(false);
 	});
 
 	it('keeps known choices and falls back from anything else', () => {
@@ -1025,8 +1027,10 @@ describe('export settings', () => {
 			exportManuscriptLayout: 'folder',
 			exportChapterSeparator: 'asterisks',
 			exportNumberFiles: false,
+			exportSplitImages: true,
 		});
 		expect(kept.exportNumberFiles).toBe(false);
+		expect(kept.exportSplitImages).toBe(true);
 		expect(kept.exportFolder).toBe('Out');
 		expect(kept.exportFormat).toBe('md');
 		expect(kept.exportIndent).toBe(false);
@@ -1041,8 +1045,10 @@ describe('export settings', () => {
 			exportChapterSeparator: 'title',
 			exportIndent: 'yes',
 			exportNumberFiles: 'no',
+			exportSplitImages: 'yes',
 		});
 		expect(fallen.exportNumberFiles).toBe(true);
+		expect(fallen.exportSplitImages).toBe(false);
 		expect(fallen.exportFolder).toBe('');
 		expect(fallen.exportFormat).toBe('txt');
 		expect(fallen.exportPaperSize).toBe('a4');
@@ -1220,6 +1226,9 @@ describe('export settings', () => {
 			'Export folder',
 			'Export format',
 			'Typography',
+			// Where a format with pages chooses its paper, a picture chooses
+			// how a long note goes out.
+			'Split long images',
 			'Whole manuscript',
 			'Layout',
 			// Its pictures stand side by side, so they are numbered unless that is switched off.
@@ -1232,8 +1241,19 @@ describe('export settings', () => {
 				.filter((row) => row.name === 'Layout')
 				.filter((row) => (typeof row.visible === 'function' ? row.visible() : row.visible !== false));
 		expect(layouts().map((row) => [row.control?.key, row.desc])).toEqual([
+			[undefined, 'Each note becomes one image.'],
+		]);
+		// A long note cut into several, the layout says so too.
+		expect(settings.exportSplitImages).toBe(false);
+		await tab.setControlValue('exportSplitImages', true);
+		expect(settings.exportSplitImages).toBe(true);
+		expect(layouts().map((row) => [row.control?.key, row.desc])).toEqual([
 			[undefined, 'Each note becomes one image, or several where it is long.'],
 		]);
+		await tab.setControlValue('exportSplitImages', 'yes');
+		expect(settings.exportSplitImages).toBe(true);
+		await tab.setControlValue('exportSplitImages', false);
+		expect(layouts().map((row) => row.desc)).toEqual(['Each note becomes one image.']);
 		// The layout the other formats were given is kept, and comes back with them.
 		expect(settings.exportManuscriptLayout).toBe('single');
 		await tab.setControlValue('exportFormat', 'pdf');
@@ -1241,6 +1261,8 @@ describe('export settings', () => {
 		expect(shown()).toContain('Between notes');
 		// One file has no other beside it to be numbered against.
 		expect(shown()).not.toContain('Add numbering prefixes');
+		// And only a picture has anything to be cut.
+		expect(shown()).not.toContain('Split long images');
 
 		// A note a file has nothing between notes, and a number before each name unless it is switched off.
 		await tab.setControlValue('exportManuscriptLayout', 'folder');
@@ -1270,11 +1292,14 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			'Paper size',
+			'Split long images',
 			'Preserve first-line indentation',
 			'Preserve extra paragraph spacing',
 			'Whole manuscript',
 			'Layout',
-			// Said, where a picture has nothing to choose.
+			// Said, where a picture has nothing to choose: once for a note
+			// kept whole, and once for a long note cut.
+			'Layout',
 			'Layout',
 			'Add numbering prefixes',
 			'Between notes',

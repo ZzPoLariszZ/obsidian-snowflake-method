@@ -10,8 +10,9 @@ import {
 	type ExportLook,
 	type ExportRun,
 	type ImageLimits,
+	type PngSqueezer,
 } from '../../src/domain';
-import { imageDrawer, type ImageDrawer } from '../../src/ui/export-image';
+import { imageDrawer } from '../../src/ui/export-image';
 import styles from '../../styles.css?raw';
 import { installObsidianDom } from '../helpers/obsidian-dom';
 
@@ -147,6 +148,11 @@ class FakePen {
 	readonly ground: string[] = [];
 	readonly scales: number[][] = [];
 	readonly strokes: Drawn[] = [];
+	/** How the pen was last set to draw, as the six numbers a canvas is told. */
+	readonly transforms: number[][] = [];
+	/** Each time the canvas was read: from which row, how much of it, and the words drawn since its ground was last laid. */
+	readonly reads: { top: number; width: number; height: number; strokes: Drawn[] }[] = [];
+	private fresh: Drawn[] = [];
 	private face = '10px sans-serif';
 
 	get font(): string {
@@ -164,15 +170,56 @@ class FakePen {
 
 	fillRect(x: number, y: number, width: number, height: number): void {
 		this.ground.push(`${this.fillStyle} ${String(x)},${String(y)} ${String(width)}x${String(height)}`);
+		this.fresh = [];
 	}
 
 	scale(x: number, y: number): void {
 		this.scales.push([x, y]);
 	}
 
-	fillText(text: string, x: number, y: number): void {
-		this.strokes.push({ text, x, y, font: this.face, ink: this.fillStyle });
+	setTransform(...values: number[]): void {
+		this.transforms.push(values);
 	}
+
+	fillText(text: string, x: number, y: number): void {
+		const drawn = { text, x, y, font: this.face, ink: this.fillStyle };
+		this.strokes.push(drawn);
+		this.fresh.push(drawn);
+	}
+
+	/** Every pixel read says which reading it was: all ones the first time, all twos the second. */
+	getImageData(x: number, y: number, width: number, height: number): { data: Uint8ClampedArray } {
+		this.reads.push({ top: y, width, height, strokes: this.fresh });
+		return { data: new Uint8ClampedArray(width * height * 4).fill(this.reads.length) };
+	}
+}
+
+/** One thing this device opened to squeeze a picture with: the rows it was handed, and how it ended. */
+interface Squeezed {
+	rows: Uint8Array[];
+	ended: 'open' | 'finished' | 'given up';
+}
+
+/** The drawer as a test asks it: cut or whole as the test has `split` standing. */
+interface Asked {
+	count(note: ExportDocument): Promise<number>;
+	draw(note: ExportDocument, index: number, count: number): Promise<ArrayBuffer>;
+}
+
+/** A file read as a reader does: its size as its header says it, and what each chunk of rows holds. */
+function readPicture(file: ArrayBuffer): { width: number; height: number; rows: Uint8Array[] } {
+	const bytes = new Uint8Array(file);
+	const view = new DataView(file);
+	expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+	const rows: Uint8Array[] = [];
+	let at = 8;
+	while (at < bytes.length) {
+		const length = view.getUint32(at);
+		const name = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+		if (name === 'IDAT') rows.push(bytes.subarray(at + 8, at + 8 + length));
+		at += 12 + length;
+	}
+	return { width: view.getUint32(16), height: view.getUint32(20), rows };
 }
 
 /** One picture as it was made a file: the canvas's size then, and what had been drawn on it. */
@@ -231,7 +278,16 @@ describe('drawing a document as pictures', () => {
 	} | null;
 	let look: ExportLook;
 	let limits: ImageLimits;
-	let drawer: ImageDrawer;
+	/** What one picture's file may hold, and whether the author would have a long note cut. */
+	let file: ImageLimits;
+	let split: boolean;
+	/** Whether this device has anything to squeeze a picture with, and everything it opened to. */
+	let squeezes: boolean;
+	let squeezers: Squeezed[];
+	/** Every pen the page gave, and what each canvas was asked for one with. */
+	let given: FakePen[];
+	let askedFor: unknown[][];
+	let drawer: Asked;
 
 	/** Limits that leave the text of one picture so many CSS pixels of room. */
 	const roomFor = (room: number): ImageLimits => ({
@@ -276,7 +332,41 @@ describe('drawing a document as pictures', () => {
 			italic: at === 1,
 		}));
 		limits = roomFor(10_000);
-		drawer = imageDrawer({ doc: () => window.document, look: () => look, limits: () => limits });
+		file = roomFor(1_000_000);
+		split = false;
+		squeezes = true;
+		squeezers = [];
+		given = [];
+		askedFor = [];
+		const pictures = imageDrawer({
+			doc: () => window.document,
+			look: () => look,
+			limits: () => limits,
+			file: () => file,
+			squeezer: (): PngSqueezer | null => {
+				if (!squeezes) return null;
+				const mine: Squeezed = { rows: [], ended: 'open' };
+				squeezers.push(mine);
+				return {
+					write: (rows) => {
+						mine.rows.push(rows);
+						return Promise.resolve();
+					},
+					// Nothing is squeezed here: what went in comes out, so a file can be read for it.
+					finish: () => {
+						mine.ended = 'finished';
+						return Promise.resolve(mine.rows);
+					},
+					cancel: () => {
+						mine.ended = 'given up';
+					},
+				};
+			},
+		});
+		drawer = {
+			count: (note) => pictures.count(note, split),
+			draw: (note, index, count) => pictures.draw(note, index, count, split),
+		};
 
 		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
 			this: HTMLElement,
@@ -365,10 +455,16 @@ describe('drawing a document as pictures', () => {
 		});
 		vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
 			this: HTMLCanvasElement,
+			...how: unknown[]
 		) {
 			if (!canvasWorks) return null;
-			const pen = pens.get(this) ?? new FakePen();
-			pens.set(this, pen);
+			askedFor.push(how);
+			let pen = pens.get(this);
+			if (pen === undefined) {
+				pen = new FakePen();
+				pens.set(this, pen);
+				given.push(pen);
+			}
 			return pen as unknown as CanvasRenderingContext2D;
 		} as never);
 		(window.HTMLCanvasElement.prototype as { toBlob: unknown }).toBlob = function (
@@ -681,7 +777,7 @@ describe('drawing a document as pictures', () => {
 		expect(seen?.properties['--snowflake-method-image-align']).toBe('start');
 	});
 
-	it('cuts a note too tall for one picture between two paragraphs, and draws each stretch from its own top', async () => {
+	it('cuts a note too tall for one canvas between two paragraphs where the author would have it cut, and draws each stretch from its own top', async () => {
 		// Three paragraphs of three lines: sixty each, ten apart.
 		const note = document([
 			paragraph('一二三四五六七八九十一二三四五六七八九十一二三四五'),
@@ -689,6 +785,7 @@ describe('drawing a document as pictures', () => {
 			paragraph('子丑寅卯辰巳午未申酉子丑寅卯辰巳午未申酉子丑寅卯辰'),
 		]);
 		limits = roomFor(140);
+		split = true;
 		expect(await drawer.count(note)).toBe(2);
 		const before = asked;
 		const files = [await drawer.draw(note, 0, 2), await drawer.draw(note, 1, 2)];
@@ -706,6 +803,141 @@ describe('drawing a document as pictures', () => {
 		await drawer.count(note);
 		expect(once).toBeGreaterThan(75);
 		expect(once).toBeLessThan(75 + 20);
+		// A picture cut to a canvas is drawn on one: nothing was opened to squeeze with.
+		expect(squeezers).toEqual([]);
+	});
+
+	/** So many paragraphs of three lines, sixty tall each and ten apart. */
+	const paragraphs = (count: number): ExportBlock[] =>
+		Array.from({ length: count }, () => paragraph('一二三四五六七八九十一二三四五六七八九十一二三四五'));
+
+	it('keeps a note taller than a canvas in one picture, drawn a strip at a time and written by hand', async () => {
+		// Fifteen paragraphs stand 1040 tall: with the border, 2240 pixels
+		// of the canvas, which is one strip of 2048 and one of 192.
+		const note = document(paragraphs(15));
+		limits = roomFor(140);
+		expect(await drawer.count(note)).toBe(1);
+		const picture = readPicture(await drawer.draw(note, 0, 1));
+		// No canvas was made a file by the page.
+		expect(made).toEqual([]);
+		expect([picture.width, picture.height]).toEqual([360, 2240]);
+		const pen = given.find((each) => each.reads.length > 0);
+		expect(pen?.reads.map((read) => [read.width, read.height])).toEqual([
+			[360, 2048],
+			[360, 192],
+		]);
+		// The canvas is one that is quick to read, and a strip tall with
+		// eight spare rows above it and below, which are never read.
+		expect(askedFor).toContainEqual(['2d', { willReadFrequently: true }]);
+		expect(pen?.ground).toEqual(['#ffffff 0,0 360x2064', '#ffffff 0,0 360x2064']);
+		expect(pen?.reads.map((read) => read.top)).toEqual([8, 8]);
+		// The ground is laid pixel for pixel, and the words at two to one,
+		// from under the spare rows.
+		expect(pen?.transforms).toEqual([
+			[1, 0, 0, 1, 0, 0],
+			[2, 0, 0, 2, 0, 8],
+			[1, 0, 0, 1, 0, 0],
+			[2, 0, 0, 2, 0, 8],
+		]);
+		const drawn = (read: number): string[] =>
+			(pen?.reads[read]?.strokes ?? []).map((stroke) => `${stroke.text}@${String(stroke.x)},${String(stroke.y)}`);
+		// The first strip draws from the picture's top, as one canvas would.
+		expect(drawn(0).slice(0, 2)).toEqual(['一@40,54', '二@50,54']);
+		// A baseline stands at 54, 74 and 94 in each paragraph, seventy
+		// further down in the next. The second strip begins 1024 down, and
+		// draws every word no more than 104 above it: the last line of the
+		// thirteenth paragraph, at 934, and the two paragraphs after it.
+		expect(drawn(1)).toHaveLength(5 + 25 + 25);
+		expect(drawn(1)[0]).toBe('一@40,-90');
+		expect(drawn(1)[5]).toBe('一@40,-60');
+		expect(drawn(1)[30]).toBe('一@40,10');
+		expect(drawn(1)[54]).toBe('五@80,50');
+		// Every word above the strip's reach is left out of it.
+		expect(drawn(1).every((stroke) => Number(stroke.split(',')[1]) >= -104)).toBe(true);
+		// Each strip went to be squeezed as it was read, a row a line of
+		// the canvas: a nought, and three bytes for each pixel.
+		const mine = squeezers.find((each) => each.ended === 'finished');
+		expect(mine?.rows.map((rows) => rows.length)).toEqual([2048 * 1081, 192 * 1081]);
+		expect(picture.rows.map((rows) => rows.length)).toEqual([2048 * 1081, 192 * 1081]);
+		expect([...(picture.rows[0]?.subarray(0, 4) ?? [])]).toEqual([0, 1, 1, 1]);
+		expect([...(picture.rows[1]?.subarray(1081, 1085) ?? [])]).toEqual([0, 2, 2, 2]);
+	});
+
+	it('asks once whether this device can write a tall picture, and gives up what it opened to ask', async () => {
+		const note = document(paragraphs(15));
+		limits = roomFor(140);
+		await drawer.count(note);
+		await drawer.count(note);
+		expect(squeezers.map((each) => each.ended)).toEqual(['given up']);
+		await drawer.draw(note, 0, 1);
+		expect(squeezers.map((each) => each.ended)).toEqual(['given up', 'finished']);
+	});
+
+	it('draws a whole note a canvas can hold on a canvas, as the page makes a file of it', async () => {
+		const note = document(paragraphs(3));
+		expect(await drawer.count(note)).toBe(1);
+		expect(await text(await drawer.draw(note, 0, 1))).toBe('image/png 1');
+		expect(made.map((picture) => picture.height)).toEqual([(200 + 80) * 2]);
+		expect(given.every((pen) => pen.reads.length === 0)).toBe(true);
+	});
+
+	it('cuts a note too tall for a canvas on a device with nothing to write a tall picture with', async () => {
+		const note = document(paragraphs(3));
+		limits = roomFor(140);
+		squeezes = false;
+		expect(await drawer.count(note)).toBe(2);
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		expect(made.map((picture) => picture.height)).toEqual([(130 + 80) * 2, (60 + 80) * 2]);
+	});
+
+	it('cuts even a whole note past what one file may hold, and writes each stretch from its own top', async () => {
+		// Room for ten paragraphs, 690 tall, and not for an eleventh.
+		const note = document(paragraphs(15));
+		limits = roomFor(140);
+		file = roomFor(700);
+		expect(await drawer.count(note)).toBe(2);
+		const ranges = vi.spyOn(window.document, 'createRange');
+		const files = [await drawer.draw(note, 0, 2), await drawer.draw(note, 1, 2)].map(readPicture);
+		expect(files.map((each) => [each.width, each.height])).toEqual([
+			[360, (690 + 80) * 2],
+			[360, (340 + 80) * 2],
+		]);
+		expect(made).toEqual([]);
+		// Laid out once for both, and each begins under its own border.
+		expect(ranges).toHaveBeenCalledTimes(1);
+		const tops = given
+			.filter((pen) => pen.reads.length > 0)
+			.map((pen) => pen.reads[0]?.strokes[0])
+			.map((stroke) => `${stroke?.text ?? ''}@${String(stroke?.x)},${String(stroke?.y)}`);
+		expect(tops).toEqual(['一@40,54', '一@40,54']);
+	});
+
+	it('gives up what it was squeezing with, and leaves nothing behind, where a strip cannot be read or squeezed', async () => {
+		const note = document(paragraphs(15));
+		limits = roomFor(140);
+		const reading = vi.spyOn(FakePen.prototype, 'getImageData').mockImplementation(() => {
+			throw new Error('this canvas cannot be read');
+		});
+		await expect(drawer.draw(note, 0, 1)).rejects.toThrow('cannot be read');
+		expect(squeezers.map((each) => each.ended)).toEqual(['given up', 'given up']);
+		reading.mockRestore();
+		// The note is let go of, and drawn whole the next time it is asked for.
+		const again = readPicture(await drawer.draw(note, 0, 1));
+		expect(again.height).toBe(2240);
+		expect(squeezers.map((each) => each.ended)).toEqual(['given up', 'given up', 'finished']);
+	});
+
+	it('lays a note out again where it is asked for whole after it was asked for cut', async () => {
+		const note = document(paragraphs(3));
+		limits = roomFor(140);
+		split = true;
+		expect(await drawer.count(note)).toBe(2);
+		await drawer.draw(note, 0, 2);
+		split = false;
+		expect(await drawer.count(note)).toBe(1);
+		// The layout kept for the second of two pictures is no layout of the one.
+		expect(readPicture(await drawer.draw(note, 0, 1)).height).toBe((200 + 80) * 2);
 	});
 
 	it('lays a note out again only when another has been drawn since, or its last picture has', async () => {
@@ -714,6 +946,7 @@ describe('drawing a document as pictures', () => {
 			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
 		]);
 		limits = roomFor(100);
+		split = true;
 		expect(await drawer.count(note)).toBe(2);
 		const ranges = vi.spyOn(window.document, 'createRange');
 		await drawer.draw(note, 0, 2);
@@ -735,6 +968,7 @@ describe('drawing a document as pictures', () => {
 			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
 		]);
 		limits = roomFor(100);
+		split = true;
 		expect(await drawer.count(note)).toBe(2);
 		// The look moved while the author was being asked about the files.
 		limits = roomFor(10_000);

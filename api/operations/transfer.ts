@@ -249,6 +249,7 @@ export const transferOperations: OperationGroup = {
 			paragraphSpacing: typeof body['paragraphSpacing'] === 'boolean' ? body['paragraphSpacing'] : settings.paragraphSpacing,
 			paper: typeof body['paper'] === 'string' ? (body['paper'] as ExportPaper) : settings.paper,
 			numbered: typeof body['numbered'] === 'boolean' ? body['numbered'] : settings.numbered,
+			splitImages: settings.splitImages,
 		};
 		const segments = await context.host.projects.manuscript.listSegmentsFromFiles(project);
 		const scope: ManuscriptExportScope =

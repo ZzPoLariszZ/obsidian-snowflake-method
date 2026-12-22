@@ -50,6 +50,12 @@ export interface ManuscriptExportOptions {
    * the name it has when the note is exported on its own.
    */
   numbered: boolean;
+  /**
+   * Whether a note too tall for one canvas is cut into several pictures.
+   * Without it a note is one picture however long, up to what one file may
+   * hold. The other formats have nothing to cut.
+   */
+  splitImages: boolean;
 }
 
 /**
@@ -87,15 +93,21 @@ export interface DrawnExportTarget extends ExportTargetPlace {
 export type ManuscriptExportTarget = PlainExportTarget | DrawnExportTarget;
 
 /**
- * What draws one document as pictures. A document too tall for one picture
- * is cut into several, and how many is asked before any is drawn, so each
- * can be given its file's name first.
+ * What draws one document as pictures. A document is one picture, or
+ * several where it is cut, and how many is asked before any is drawn, so
+ * each can be given its file's name first. `split` says a document too tall
+ * for one canvas is cut, and both calls for a document are told the same.
  */
 export interface ImageExportPort {
   /** How many pictures the document takes. Never none. */
-  count(document: ExportDocument): Promise<number>;
+  count(document: ExportDocument, split: boolean): Promise<number>;
   /** One of them, by its place, of as many as `count` answered. */
-  draw(document: ExportDocument, index: number, count: number): Promise<ArrayBuffer>;
+  draw(
+    document: ExportDocument,
+    index: number,
+    count: number,
+    split: boolean,
+  ): Promise<ArrayBuffer>;
 }
 
 /**
@@ -303,8 +315,8 @@ export class ManuscriptExportService {
    * and a note on its own or a passage has nothing between notes to say.
    *
    * Pictures differ in two things. A picture holds one note, so the whole
-   * manuscript is always a picture or more for each note. And a note too
-   * tall for one picture is several files, its name numbered in each.
+   * manuscript is always a picture or more for each note. And a note cut
+   * into several pictures is several files, its name numbered in each.
    */
   private async planDressed(
     project: ProjectRef | null,
@@ -329,9 +341,10 @@ export class ManuscriptExportService {
       if (draw.kind === "file") {
         return [target(pathOf(name), () => draw.render(document))];
       }
-      const count = await draw.images.count(document);
+      const split = options.splitImages;
+      const count = await draw.images.count(document, split);
       return imagePieceNames(name, count).map((piece, index) =>
-        target(pathOf(piece), () => draw.images.draw(document, index, count)),
+        target(pathOf(piece), () => draw.images.draw(document, index, count, split)),
       );
     };
     // The words say how they are set where no project's language does.
