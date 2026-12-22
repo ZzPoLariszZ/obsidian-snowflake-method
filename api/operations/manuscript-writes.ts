@@ -267,11 +267,18 @@ export const manuscriptWriteOperations: OperationGroup = {
 		// editor is closed: words the note does not say are refused with the author writing where they were.
 		const standing = await held(context, call, segment.path, others);
 		const offset = cutOf(standing.body, body['at']);
-		await context.host.releaseNotes([segment.path, ...others]);
 		const manuscript = context.host.projects.manuscript;
+		// Where the call does not say, the new note takes its name as a heading where the plugin's own naming
+		// form would open with the tick on. Read from the same text the place was found in.
+		const heading = typeof body['heading'] === 'boolean' ? body['heading'] : (await manuscript.splitNaming(segment.path, offset)).on;
+		await context.host.releaseNotes([segment.path, ...others]);
 		// Cut in that text or not at all: the service is told which version the place was found in, and
 		// refuses a note that has moved on from it, by the words an editor wrote as it closed among others.
-		const cut = await manuscript.splitSegmentAt(project, segment.path, offset, title, renames, { ...NOT_THE_AUTHOR, expectedRevision: standing.revision });
+		const cut = await manuscript.splitSegmentAt(project, segment.path, offset, title, renames, {
+			...NOT_THE_AUTHOR,
+			expectedRevision: standing.revision,
+			heading,
+		});
 		const { project: after } = await context.loadProject(projectId);
 		const told = await tellManuscriptNote(context, after, cut.path);
 		const head = await manuscript.readSegment(segment.path);
@@ -297,13 +304,19 @@ export const manuscriptWriteOperations: OperationGroup = {
 		}
 		writable(segment);
 		writable(later);
-		const renames = call.body === undefined || renumbers(bodyOf(call)) ? removing(context, segments, index + 1) : [];
+		const sent: Sent = call.body === undefined ? {} : bodyOf(call);
+		const renames = renumbers(sent) ? removing(context, segments, index + 1) : [];
 		renamable(context, renames[0]?.path);
 		await ready(context, call, segment.path, [later.path, ...renames.map((rename) => rename.path)]);
+		// Where the call does not say, the later note's opening heading goes where the plugin's own dialog
+		// would open with the tick on: where it still says that note's name. Read once the author's last
+		// words are in the note.
+		const dropHeading =
+			typeof sent['removeHeading'] === 'boolean' ? sent['removeHeading'] : (await context.host.projects.manuscript.mergeNaming(later.path)).matches;
 		// A merge writes no word of its own. It moves the author's words from one note into another, and is told
 		// to the plugin as the author's own merging is: the note that takes them gains what the note that goes
 		// loses. Told as a stranger's write, the one would count as words lost and the other as nothing gained.
-		const merged = await context.host.projects.mergeManuscriptSegments(project, segment.path, renames);
+		const merged = await context.host.projects.mergeManuscriptSegments(project, segment.path, renames, { dropHeading });
 		const told = await tellManuscriptNote(context, merged.project, segment.path);
 		return {
 			status: 200,

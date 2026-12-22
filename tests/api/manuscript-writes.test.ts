@@ -261,10 +261,35 @@ describe('a manuscript note, split', () => {
 			{ body: { at: { offset: CHAPTER_ONE.indexOf('The clock') } }, ifMatch: '*' },
 		);
 		expect([reply.status, faults(reply)]).toEqual([201, []]);
-		expect(noteOf(reply)).toMatchObject({ relativePath: SECOND, title: 'Chapter 2', body: 'The clock stopped at midnight.\n' });
+		// The note cut still opens under its own name, so the new note is given its name the same way.
+		expect(noteOf(reply)).toMatchObject({ relativePath: SECOND, title: 'Chapter 2', body: '# Chapter 2\n\nThe clock stopped at midnight.\n' });
 		expect(bodyOf(reply.body)['renumbered']).toEqual([{ from: SECOND, to: THIRD }]);
 		expect((await read(golden, FIRST))['body']).toBe('# Chapter 1\n');
 		expect((await read(golden, THIRD))['body']).toBe(CHAPTER_TWO);
+	});
+
+	it('gives the new note its name as its first heading where it is told to, and none where it is told not to', async () => {
+		const split = async (golden: Golden, notePath: string, body: Body): Promise<Body> => {
+			const reply = await golden.call('splitManuscriptNote', { projectId: golden.project.id, notePath }, { body, ifMatch: '*' });
+			expect([reply.status, faults(reply)], JSON.stringify(body)).toEqual([201, []]);
+			return noteOf(reply);
+		};
+		// Told not to, in a manuscript that keeps such headings: the words arrive as they stood.
+		const plain = await fresh();
+		expect((await split(plain, FIRST, { at: { exact: 'The clock' }, heading: false }))['body']).toBe('The clock stopped at midnight.\n');
+		// Told to, in a note that opens under no heading: the name goes above the words.
+		const headed = await fresh();
+		expect((await split(headed, SECOND, { at: { exact: 'Nobody asked why.' }, heading: true }))['body']).toBe('# Chapter 3\n\nNobody asked why.\n');
+		// Told to, where the words going open with a heading of their own: the name takes its place.
+		const replaced = await fresh();
+		const standing = await replaced.host.projects.manuscript.readSegment(replaced.manuscript.second);
+		await replaced.host.projects.manuscript.writeSegment(replaced.manuscript.second, 'Ben did not come home.\n\n# Later\n\nNobody asked why.\n', standing.revision);
+		expect((await split(replaced, SECOND, { at: { exact: '# Later' }, title: 'Aftermath', heading: true }))['body']).toBe('# Aftermath\n\nNobody asked why.\n');
+		// Left unsaid there, the words going keep the heading they have.
+		const kept = await fresh();
+		const before = await kept.host.projects.manuscript.readSegment(kept.manuscript.first);
+		await kept.host.projects.manuscript.writeSegment(kept.manuscript.first, `${CHAPTER_ONE}\n# Later\n\nThe key turned.\n`, before.revision);
+		expect((await split(kept, FIRST, { at: { exact: '# Later' }, title: 'Aftermath' }))['body']).toBe('# Later\n\nThe key turned.\n');
 	});
 
 	it('is refused words the note does not say, and words it says more than once until a few around them are given', async () => {
@@ -381,6 +406,34 @@ describe('a manuscript note, merged with the one after it', () => {
 		const kept = await other.call('mergeManuscriptNoteWithNext', { projectId: other.project.id, notePath: DRAFT }, { body: { renumber: false } });
 		expect(bodyOf(kept.body)['renumbered']).toEqual([]);
 		expect(await addresses(other)).toEqual([DRAFT, SECOND]);
+	});
+
+	it('leaves out the heading the later note opens with where it still says that note’s name, or as it is told', async () => {
+		const merge = async (golden: Golden, notePath: string, body?: Body): Promise<Body> => {
+			const reply = await golden.call('mergeManuscriptNoteWithNext', { projectId: golden.project.id, notePath }, body === undefined ? {} : { body });
+			expect([reply.status, faults(reply)], JSON.stringify(body)).toEqual([200, []]);
+			return noteOf(reply);
+		};
+		const draft = async (golden: Golden): Promise<string> => (await golden.host.projects.manuscript.readSegment(golden.manuscript.draft)).body;
+		// The first chapter opens under its own name, which has nothing to say in the middle of the note it joins.
+		const golden = await fresh();
+		const opening = await draft(golden);
+		expect((await merge(golden, DRAFT))['body']).toBe(`${opening}\nThe clock stopped at midnight.\n`);
+		// Told to keep it, the note is joined whole.
+		const whole = await fresh();
+		expect((await merge(whole, DRAFT, { removeHeading: false }))['body']).toBe(`${opening}\n${CHAPTER_ONE}`);
+		// A heading the author wrote in another's place stays unless the call says it goes.
+		const other = await fresh();
+		const standing = await other.host.projects.manuscript.readSegment(other.manuscript.first);
+		await other.host.projects.manuscript.writeSegment(other.manuscript.first, '# The stopped clock\n\nThe clock stopped at midnight.\n', standing.revision);
+		expect((await merge(other, DRAFT))['body']).toBe(`${opening}\n# The stopped clock\n\nThe clock stopped at midnight.\n`);
+		const told = await fresh();
+		const first = await told.host.projects.manuscript.readSegment(told.manuscript.first);
+		await told.host.projects.manuscript.writeSegment(told.manuscript.first, '# The stopped clock\n\nThe clock stopped at midnight.\n', first.revision);
+		expect((await merge(told, DRAFT, { removeHeading: true }))['body']).toBe(`${opening}\nThe clock stopped at midnight.\n`);
+		// A later note that opens with no heading is joined whole, whatever the call says.
+		const none = await fresh();
+		expect((await merge(none, FIRST, { removeHeading: true }))['body']).toBe(`${CHAPTER_ONE}\n${CHAPTER_TWO}`);
 	});
 
 	it('is refused for the last note, which has none after it', async () => {

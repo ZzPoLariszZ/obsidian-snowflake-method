@@ -3497,6 +3497,12 @@ paths:
         foreshadowing marked there move with it. Say where to cut by the words
         the second note should begin with, or by a place in the text. Send the
         `etag` the note was read with in `If-Match`.
+
+        `heading` gives the new note its name as its first heading, as the
+        tick in the plugin's own naming form does. Left out, the new note
+        takes one where the manuscript keeps such headings: the note being
+        cut opens under a heading that says its own name, and the text going
+        has none of its own.
       x-snowflake-access: write
       x-snowflake-availability: { status: available, round: 1 }
       x-snowflake-tier: extended
@@ -3537,6 +3543,11 @@ paths:
         keeps its title and its place and takes the later one's text after its
         own, with what was marked there. The later note goes to the trash. The
         words are counted as moved and not as written.
+
+        `removeHeading` leaves out the heading the later note opens with, so
+        that none stands in the middle of the joined text. Left out, the
+        heading goes where it still says the later note's name, and stays
+        where the author wrote another.
       x-snowflake-access: write
       x-snowflake-availability: { status: available, round: 1 }
       x-snowflake-tier: extended
@@ -9978,6 +9989,14 @@ components:
           type: boolean
           default: true
           description: "Whether the numbered notes after it are renamed by one to keep the count, where the author's numbering rule is on."
+        heading:
+          type: boolean
+          description: |
+            Whether the new note takes its name as its first heading: above
+            its text, or in place of the level-one heading its text opens
+            with. Left out, it does where the note being cut opens under a
+            heading that says its own name and the text going has no heading
+            of its own.
 
     ManuscriptNoteMerge:
       type: object
@@ -9987,6 +10006,13 @@ components:
           type: boolean
           default: true
           description: "Whether the numbered notes after it are renamed by one to keep the count, where the author's numbering rule is on."
+        removeHeading:
+          type: boolean
+          description: |
+            Whether the level-one heading the later note opens with is left
+            out of the joined text, with the blank lines under it. Left out,
+            it is where that heading still says the later note's name. A note
+            that opens with anything else is joined whole.
 
     ManuscriptNoteDeletion:
       type: object

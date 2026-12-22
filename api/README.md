@@ -101,6 +101,8 @@ A value that begins with `%` is read back out of percent-encoding first, which s
 
 **Moving a note.** `moveManuscriptNote` changes the reading order and nothing else. A numbered note keeps its name, so `renameManuscriptNote` is what puts the count right afterwards.
 
+**First headings.** A manuscript may keep each note's name as the note's first heading. `renameManuscriptNote` and `splitManuscriptNote` take `heading`, which gives the renamed or the new note its name as that heading. `mergeManuscriptNoteWithNext` takes `removeHeading`, which leaves out the heading the later note opens with. Left out, each does what the plugin's own form opens on: a heading that says the note's name follows the name, and one the author wrote otherwise is left alone.
+
 **Boards.** A timeline, a beat sheet and a freeform view name a note by its id, and a change is refused where an id names nothing the project has. A timeline, a view of the timelines, a beat sheet and a freeform view each go by a name no other of its kind has. What an operation makes is told by its id in the answer. Taking a scene off a board, or a time off a timeline, needs the delete level, though the note itself stands.
 
 **Freeform steps.** `applyFreeformSteps` takes a list of steps and makes all of them or none. A step may give a new card, frame or line a name in `id`, so that a later step of the same call can speak of it. The name holds for that call alone. The answer says which id each was kept under. An id that names nothing on the view is refused where the step names it. A `delete` step needs the delete level, as taking a scene off any other board does.
