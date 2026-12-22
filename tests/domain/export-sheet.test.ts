@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	AUTHOR_INK,
+	PAGE_NUMBER_BAR,
 	DEFAULT_MANUSCRIPT_PRESENTATION,
 	DEFAULT_WATERMARK_STYLE,
 	exportBlocks,
@@ -303,16 +304,20 @@ describe('the marks a sheet carries', () => {
 	});
 });
 
-describe('the author’s line under a printed page', () => {
+describe('the foot of a printed page', () => {
 	const styleOf = (footer: string | null): string => /^<div style="([^"]*)">/u.exec(footer ?? '')?.[1] ?? '';
+	const NAME = '<span style="flex:1 1 auto;min-width:0;text-align:start;overflow-wrap:anywhere">';
+	const NUMBER =
+		'<span style="flex:0 0 auto;margin-inline-start:auto"><span class="pageNumber"></span>/<span class="totalPages"></span></span>';
+	const numbered = { author: 'A. Writer', pageNumbers: true };
+	const named = { author: 'A. Writer', pageNumbers: false };
 
-	it('is none where the author is not named', () => {
-		expect(exportSheetFooter('', lookOf(), 'a4')).toBeNull();
+	it('is none where the author is not named and the pages are not numbered', () => {
+		expect(exportSheetFooter({ author: '', pageNumbers: false }, lookOf(), 'a4')).toBeNull();
 	});
 
 	it('is one line in the middle of the bottom margin, smaller and paler than the text, in the text’s own face', () => {
-		const footer = exportSheetFooter('A. Writer', lookOf(), 'a4');
-		expect(footer?.endsWith('">A. Writer</div>')).toBe(true);
+		const footer = exportSheetFooter(numbered, lookOf(), 'a4');
 		const style = styleOf(footer);
 		// As wide as the text: the paper's margin on either side of it. The room under it brings its
 		// middle to the middle of the margin, above where the print stands a footer's foot.
@@ -320,34 +325,65 @@ describe('the author’s line under a printed page', () => {
 		expect(margin).toBeCloseTo(96, 9);
 		const under = margin / 2 - 20.5 - Math.round(16 * 0.8 * 1.4) / 2;
 		expect(style).toContain(`box-sizing:border-box;width:100%;margin:0;padding:0 96px ${String(under)}px;`);
-		expect(style).toContain('text-align:center;font-family:sans-serif;font-size:12.8px;line-height:18px;');
+		// The two ends of one line, on one baseline, never closer than two of the line's own ems.
+		expect(style).toContain('display:flex;align-items:baseline;column-gap:25.6px;');
+		expect(style).toContain('font-family:sans-serif;font-size:12.8px;line-height:18px;');
 		expect(style).toContain(`font-weight:400;font-style:normal;color:${AUTHOR_INK};`);
 		expect(AUTHOR_INK).toBe('#888888');
 		// A print darkens pale words unless it is asked to print them as set.
 		expect(style.endsWith('-webkit-print-color-adjust:exact;print-color-adjust:exact')).toBe(true);
 	});
 
+	it('stands the author at the line’s left, and at its right the page’s number over the count of the pages', () => {
+		const footer = exportSheetFooter(numbered, lookOf(), 'a4') ?? '';
+		// The name first, taking the room there is, then which page of how many, as in 3/12. The
+		// print writes each of the two into its own element, and the bar between them is the sheet's.
+		expect(footer.endsWith(`">${NAME}A. Writer</span>${NUMBER}</div>`)).toBe(true);
+		expect(footer.match(/<span/gu)).toHaveLength(4);
+		expect(footer.match(/class="pageNumber"/gu)).toHaveLength(1);
+		expect(footer.match(/class="totalPages"/gu)).toHaveLength(1);
+		expect(footer).toContain(`<span class="pageNumber"></span>${PAGE_NUMBER_BAR}<span class="totalPages"></span>`);
+		expect(PAGE_NUMBER_BAR).toBe('/');
+		// Nothing else the print would fill in.
+		for (const never of ['class="date"', 'class="title"', 'class="url"']) expect(footer).not.toContain(never);
+	});
+
+	it('keeps the author at the left where the pages are not numbered, and the number at the right where no author is named', () => {
+		const alone = exportSheetFooter(named, lookOf(), 'a4') ?? '';
+		expect(alone.endsWith(`">${NAME}A. Writer</span></div>`)).toBe(true);
+		expect(alone).not.toContain('pageNumber');
+		const bare = exportSheetFooter({ author: '', pageNumbers: true }, lookOf(), 'a4') ?? '';
+		// Pushed to the line's end by its own margin, with nothing before it.
+		expect(bare.endsWith(`">${NUMBER}</div>`)).toBe(true);
+		expect(bare.match(/<span/gu)).toHaveLength(3);
+		// The line itself is set alike, whichever of the two it holds.
+		expect(styleOf(alone)).toBe(styleOf(bare));
+		expect(styleOf(alone)).toBe(styleOf(exportSheetFooter(numbered, lookOf(), 'a4')));
+	});
+
 	it('follows the text’s size and the paper’s margin', () => {
-		const large = styleOf(exportSheetFooter('A. Writer', lookOf({ fontSize: 20 }), 'a4'));
+		const large = styleOf(exportSheetFooter(numbered, lookOf({ fontSize: 20 }), 'a4'));
+		expect(large).toContain('column-gap:32px;');
 		expect(large).toContain('font-size:16px;line-height:22px;');
 		// A narrower margin leaves less room under the line, and never less than none.
-		const narrow = styleOf(exportSheetFooter('A. Writer', lookOf(), 'a5'));
+		const narrow = styleOf(exportSheetFooter(numbered, lookOf(), 'a5'));
 		const margin = 20 * (96 / 25.4);
 		expect(narrow).toContain(`padding:0 ${String(Math.round(margin * 1000) / 1000)}px `);
 		const under = Number(/padding:0 [\d.]+px ([\d.]+)px;/u.exec(narrow)?.[1]);
 		expect(under).toBeCloseTo(margin / 2 - 20.5 - 9, 3);
 		expect(under).toBeGreaterThanOrEqual(0);
-		const huge = styleOf(exportSheetFooter('A. Writer', lookOf({ fontSize: 64 }), 'a5'));
+		const huge = styleOf(exportSheetFooter(numbered, lookOf({ fontSize: 64 }), 'a5'));
 		expect(huge).toContain('px 0px;');
 	});
 
 	it('says the name and the face as an attribute and markup carry them', () => {
 		const look = { ...lookOf(), fontFamily: '"Songti SC",\nserif' };
-		const footer = exportSheetFooter('A & <B> "c"', look, 'a4') ?? '';
-		expect(footer.endsWith('">A &amp; &lt;B&gt; "c"</div>')).toBe(true);
+		const footer = exportSheetFooter({ author: 'A & <B> "c"', pageNumbers: false }, look, 'a4') ?? '';
+		expect(footer.endsWith(`">${NAME}A &amp; &lt;B&gt; "c"</span></div>`)).toBe(true);
 		// The face's own quotes cannot close the attribute, and its line break is a space.
 		expect(footer).toContain('font-family:&quot;Songti SC&quot;, serif;');
 		expect(footer.match(/<div/gu)).toHaveLength(1);
-		expect(footer.match(/"/gu)).toHaveLength(4);
+		// The line's own attribute, the name's, and the two quotes of the name itself.
+		expect(footer.match(/"/gu)).toHaveLength(6);
 	});
 });

@@ -1211,6 +1211,8 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			'Paper size',
+			// Only a PDF's pages are numbered here: a Word file's are its reader's to number.
+			'Page numbers',
 			// A page is read as it is drawn, so it may carry the two marks.
 			'Author attribution',
 			'Watermark',
@@ -1221,6 +1223,21 @@ describe('export settings', () => {
 			'Location',
 		]);
 		expect(separator()).toMatchObject({ options: ['blank', 'rule', 'asterisks', 'page'], value: 'page' });
+		// The pages are numbered unless that is switched off, and nothing that is no switch is kept.
+		const numbers = rows().find((row) => row.name === 'Page numbers');
+		expect([numbers?.control, numbers?.desc]).toEqual([
+			{ type: 'toggle', key: 'exportPageNumbers', defaultValue: true },
+			'Show the page number at the bottom right of each page.',
+		]);
+		expect([DEFAULT_SETTINGS.exportPageNumbers, settings.exportPageNumbers]).toEqual([true, true]);
+		await tab.setControlValue('exportPageNumbers', false);
+		expect(settings.exportPageNumbers).toBe(false);
+		await tab.setControlValue('exportPageNumbers', 'yes');
+		expect(settings.exportPageNumbers).toBe(false);
+		expect(sanitizeSettings({ exportPageNumbers: false }).exportPageNumbers).toBe(false);
+		for (const wrong of [undefined, null, 0, 'false']) {
+			expect(sanitizeSettings({ exportPageNumbers: wrong }).exportPageNumbers, String(wrong)).toBe(true);
+		}
 
 		// A picture follows the typography and has no paper. It holds one
 		// note, so its layout is said and not asked, and nothing stands
@@ -1280,6 +1297,7 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			'Paper size',
+			'Page numbers',
 			'Author attribution',
 			'Watermark',
 			'Whole manuscript',
@@ -1303,6 +1321,8 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			'Paper size',
+			// Whether a PDF's pages say their number, right under the paper they are cut for.
+			'Page numbers',
 			'Split long images',
 			// How tall a picture of a cut note may be, right under the switch that cuts it.
 			'Image height',

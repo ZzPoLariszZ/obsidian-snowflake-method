@@ -181,8 +181,8 @@ import {
 	sameWatermarkStyle,
 	type ExportDocument,
 	type ExportLook,
-	type ExportMarks,
 	type ExportPaper,
+	type PageMarks,
 } from './domain';
 import { intlLocaleOf, resolveGlobalLocale, resolveLocale, t as translate } from './i18n';
 import { numberFormat } from './i18n/numbers';
@@ -9734,6 +9734,7 @@ export default class SnowflakeMethodPlugin
 			watermark: this.settings.exportWatermark,
 			author: this.settings.exportAuthor,
 			watermarkStyle: exportWatermarkStyle(this.settings),
+			pageNumbers: this.settings.exportPageNumbers,
 		};
 	}
 
@@ -9752,8 +9753,9 @@ export default class SnowflakeMethodPlugin
 	 * What draws the dressed formats for the export service. A PDF is
 	 * printed by the desktop's own shell, asked for at each export, so a
 	 * device that has none answers that it cannot. Its watermark is part
-	 * of the sheet, and its author's line is the print's own footer, since
-	 * nothing of a sheet can stand in a page's margin.
+	 * of the sheet, and its author's line and its page numbers are the
+	 * print's own footer, since nothing of a sheet can stand in a page's
+	 * margin.
 	 */
 	private richExportPort(): RichExportPort {
 		const print =
@@ -9761,14 +9763,14 @@ export default class SnowflakeMethodPlugin
 			async (
 				document: ExportDocument,
 				paper: ExportPaper,
-				marks: ExportMarks,
+				marks: PageMarks,
 			): Promise<ArrayBuffer> => {
 				const look = this.exportLook();
 				// The margin is said in inches, as the print reads it.
 				const printed = await parts.printToPdf(
 					exportSheet(document, look, paper, marks.watermark, marks.style),
 					PAPER_SHEETS[paper].margin / 25.4,
-					exportSheetFooter(marks.author, look, paper),
+					exportSheetFooter(marks, look, paper),
 				);
 				// No file is better than an empty one: the export says it failed.
 				if (printed === null) throw new Error('The sheet could not be printed.');

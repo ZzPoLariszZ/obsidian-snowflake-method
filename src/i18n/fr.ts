@@ -314,6 +314,8 @@ export const fr = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportPaperSize.letter': 'Lettre (8,5 × 11 po)',
 	'settings.exportPaperSize.a5': 'A5 (148 × 210 mm)',
 	'settings.exportPaperSize.b5': 'B5 (182 × 257 mm)',
+	'settings.exportPageNumbers.name': 'Numéros de page',
+	'settings.exportPageNumbers.desc': 'Affiche le numéro en bas à droite de chaque page.',
 	'settings.exportSplitImages.name': 'Diviser les longues images',
 	'settings.exportSplitImages.desc': 'Découpe une longue note en plusieurs images.',
 	'settings.exportSplitHeight.name': 'Hauteur des images',

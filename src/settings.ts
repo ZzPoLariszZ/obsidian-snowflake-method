@@ -284,6 +284,8 @@ export interface SnowflakeSettings {
 	exportFormat: ExportFormat;
 	/** The sheet a format with pages is set on. */
 	exportPaperSize: ExportPaper;
+	/** Say each page's number at the foot of every page of an exported PDF. */
+	exportPageNumbers: boolean;
 	/** Begin every exported paragraph with the manuscript's indent. */
 	exportIndent: boolean;
 	/** Keep the blank lines between exported paragraphs as written. */
@@ -511,6 +513,7 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	exportFolder: '',
 	exportFormat: 'txt',
 	exportPaperSize: 'a4',
+	exportPageNumbers: true,
 	exportIndent: true,
 	exportParagraphSpacing: false,
 	exportManuscriptLayout: 'single',
@@ -636,6 +639,7 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'exportFolder',
 	'exportFormat',
 	'exportPaperSize',
+	'exportPageNumbers',
 	'exportIndent',
 	'exportParagraphSpacing',
 	'exportManuscriptLayout',
@@ -955,6 +959,10 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 			typeof raw.exportIndent === 'boolean'
 				? raw.exportIndent
 				: DEFAULT_SETTINGS.exportIndent,
+		exportPageNumbers:
+			typeof raw.exportPageNumbers === 'boolean'
+				? raw.exportPageNumbers
+				: DEFAULT_SETTINGS.exportPageNumbers,
 		exportParagraphSpacing:
 			typeof raw.exportParagraphSpacing === 'boolean'
 				? raw.exportParagraphSpacing
@@ -2738,6 +2746,18 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							},
 						},
 					},
+					// Only a PDF's pages are counted here: a Word file's are its
+					// reader's to number, and nothing else has pages.
+					{
+						name: this.t('settings.exportPageNumbers.name'),
+						desc: this.t('settings.exportPageNumbers.desc'),
+						visible: () => this.owner.settings.exportFormat === 'pdf',
+						control: {
+							type: 'toggle',
+							key: 'exportPageNumbers',
+							defaultValue: DEFAULT_SETTINGS.exportPageNumbers,
+						},
+					},
 					// A picture has no paper. What it has to choose is how a
 					// note too long for one canvas goes out: as one tall
 					// picture, or cut into several. Every export of pictures
@@ -4353,6 +4373,9 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 				break;
 			case 'exportNumberFiles':
 				if (typeof value === 'boolean') this.owner.settings.exportNumberFiles = value;
+				break;
+			case 'exportPageNumbers':
+				if (typeof value === 'boolean') this.owner.settings.exportPageNumbers = value;
 				break;
 			case 'exportSplitImages':
 				if (typeof value === 'boolean') {

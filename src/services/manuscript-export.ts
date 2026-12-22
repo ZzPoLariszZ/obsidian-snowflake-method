@@ -18,11 +18,11 @@ import {
   type ExportDocument,
   type ExportFormat,
   type ExportLayout,
-  type ExportMarks,
   type ExportNote,
   type ExportPaper,
   type ExportSeparator,
   type ImageDress,
+  type PageMarks,
   type WatermarkStyle,
 } from "../domain";
 import {
@@ -77,6 +77,11 @@ export interface ManuscriptExportOptions {
   author: string;
   /** How the watermark's words are set: their size, ink, lean and how close they stand. */
   watermarkStyle: WatermarkStyle;
+  /**
+   * Whether the foot of every page of a PDF says which page it is. The
+   * other formats have no pages of their own to number.
+   */
+  pageNumbers: boolean;
 }
 
 /**
@@ -140,12 +145,13 @@ export interface RichExportPort {
   /** One document as a Word file, laid out for a paper. */
   word(document: ExportDocument, paper: ExportPaper): Promise<ArrayBuffer>;
   /**
-   * One document as a PDF on a paper, with the marks every page carries,
-   * or null where this device has nothing to print with: a phone or a
-   * tablet, or a desktop whose shell cannot be reached.
+   * One document as a PDF on a paper, with the marks every page carries
+   * and its number where the pages are numbered, or null where this device
+   * has nothing to print with: a phone or a tablet, or a desktop whose
+   * shell cannot be reached.
    */
   pdf:
-    | ((document: ExportDocument, paper: ExportPaper, marks: ExportMarks) => Promise<ArrayBuffer>)
+    | ((document: ExportDocument, paper: ExportPaper, marks: PageMarks) => Promise<ArrayBuffer>)
     | null;
   /** One document as pictures. */
   images: ImageExportPort;
@@ -541,7 +547,7 @@ export class ManuscriptExportService {
   private drawer(
     options: Pick<
       ManuscriptExportOptions,
-      "format" | "paper" | "watermark" | "author" | "watermarkStyle"
+      "format" | "paper" | "watermark" | "author" | "watermarkStyle" | "pageNumbers"
     >,
   ): ExportDrawer {
     const { format, paper } = options;
@@ -553,10 +559,11 @@ export class ManuscriptExportService {
       if (format === "png") return { kind: "images", images: port.images };
       const print = format === "pdf" ? port.pdf : null;
       if (print !== null) {
-        const marks: ExportMarks = {
+        const marks: PageMarks = {
           watermark: options.watermark,
           author: options.author,
           style: options.watermarkStyle,
+          pageNumbers: options.pageNumbers,
         };
         return { kind: "file", render: (document) => print(document, paper, marks) };
       }

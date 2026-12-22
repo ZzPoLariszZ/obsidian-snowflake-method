@@ -44,6 +44,7 @@ describe("ManuscriptExportService", () => {
     watermark: "",
     author: "",
     watermarkStyle: DEFAULT_WATERMARK_STYLE,
+    pageNumbers: true,
   };
 
   beforeEach(async () => {
@@ -368,6 +369,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     watermark: "",
     author: "",
     watermarkStyle: DEFAULT_WATERMARK_STYLE,
+    pageNumbers: true,
   };
   const bytes = (words: string): ArrayBuffer => new TextEncoder().encode(words).buffer;
   const written = (path: string): string =>
@@ -397,6 +399,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     watermark: "",
     author: "",
     watermarkStyle: DEFAULT_WATERMARK_STYLE,
+    pageNumbers: true,
   };
   /** A block as the words it says, a line to a row. */
   const said = (document: ExportDocument): string[][] =>
@@ -815,7 +818,15 @@ describe("ManuscriptExportService, dressed formats", () => {
     await service.exporter.write(
       await service.exporter.plan(project, one, { ...options, ...marked, format: "pdf", paper: "a5" }),
     );
-    expect(printed).toEqual([["a5", { watermark: "Draft copy", author: "A. Writer", style }]]);
+    expect(printed).toEqual([["a5", { watermark: "Draft copy", author: "A. Writer", style, pageNumbers: true }]]);
+    // And whether its pages say their number, which is nothing a picture is told.
+    printed.length = 0;
+    await service.exporter.write(
+      await service.exporter.plan(project, one, { ...options, format: "pdf", pageNumbers: false }),
+    );
+    expect(printed).toEqual([
+      ["a4", { watermark: "", author: "", style: options.watermarkStyle, pageNumbers: false }],
+    ]);
     // With neither mark set, what is handed on says so, and the style goes with it all the same.
     dressed.length = 0;
     printed.length = 0;

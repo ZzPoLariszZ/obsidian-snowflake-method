@@ -329,6 +329,8 @@ export const zhCN: Readonly<Record<TranslationKey, string>> = {
 	'settings.exportPaperSize.letter': 'Letter（8.5 × 11 英寸）',
 	'settings.exportPaperSize.a5': 'A5（148 × 210 毫米）',
 	'settings.exportPaperSize.b5': 'B5（182 × 257 毫米）',
+	'settings.exportPageNumbers.name': '页码',
+	'settings.exportPageNumbers.desc': '在每页右下角显示页码。',
 	'settings.exportSplitImages.name': '拆分长图片',
 	'settings.exportSplitImages.desc': '笔记过长时分成多张图片。',
 	'settings.exportSplitHeight.name': '图片高度',

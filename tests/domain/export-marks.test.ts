@@ -6,6 +6,7 @@ import {
 	DEFAULT_WATERMARK_STYLE,
 	EXPORT_MARK_MAX,
 	NO_EXPORT_MARKS,
+	PAGE_NUMBER_BAR,
 	WATERMARK_COLOR,
 	WATERMARK_LIMITS,
 	exportMarkText,
@@ -13,6 +14,7 @@ import {
 	isWatermarkColor,
 	isWatermarkMeasure,
 	markWidth,
+	pageNumberText,
 	sameWatermarkStyle,
 	watermarkColor,
 	watermarkGrid,
@@ -374,5 +376,14 @@ describe('the words of a watermark on one page', () => {
 		expect(watermarkPageTiles(100, level, 300, 0)).toEqual([]);
 		expect(watermarkPageTiles(100, styled({ size: 0 }), 300, 120)).toEqual([]);
 		expect(watermarkPageTiles(100, level, Number.NaN, 120)).toEqual([]);
+	});
+});
+
+describe('which of several a page is', () => {
+	it('says its number over the count, with one bar between and nothing else', () => {
+		expect(pageNumberText(3, 12)).toBe('3/12');
+		expect(pageNumberText(1, 1)).toBe('1/1');
+		expect(pageNumberText(120, 1500)).toBe(`120${PAGE_NUMBER_BAR}1500`);
+		expect(PAGE_NUMBER_BAR).toBe('/');
 	});
 });

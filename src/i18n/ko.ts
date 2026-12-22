@@ -314,6 +314,8 @@ export const ko = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportPaperSize.letter': '레터(8.5 × 11인치)',
 	'settings.exportPaperSize.a5': 'A5(148 × 210mm)',
 	'settings.exportPaperSize.b5': 'B5(182 × 257mm)',
+	'settings.exportPageNumbers.name': '페이지 번호',
+	'settings.exportPageNumbers.desc': '각 페이지 오른쪽 아래에 페이지 번호를 표시합니다.',
 	'settings.exportSplitImages.name': '긴 이미지 나누기',
 	'settings.exportSplitImages.desc': '긴 노트를 여러 장의 이미지로 나눕니다.',
 	'settings.exportSplitHeight.name': '이미지 높이',

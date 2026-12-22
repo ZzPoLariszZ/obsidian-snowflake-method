@@ -171,6 +171,26 @@ export const NO_EXPORT_MARKS: ExportMarks = {
 };
 
 /**
+ * What stands between a page's number and the count of the pages, in a
+ * PDF's foot.
+ */
+export const PAGE_NUMBER_BAR = '/';
+
+/** Which of several a page is, as its foot says it: 3/12. */
+export function pageNumberText(number: number, count: number): string {
+	return `${String(number)}${PAGE_NUMBER_BAR}${String(count)}`;
+}
+
+/**
+ * What the pages of a PDF carry: the marks, and whether each page says its
+ * number at its foot. A picture has no pages to number.
+ */
+export interface PageMarks extends ExportMarks {
+	/** Whether the foot of every page says which page it is. */
+	pageNumbers: boolean;
+}
+
+/**
  * Whether a format's files carry the marks: the two that are read as they
  * are drawn. Plain text has nowhere to put them, and a Word file is its
  * reader's to dress.

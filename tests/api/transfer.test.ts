@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_WATERMARK_STYLE, exportLineText, type ExportDocument, type ExportMarks, type ImageDress } from '../../src/domain';
+import { DEFAULT_WATERMARK_STYLE, exportLineText, type ExportDocument, type ImageDress, type PageMarks } from '../../src/domain';
 import { seedBoards } from './helpers/golden-boards';
 import { CHAPTER_ONE, createGolden, faults, vaultState, type Golden } from './helpers/golden-project';
 
@@ -134,7 +134,7 @@ describe('the manuscript written out to a file', () => {
 	let told: { counting: boolean | null; drawing: boolean | null } = { counting: null, drawing: null };
 	/** How the picture drawer was last told to make its pictures, and the marks a PDF was last printed with. */
 	let dress: ImageDress | null = null;
-	let printed: ExportMarks | null = null;
+	let printed: PageMarks | null = null;
 	const dressed = (golden: Golden, cut: Record<string, number> = {}, prints = true): ExportDocument[] => {
 		const drawn: ExportDocument[] = [];
 		told = { counting: null, drawing: null };
@@ -292,14 +292,14 @@ describe('the manuscript written out to a file', () => {
 		await ok(golden, 'exportManuscript', P, { format: 'png', watermark: '  Draft \n copy ', author: 'A. Writer' });
 		expect(dress).toEqual({ height: null, watermark: 'Draft copy', author: 'A. Writer', style: PLAIN });
 		await ok(golden, 'exportManuscript', P, { format: 'pdf', watermark: 'Proof', author: '\tA. Writer\t' });
-		expect(printed).toEqual({ watermark: 'Proof', author: 'A. Writer', style: PLAIN });
+		expect(printed).toEqual({ watermark: 'Proof', author: 'A. Writer', style: PLAIN, pageNumbers: true });
 		// The author's own where the call says nothing, and a call may still leave one off.
 		golden.host.state.exporting = { ...golden.host.state.exporting, watermark: 'Mine', author: 'Me' };
 		expect(await settings()).toEqual(['Mine', 'Me']);
 		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
 		expect(dress).toEqual({ height: null, watermark: 'Mine', author: 'Me', style: PLAIN });
 		await ok(golden, 'exportManuscript', P, { format: 'pdf', watermark: '', overwrite: true });
-		expect(printed).toEqual({ watermark: '', author: 'Me', style: PLAIN });
+		expect(printed).toEqual({ watermark: '', author: 'Me', style: PLAIN, pageNumbers: true });
 		// A Word file and plain text are written as they were, with no mark asked of anyone.
 		dress = null;
 		printed = null;

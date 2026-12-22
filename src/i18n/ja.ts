@@ -314,6 +314,8 @@ export const ja = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportPaperSize.letter': 'レター（8.5 × 11 インチ）',
 	'settings.exportPaperSize.a5': 'A5（148 × 210 mm）',
 	'settings.exportPaperSize.b5': 'B5（182 × 257 mm）',
+	'settings.exportPageNumbers.name': 'ページ番号',
+	'settings.exportPageNumbers.desc': '各ページの右下にページ番号を表示します。',
 	'settings.exportSplitImages.name': '長い画像を分割',
 	'settings.exportSplitImages.desc': '長いノートを複数枚の画像に分けます。',
 	'settings.exportSplitHeight.name': '画像の高さ',

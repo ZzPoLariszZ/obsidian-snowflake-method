@@ -357,6 +357,8 @@ export const en = {
 	'settings.exportPaperSize.letter': 'Letter (8.5 × 11 in)',
 	'settings.exportPaperSize.a5': 'A5 (148 × 210 mm)',
 	'settings.exportPaperSize.b5': 'B5 (182 × 257 mm)',
+	'settings.exportPageNumbers.name': 'Page numbers',
+	'settings.exportPageNumbers.desc': 'Show the page number at the bottom right of each page.',
 	'settings.exportSplitImages.name': 'Split long images',
 	'settings.exportSplitImages.desc': 'Cut a long note into several images.',
 	'settings.exportSplitHeight.name': 'Image height',

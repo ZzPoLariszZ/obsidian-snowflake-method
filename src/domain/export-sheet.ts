@@ -28,8 +28,10 @@
  * is while the text runs on, which the print draws again on every page: it
  * covers the text's own area of the page, under the text, and stops at the
  * margins, since the print keeps everything of a sheet inside them. The
- * author's line cannot stand on the sheet for the same reason, so it is
- * handed to the print as the footer it sets in the margin itself.
+ * author's line cannot stand on the sheet for the same reason, and a
+ * sheet does not know which page a line of it will fall on, so the line
+ * and the page's number are handed to the print as the footer it sets in
+ * the margin itself.
  *
  * Kept free of Obsidian types and of the DOM.
  */
@@ -49,6 +51,7 @@ import {
 	AUTHOR_INK,
 	AUTHOR_SIZE,
 	DEFAULT_WATERMARK_STYLE,
+	PAGE_NUMBER_BAR,
 	markWidth,
 	watermarkInk,
 	watermarkPageTiles,
@@ -236,26 +239,52 @@ export function exportSheet(
 	);
 }
 
+/** What stands at the foot of every page of a PDF. */
+export interface SheetFoot {
+	/** The author's line, or the empty string for none. */
+	author: string;
+	/** Whether the page says which it is, and of how many. */
+	pageNumbers: boolean;
+}
+
 /**
- * The author's line as the print's own footer is told it, or null where
- * there is none. The print sets a footer in the bottom margin of every
- * page, a little above the paper's edge, so the line is given room under
- * it that brings its middle to the middle of the margin. It is kept as
- * wide as the text, and a line longer than that runs on to a second.
+ * The foot of every page as the print's own footer is told it, or null
+ * where a page has none: the author's line at the text's left edge and the
+ * page's number over the count of the pages at its right, as in 3/12, on
+ * one line. The print sets a footer in the
+ * bottom margin of every page, a little above the paper's edge, so the
+ * line is given room under it that brings its middle to the middle of the
+ * margin. It is kept as wide as the text. An author's line longer than
+ * the number leaves room for runs on to a second, and the number stays on
+ * the first.
+ *
+ * The numbers are the print's to say: it writes each page's own, and how
+ * many there are, into the elements that wear the classes it looks for.
  */
 export function exportSheetFooter(
-	author: string,
+	foot: SheetFoot,
 	look: ExportLook,
 	paper: ExportPaper,
 ): string | null {
-	if (author.length === 0) return null;
+	const { author, pageNumbers } = foot;
+	if (author.length === 0 && !pageNumbers) return null;
 	const margin = PAPER_SHEETS[paper].margin * PIXELS_PER_MM;
 	const size = look.fontSize * AUTHOR_SIZE;
 	const line = Math.round(size * 1.4);
 	const under = Math.max(0, margin / 2 - PRINT_FOOT - line / 2);
 	const style =
 		`box-sizing:border-box;width:100%;margin:0;padding:0 ${px(margin)} ${px(under)};` +
-		`text-align:center;font-family:${look.fontFamily.replace(/[\r\n]+/gu, ' ')};font-size:${px(size)};` +
+		`display:flex;align-items:baseline;column-gap:${px(size * 2)};` +
+		`font-family:${look.fontFamily.replace(/[\r\n]+/gu, ' ')};font-size:${px(size)};` +
 		`line-height:${px(line)};font-weight:400;font-style:normal;color:${AUTHOR_INK};${PRINT_AS_SET}`;
-	return `<div style="${markupAttribute(style)}">${markupText(author)}</div>`;
+	const name =
+		author.length === 0
+			? ''
+			: `<span style="flex:1 1 auto;min-width:0;text-align:start;overflow-wrap:anywhere">${markupText(author)}</span>`;
+	// Pushed to the line's end, whether or not a name stands before it.
+	const number = pageNumbers
+		? '<span style="flex:0 0 auto;margin-inline-start:auto">' +
+			`<span class="pageNumber"></span>${PAGE_NUMBER_BAR}<span class="totalPages"></span></span>`
+		: '';
+	return `<div style="${markupAttribute(style)}">${name}${number}</div>`;
 }

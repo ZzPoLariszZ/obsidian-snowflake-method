@@ -314,6 +314,8 @@ export const de = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportPaperSize.letter': 'Letter (8,5 × 11 Zoll)',
 	'settings.exportPaperSize.a5': 'A5 (148 × 210 mm)',
 	'settings.exportPaperSize.b5': 'B5 (182 × 257 mm)',
+	'settings.exportPageNumbers.name': 'Seitenzahlen',
+	'settings.exportPageNumbers.desc': 'Zeigt die Seitenzahl unten rechts auf jeder Seite.',
 	'settings.exportSplitImages.name': 'Lange Bilder teilen',
 	'settings.exportSplitImages.desc': 'Teilt eine lange Notiz in mehrere Bilder.',
 	'settings.exportSplitHeight.name': 'Bildhöhe',

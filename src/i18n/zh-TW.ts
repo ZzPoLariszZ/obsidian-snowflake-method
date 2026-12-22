@@ -314,6 +314,8 @@ export const zhTW = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.exportPaperSize.letter': 'Letter（8.5 × 11 英吋）',
 	'settings.exportPaperSize.a5': 'A5（148 × 210 公釐）',
 	'settings.exportPaperSize.b5': 'B5（182 × 257 公釐）',
+	'settings.exportPageNumbers.name': '頁碼',
+	'settings.exportPageNumbers.desc': '在每頁右下角顯示頁碼。',
 	'settings.exportSplitImages.name': '拆分長圖片',
 	'settings.exportSplitImages.desc': '筆記過長時分成多張圖片。',
 	'settings.exportSplitHeight.name': '圖片高度',

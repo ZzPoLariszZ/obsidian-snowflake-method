@@ -87,11 +87,14 @@ describe('what the plugin hangs on the app as it starts', () => {
 		]) {
 			expect(main, line).toContain(`\t\t\t${line}`);
 		}
-		// A PDF's watermark is part of its sheet, and its author's line is
-		// the print's own footer: nothing of a sheet stands in a margin.
+		// A PDF's watermark is part of its sheet, and its author's line and
+		// its page's number are the print's own footer: nothing of a sheet
+		// stands in a margin.
 		expect(main).toContain(
-			'\t\t\t\t\texportSheet(document, look, paper, marks.watermark, marks.style),\n\t\t\t\t\tPAPER_SHEETS[paper].margin / 25.4,\n\t\t\t\t\texportSheetFooter(marks.author, look, paper),',
+			'\t\t\t\t\texportSheet(document, look, paper, marks.watermark, marks.style),\n\t\t\t\t\tPAPER_SHEETS[paper].margin / 25.4,\n\t\t\t\t\texportSheetFooter(marks, look, paper),',
 		);
+		// Whether the pages are numbered goes with every export, as the author has it.
+		expect(main).toContain('\t\t\tpageNumbers: this.settings.exportPageNumbers,');
 		// Pictures are looked at before they are written: closing the dialog
 		// writes nothing, and what it answered is what the export goes by.
 		expect(main).toContain(
