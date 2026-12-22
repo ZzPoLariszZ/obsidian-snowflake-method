@@ -88,31 +88,44 @@ export function imageMargin(fontSize: number): number {
 }
 
 /**
- * How tall a picture of a long note cut into several may be asked to be,
- * in the picture's own pixels: no shorter than holds a few lines of any
- * text, and no taller than a desktop's canvas. What is asked where
- * nothing is said is a height every device's canvas holds.
+ * How tall every picture may be asked to be, in the picture's own pixels:
+ * no shorter than holds a few lines of any text, and no taller than a
+ * desktop's canvas. Where no height is asked a picture is as tall as its
+ * note's text, which is how an export starts.
  */
-export const IMAGE_SPLIT_HEIGHT = { min: 1000, max: 16_000, fallback: 8000 } as const;
+export const IMAGE_HEIGHT = { min: 1000, max: 16_000 } as const;
 
-/** Whether a value is a height a cut picture may be asked to be. */
-export function isImageSplitHeight(value: unknown): value is number {
+/** Whether a value is a height every picture may be asked to be. */
+export function isImageHeight(value: unknown): value is number {
 	return (
 		typeof value === 'number' &&
 		Number.isInteger(value) &&
-		value >= IMAGE_SPLIT_HEIGHT.min &&
-		value <= IMAGE_SPLIT_HEIGHT.max
+		value >= IMAGE_HEIGHT.min &&
+		value <= IMAGE_HEIGHT.max
 	);
 }
 
 /**
  * A height as it is kept: a number brought to the whole pixel and into the
- * range, never silently set back to the usual one, and the usual one for
- * anything that is no number.
+ * range, and null, which asks for none, for anything that is no number.
  */
-export function imageSplitHeight(value: unknown): number {
-	if (typeof value !== 'number' || !Number.isFinite(value)) return IMAGE_SPLIT_HEIGHT.fallback;
-	return Math.min(IMAGE_SPLIT_HEIGHT.max, Math.max(IMAGE_SPLIT_HEIGHT.min, Math.round(value)));
+export function keptImageHeight(value: unknown): number | null {
+	if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+	return Math.min(IMAGE_HEIGHT.max, Math.max(IMAGE_HEIGHT.min, Math.round(value)));
+}
+
+/**
+ * A height as it is typed into a box that may be left empty: null for the
+ * empty box, which asks for none, the number for one a picture may have,
+ * and undefined for anything else, which is to be put right.
+ */
+export function typedImageHeight(typed: string): number | null | undefined {
+	const text = typed.trim();
+	if (text.length === 0) return null;
+	// Digits alone: a box of numbers also lets a sign, a point and an exponent be typed.
+	if (!/^\d+$/.test(text)) return undefined;
+	const height = Number(text);
+	return isImageHeight(height) ? height : undefined;
 }
 
 /**
@@ -150,9 +163,10 @@ export function previewTileSpan(
  */
 export interface ImageDress {
 	/**
-	 * How tall each picture is, in its own pixels, where a note too long
-	 * for one such picture is cut into several, every one of them that
-	 * tall. Null keeps a note in one picture.
+	 * How tall every picture is, in its own pixels: a note too long for
+	 * one such picture is cut into several, and a picture its text does
+	 * not fill is left empty under it. Null keeps a note in one picture as
+	 * tall as its text.
 	 */
 	height: number | null;
 	/** Words laid across each picture again and again, or the empty string for none. */
@@ -164,7 +178,7 @@ export interface ImageDress {
 	/**
 	 * Whether each picture of a note cut into several says at its foot, at
 	 * the right, which it is and of how many. A note in one picture has
-	 * nothing to number.
+	 * nothing to number, held to a height or not.
 	 */
 	pageNumbers: boolean;
 }
@@ -172,7 +186,7 @@ export interface ImageDress {
 /**
  * How tall one picture so wide may be, in its own pixels: what the limits
  * leave of it, and no more than the height asked for where one is. It is
- * the very height each picture of a note cut to a height has.
+ * the very height every picture has where one is asked for.
  */
 export function imageHeight(limits: ImageLimits, width: number, tallest: number | null = null): number {
 	const pixelWidth = Math.max(1, Math.round(width * IMAGE_SCALE));

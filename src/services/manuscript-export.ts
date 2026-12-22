@@ -54,18 +54,13 @@ export interface ManuscriptExportOptions {
    */
   numbered: boolean;
   /**
-   * Whether a long note is cut into several pictures. Without it a note is
-   * one picture however long, up to what one file may hold. The other
-   * formats have nothing to cut.
+   * How tall every picture is, in the picture's own pixels: a note too
+   * long for one such picture is cut into several, and a picture its text
+   * does not fill is left empty under it. Null asks for no height, and a
+   * note is then one picture as tall as its text, however long, up to
+   * what one file may hold. The other formats have nothing to cut.
    */
-  splitImages: boolean;
-  /**
-   * How tall each picture of a cut note is, in the picture's own pixels:
-   * every one of them that tall, the last left empty under its text. A
-   * note that fits one such picture is as tall as its text. It says
-   * nothing where a note is kept in one picture.
-   */
-  splitHeight: number;
+  imageHeight: number | null;
   /**
    * Words laid across every picture and every page of a PDF, again and
    * again, or the empty string for none. Text and Word files have none.
@@ -374,7 +369,7 @@ export class ManuscriptExportService {
         return [target(pathOf(name), () => draw.render(document))];
       }
       const dress: ImageDress = {
-        height: options.splitImages ? options.splitHeight : null,
+        height: options.imageHeight,
         watermark: options.watermark,
         author: options.author,
         style: options.watermarkStyle,

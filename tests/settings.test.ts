@@ -1017,8 +1017,8 @@ describe('export settings', () => {
 		expect(DEFAULT_SETTINGS.exportChapterSeparator).toBe('blank');
 		// A note a file is numbered by its place until the author says otherwise.
 		expect(DEFAULT_SETTINGS.exportNumberFiles).toBe(true);
-		// And a note is one picture however long, until the author would have it cut.
-		expect(DEFAULT_SETTINGS.exportSplitImages).toBe(false);
+		// And a note is one picture as tall as its text, until the author asks for a height.
+		expect(DEFAULT_SETTINGS.exportImageHeight).toBeNull();
 	});
 
 	it('keeps known choices and falls back from anything else', () => {
@@ -1030,10 +1030,10 @@ describe('export settings', () => {
 			exportManuscriptLayout: 'folder',
 			exportChapterSeparator: 'asterisks',
 			exportNumberFiles: false,
-			exportSplitImages: true,
+			exportImageHeight: 3000,
 		});
 		expect(kept.exportNumberFiles).toBe(false);
-		expect(kept.exportSplitImages).toBe(true);
+		expect(kept.exportImageHeight).toBe(3000);
 		expect(kept.exportFolder).toBe('Out');
 		expect(kept.exportFormat).toBe('md');
 		expect(kept.exportIndent).toBe(false);
@@ -1048,10 +1048,10 @@ describe('export settings', () => {
 			exportChapterSeparator: 'title',
 			exportIndent: 'yes',
 			exportNumberFiles: 'no',
-			exportSplitImages: 'yes',
+			exportImageHeight: 'tall',
 		});
 		expect(fallen.exportNumberFiles).toBe(true);
-		expect(fallen.exportSplitImages).toBe(false);
+		expect(fallen.exportImageHeight).toBeNull();
 		expect(fallen.exportFolder).toBe('');
 		expect(fallen.exportFormat).toBe('txt');
 		expect(fallen.exportPaperSize).toBe('a4');
@@ -1250,8 +1250,8 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			// Where a format with pages chooses its paper, a picture chooses
-			// how a long note goes out.
-			'Split long images',
+			// how tall it is.
+			'Image height',
 			// And it carries the marks a page carries.
 			'Author attribution',
 			'Watermark',
@@ -1269,16 +1269,16 @@ describe('export settings', () => {
 		expect(layouts().map((row) => [row.control?.key, row.desc])).toEqual([
 			[undefined, 'Each note becomes one image.'],
 		]);
-		// A long note cut into several, the layout says so too.
-		expect(settings.exportSplitImages).toBe(false);
-		await tab.setControlValue('exportSplitImages', true);
-		expect(settings.exportSplitImages).toBe(true);
+		// Held to a height, a long note is cut into several, and the layout says so too.
+		expect(settings.exportImageHeight).toBeNull();
+		await tab.setControlValue('exportImageHeight', 8000);
+		expect(settings.exportImageHeight).toBe(8000);
 		expect(layouts().map((row) => [row.control?.key, row.desc])).toEqual([
 			[undefined, 'Each note becomes one image, or several where it is long.'],
 		]);
-		await tab.setControlValue('exportSplitImages', 'yes');
-		expect(settings.exportSplitImages).toBe(true);
-		await tab.setControlValue('exportSplitImages', false);
+		await tab.setControlValue('exportImageHeight', 'tall');
+		expect(settings.exportImageHeight).toBe(8000);
+		await tab.setControlValue('exportImageHeight', null);
 		expect(layouts().map((row) => row.desc)).toEqual(['Each note becomes one image.']);
 		// The layout the other formats were given is kept, and comes back with them.
 		expect(settings.exportManuscriptLayout).toBe('single');
@@ -1287,8 +1287,8 @@ describe('export settings', () => {
 		expect(shown()).toContain('Between notes');
 		// One file has no other beside it to be numbered against.
 		expect(shown()).not.toContain('Add numbering prefixes');
-		// And only a picture has anything to be cut.
-		expect(shown()).not.toContain('Split long images');
+		// And only a picture has a height to be held to.
+		expect(shown()).not.toContain('Image height');
 
 		// A note a file has nothing between notes, and a number before each name unless it is switched off.
 		await tab.setControlValue('exportManuscriptLayout', 'folder');
@@ -1321,11 +1321,10 @@ describe('export settings', () => {
 			'Export format',
 			'Typography',
 			'Paper size',
-			'Split long images',
-			// How tall each picture of a cut note is, right under the switch that cuts it.
+			// How tall every picture is, where a height is asked for at all.
 			'Image height',
 			// Whether a PDF's pages say their number, and the pictures a note is cut into. One row
-			// for both: under the paper for a PDF, where the two rows between are away, and under
+			// for both: under the paper for a PDF, where the row between is away, and under
 			// the height for pictures.
 			'Page numbers',
 			// The marks, the watermark last with how it is set under it.
@@ -1413,58 +1412,147 @@ describe('export settings', () => {
 		return { tab, settings, saves, group, rows, shown, row, updates: () => updates };
 	}
 
-	it('cuts a long picture at a height of its own, asked for only while pictures are cut', async () => {
-		expect(DEFAULT_SETTINGS.exportSplitHeight).toBe(8000);
-		expect(sanitizeSettings(undefined).exportSplitHeight).toBe(8000);
-		// A height is kept to the whole pixel and inside what a picture may be, and never set back to the usual one.
-		expect(sanitizeSettings({ exportSplitHeight: 3000 }).exportSplitHeight).toBe(3000);
-		expect(sanitizeSettings({ exportSplitHeight: 2000.6 }).exportSplitHeight).toBe(2001);
-		expect(sanitizeSettings({ exportSplitHeight: 200 }).exportSplitHeight).toBe(1000);
-		expect(sanitizeSettings({ exportSplitHeight: 90_000 }).exportSplitHeight).toBe(16_000);
-		// What is no number is the usual height.
-		for (const wrong of ['3000', null, Number.NaN, Number.POSITIVE_INFINITY]) {
-			expect(sanitizeSettings({ exportSplitHeight: wrong }).exportSplitHeight, String(wrong)).toBe(8000);
+	it('holds every picture to a height the author may leave empty, in a box that says what the empty box asks for', async () => {
+		expect(DEFAULT_SETTINGS.exportImageHeight).toBeNull();
+		expect(sanitizeSettings(undefined).exportImageHeight).toBeNull();
+		// A height is kept to the whole pixel and inside what a picture may be.
+		expect(sanitizeSettings({ exportImageHeight: 3000 }).exportImageHeight).toBe(3000);
+		expect(sanitizeSettings({ exportImageHeight: 2000.6 }).exportImageHeight).toBe(2001);
+		expect(sanitizeSettings({ exportImageHeight: 200 }).exportImageHeight).toBe(1000);
+		expect(sanitizeSettings({ exportImageHeight: 90_000 }).exportImageHeight).toBe(16_000);
+		// What is no number is no height.
+		for (const wrong of ['3000', null, Number.NaN, Number.POSITIVE_INFINITY, true]) {
+			expect(sanitizeSettings({ exportImageHeight: wrong }).exportImageHeight, String(wrong)).toBeNull();
 		}
+		// The switch and the height it went with were never in a release, so no file is read for them.
+		const old = sanitizeSettings({ exportSplitImages: true, exportSplitHeight: 3000 });
+		expect(old.exportImageHeight).toBeNull();
+		expect(Object.keys(old).filter((key) => key.startsWith('exportSplit'))).toEqual([]);
 
-		const { tab, settings, shown, row } = exportSection();
-		// No row for it beside a format that has nothing to cut, or while a note is kept whole.
+		const { tab, settings, shown, row, updates } = exportSection();
+		// No row for it beside a format that has nothing to cut.
 		expect(shown()).not.toContain('Image height');
 		await tab.setControlValue('exportFormat', 'png');
-		expect(shown()).not.toContain('Image height');
-		// A note in one picture has no pages to number, so that row is away with it.
-		expect(shown()).not.toContain('Page numbers');
-		await tab.setControlValue('exportSplitImages', true);
+		// For pictures it is always there, a height asked for or not, where a paged format has its paper.
 		const names = shown();
-		expect(names[names.indexOf('Split long images') + 1]).toBe('Image height');
-		// The pictures of a cut note are its pages, numbered by the switch a PDF's pages are.
-		expect(names[names.indexOf('Image height') + 1]).toBe('Page numbers');
+		expect(names[names.indexOf('Typography') + 1]).toBe('Image height');
+		expect(names).not.toContain('Split long images');
+		// A note as tall as its text is one picture and has no pages to number, so that row is away.
+		expect(names).not.toContain('Page numbers');
+		expect(row('Image height').desc).toBe('Pad or split every image to this height in pixels.');
+		// Drawn by hand, on no control the page declares: the app's own box of numbers writes a nought into a box left empty.
+		const dom = new CorkboardDom();
+		const draw = (): { box: CorkboardElement; input: CorkboardElement; said: () => string } => {
+			const host = dom.container.createDiv();
+			const setting = new Setting(host as unknown as HTMLElement).setName('Image height');
+			const drawn = row('Image height');
+			expect([drawn.control, typeof drawn.render]).toEqual([undefined, 'function']);
+			drawn.render?.(setting);
+			const box = host.querySelector('.setting-item');
+			const input = host.querySelector('input');
+			if (box === null || input === null) throw new Error('The height drew no box.');
+			return { box, input, said: () => host.querySelector('.setting-item-error')?.textContent ?? '' };
+		};
+		/** A key pressed in the box, as the page would tell it. */
+		const press = (input: CorkboardElement, key: string, isComposing = false): { prevented: boolean } => {
+			const told = { prevented: false };
+			for (const listener of input.listeners.get('keydown') ?? []) {
+				listener({
+					key,
+					isComposing,
+					target: input,
+					preventDefault: () => {
+						told.prevented = true;
+					},
+					stopPropagation: () => undefined,
+				} as never);
+			}
+			return told;
+		};
+		const { box, input, said } = draw();
+		// A box of whole numbers, empty, saying what the empty box asks for, and named by its row.
+		expect([input.getAttribute('type'), input.getAttribute('inputmode'), input.getAttribute('placeholder')]).toEqual(['number', 'numeric', 'Fit']);
+		expect([input.getAttribute('min'), input.getAttribute('max'), input.getAttribute('step')]).toEqual(['1000', '16000', '1']);
+		expect(input.value).toBe('');
+		expect(input.getAttribute('aria-labelledby')).toBe(box.querySelector('.setting-item-name')?.id);
+		expect(input.getAttribute('aria-labelledby')?.length).toBeGreaterThan(0);
+
+		// A height is taken when the box is left, and the rows that follow it are drawn again.
+		const before = updates();
+		input.value = '3000';
+		input.dispatch('input');
+		expect(settings.exportImageHeight).toBeNull();
+		input.dispatch('blur');
+		expect([settings.exportImageHeight, said(), box.classes.has('is-invalid')]).toEqual([3000, '', false]);
+		expect(updates() - before).toBe(1);
+		// The pictures of a note cut to it are its pages, numbered by the switch a PDF's pages are.
+		const held = shown();
+		expect(held[held.indexOf('Image height') + 1]).toBe('Page numbers');
 		expect(row('Page numbers').control).toMatchObject({ type: 'toggle', key: 'exportPageNumbers', defaultValue: true });
-		expect(names.filter((name) => name === 'Page numbers')).toHaveLength(1);
-		expect([row('Split long images').desc, row('Image height').desc]).toEqual([
-			'Cut a long note into several images of the same height.',
-			'The height of each image of a split note, in pixels.',
-		]);
-		// A box for a whole number of pixels, which says what it takes where it is given anything else.
-		const height = row('Image height').control;
-		expect(height).toMatchObject({ type: 'number', key: 'exportSplitHeight', min: 1000, max: 16_000, step: 1, defaultValue: 8000 });
-		for (const right of [1000, 3000, 16_000]) expect(height?.validate?.(right), String(right)).toBeUndefined();
-		for (const wrong of [999, 16_001, 2000.5, Number.NaN]) {
-			expect(height?.validate?.(wrong), String(wrong)).toBe('Enter a whole number from 1000 to 16000.');
+		expect(held.filter((name) => name === 'Page numbers')).toHaveLength(1);
+		// Another height moves no row, so nothing is drawn again for it.
+		input.value = ' 16000 ';
+		input.dispatch('blur');
+		expect([settings.exportImageHeight, updates() - before]).toEqual([16_000, 1]);
+
+		// What is no height is said under the box, and what stood is kept.
+		for (const wrong of ['999', '16001', '2000.5', '3e3', '-3000']) {
+			input.value = wrong;
+			input.dispatch('blur');
+			expect([settings.exportImageHeight, said(), box.classes.has('is-invalid')], wrong).toEqual([
+				16_000,
+				'Enter a whole number from 1000 to 16000.',
+				true,
+			]);
 		}
-		await tab.setControlValue('exportSplitHeight', 3000);
-		expect(settings.exportSplitHeight).toBe(3000);
+		// Enter takes a height as leaving does, and leaves the box only where it was taken.
+		const focus = { blurred: 0 };
+		input.blur = () => {
+			focus.blurred += 1;
+		};
+		expect(press(input, 'Enter')).toEqual({ prevented: true });
+		expect([settings.exportImageHeight, said(), focus.blurred]).toEqual([16_000, 'Enter a whole number from 1000 to 16000.', 0]);
+		input.value = '4000';
+		// A key an input method is still composing with is none of the box's.
+		expect(press(input, 'Enter', true)).toEqual({ prevented: false });
+		expect(settings.exportImageHeight).toBe(16_000);
+		expect(press(input, 'Enter')).toEqual({ prevented: true });
+		expect([settings.exportImageHeight, said(), box.classes.has('is-invalid'), focus.blurred]).toEqual([4000, '', false, 1]);
+		// Escape puts back what is kept, with nothing said of what was typed.
+		input.value = '12';
+		input.dispatch('blur');
+		expect(said()).toBe('Enter a whole number from 1000 to 16000.');
+		expect(press(input, 'Escape')).toEqual({ prevented: true });
+		expect([input.value, settings.exportImageHeight, said(), focus.blurred]).toEqual(['4000', 4000, '', 2]);
+
+		// The box left empty asks for no height again, and the rows follow.
+		input.value = '';
+		input.dispatch('blur');
+		expect([settings.exportImageHeight, said(), updates() - before]).toEqual([null, '', 2]);
+		expect(shown()).not.toContain('Page numbers');
+		// A box the page says holds something that is no number is not an empty one.
+		(input as unknown as { validity: { badInput: boolean } }).validity = { badInput: true };
+		input.dispatch('blur');
+		expect([settings.exportImageHeight, said()]).toEqual([null, 'Enter a whole number from 1000 to 16000.']);
+		(input as unknown as { validity: { badInput: boolean } }).validity = { badInput: false };
+		input.dispatch('blur');
+		expect(said()).toBe('');
+
+		// A row drawn while a height stands opens on it.
+		await tab.setControlValue('exportImageHeight', 8000);
+		expect(draw().input.value).toBe('8000');
 		// Nothing that is no height is kept in its place.
-		for (const wrong of [999, 16_001, 2000.5, '4000', null]) {
-			await tab.setControlValue('exportSplitHeight', wrong);
-			expect(settings.exportSplitHeight, String(wrong)).toBe(3000);
+		for (const wrong of [999, 16_001, 2000.5, '4000', undefined, true]) {
+			await tab.setControlValue('exportImageHeight', wrong);
+			expect(settings.exportImageHeight, String(wrong)).toBe(8000);
 		}
 		// The height is kept while its row is away, and comes back with it.
-		await tab.setControlValue('exportSplitImages', false);
-		expect(shown()).not.toContain('Image height');
 		await tab.setControlValue('exportFormat', 'pdf');
-		await tab.setControlValue('exportSplitImages', true);
 		expect(shown()).not.toContain('Image height');
-		expect(settings.exportSplitHeight).toBe(3000);
+		// A PDF's pages are numbered whatever height stands by for pictures.
+		expect(shown().filter((name) => name === 'Page numbers')).toHaveLength(1);
+		await tab.setControlValue('exportFormat', 'png');
+		expect([settings.exportImageHeight, shown().includes('Image height')]).toEqual([8000, true]);
 	});
 
 	it('keeps an author line and a watermark as one line each, offered where a file is read as it is drawn', async () => {

@@ -9732,8 +9732,7 @@ export default class SnowflakeMethodPlugin
 			separator: this.settings.exportChapterSeparator,
 			paper: this.settings.exportPaperSize,
 			numbered: this.settings.exportNumberFiles,
-			splitImages: this.settings.exportSplitImages,
-			splitHeight: this.settings.exportSplitHeight,
+			imageHeight: this.settings.exportImageHeight,
 			watermark: this.settings.exportWatermark,
 			author: this.settings.exportAuthor,
 			watermarkStyle: exportWatermarkStyle(this.settings),
@@ -9838,8 +9837,7 @@ export default class SnowflakeMethodPlugin
 		const choice = await previewImageExport(this.app, t, this.pictureDrawer(), {
 			documents,
 			choice: {
-				splitImages: options.splitImages,
-				splitHeight: options.splitHeight,
+				imageHeight: options.imageHeight,
 				pageNumbers: options.pageNumbers,
 				watermark: options.watermark,
 				author: options.author,
@@ -9851,12 +9849,10 @@ export default class SnowflakeMethodPlugin
 		const marked = this.keepExportMarks(choice);
 		if (
 			marked ||
-			settings.exportSplitImages !== choice.splitImages ||
-			settings.exportSplitHeight !== choice.splitHeight ||
+			settings.exportImageHeight !== choice.imageHeight ||
 			settings.exportPageNumbers !== choice.pageNumbers
 		) {
-			settings.exportSplitImages = choice.splitImages;
-			settings.exportSplitHeight = choice.splitHeight;
+			settings.exportImageHeight = choice.imageHeight;
 			settings.exportPageNumbers = choice.pageNumbers;
 			this.armSettingsSave();
 		}

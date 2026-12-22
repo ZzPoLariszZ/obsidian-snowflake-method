@@ -253,8 +253,8 @@ export const transferOperations: OperationGroup = {
 			paper: typeof body['paper'] === 'string' ? (body['paper'] as ExportPaper) : settings.paper,
 			pageNumbers: typeof body['pageNumbers'] === 'boolean' ? body['pageNumbers'] : settings.pageNumbers,
 			numbered: typeof body['numbered'] === 'boolean' ? body['numbered'] : settings.numbered,
-			splitImages: typeof body['splitImages'] === 'boolean' ? body['splitImages'] : settings.splitImages,
-			splitHeight: typeof body['splitHeight'] === 'number' ? body['splitHeight'] : settings.splitHeight,
+			// A height of null asks for none, as the author's own empty box does. Left out, the author's is taken.
+			imageHeight: typeof body['imageHeight'] === 'number' || body['imageHeight'] === null ? body['imageHeight'] : settings.imageHeight,
 			// A mark is one line, kept as the author's own is. An empty one is none.
 			watermark: typeof body['watermark'] === 'string' ? exportMarkText(body['watermark']) : settings.watermark,
 			author: typeof body['author'] === 'string' ? exportMarkText(body['author']) : settings.author,

@@ -39,8 +39,7 @@ describe("ManuscriptExportService", () => {
     separator: "rule",
     paper: "a4",
     numbered: true,
-    splitImages: false,
-    splitHeight: 8000,
+    imageHeight: null,
     watermark: "",
     author: "",
     watermarkStyle: DEFAULT_WATERMARK_STYLE,
@@ -364,8 +363,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     separator: "page",
     paper: "a4",
     numbered: true,
-    splitImages: false,
-    splitHeight: 8000,
+    imageHeight: null,
     watermark: "",
     author: "",
     watermarkStyle: DEFAULT_WATERMARK_STYLE,
@@ -394,8 +392,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     separator: "rule",
     paper: "a4",
     numbered: true,
-    splitImages: false,
-    splitHeight: 8000,
+    imageHeight: null,
     watermark: "",
     author: "",
     watermarkStyle: DEFAULT_WATERMARK_STYLE,
@@ -744,7 +741,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     ]);
   });
 
-  it("tells whoever draws the pictures how tall a cut note's pictures may be, when it counts them and when it draws them", async () => {
+  it("tells whoever draws the pictures how tall every picture is, when it counts them and when it draws them", async () => {
     const told: string[] = [];
     service.exporter.rich = {
       word: async () => bytes("word"),
@@ -760,13 +757,13 @@ describe("ManuscriptExportService, dressed formats", () => {
         },
       },
     };
-    // A note kept whole is held to no height, whatever height stands by.
-    for (const [splitImages, splitHeight] of [[false, 3000], [true, 8000], [true, 3000]] as const) {
+    // No height asked for is none told: a note is then as tall as its text.
+    for (const imageHeight of [null, 8000, 3000]) {
       await service.exporter.write(
         await service.exporter.plan(
           project,
           { kind: "segment", path: DRAFT },
-          { ...pictured, splitImages, splitHeight },
+          { ...pictured, imageHeight },
         ),
       );
     }

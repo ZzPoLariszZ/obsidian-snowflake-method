@@ -98,11 +98,12 @@ const drawer = {
 		if (wait !== null) await wait;
 		if (fails) throw new Error('This page has no canvas to draw on.');
 		const whole = talls[document.title] ?? TALL;
-		// Cut as the drawer cuts: a note too long for one picture of the height is several, each that tall.
+		// Cut as the drawer cuts: with no height a note is one picture as tall as its text, and with
+		// one every picture is that tall, the one of a short note and the several of a long.
 		const pictures =
-			height === null || whole <= height
+			height === null
 				? [{ width: WIDE, height: whole }]
-				: Array.from({ length: Math.ceil(whole / height) }, () => ({ width: WIDE, height }));
+				: Array.from({ length: Math.max(1, Math.ceil(whole / height)) }, () => ({ width: WIDE, height }));
 		const mine: Shown = { title: document.title, height, pictures, painted: [], released: 0 };
 		shows.push(mine);
 		return {
@@ -120,8 +121,7 @@ const drawer = {
 };
 
 const choiceOf = (over: Partial<ImageExportChoice> = {}): ImageExportChoice => ({
-	splitImages: false,
-	splitHeight: 8000,
+	imageHeight: null,
 	pageNumbers: true,
 	watermark: '',
 	author: '',
@@ -228,7 +228,6 @@ const scrollTo = async (top: number): Promise<void> => {
 };
 
 const NAMES = {
-	split: 'settings.exportSplitImages.name',
 	height: 'modal.exportImage.height',
 	numbers: 'settings.exportPageNumbers.name',
 	author: 'settings.exportAuthor.name',
@@ -312,9 +311,10 @@ describe('the dialog an export of pictures opens first', () => {
 			'modal.exportPreview.preview',
 			'0',
 		]);
-		// A note kept whole has no height to ask for, and no watermark has nothing to set.
-		expect(rowNames()).toEqual([NAMES.split, NAMES.author, NAMES.watermark]);
-		expect(inputOf(NAMES.split, 'input[type="checkbox"]').checked).toBe(false);
+		// The height is always asked for, its box empty where none stands and saying what that asks for.
+		// A note in one picture has none to number, and no watermark has nothing to set.
+		expect(rowNames()).toEqual([NAMES.height, NAMES.author, NAMES.watermark]);
+		expect([inputOf(NAMES.height).value, inputOf(NAMES.height).placeholder]).toEqual(['', 'settings.exportImageHeight.placeholder']);
 		expect([inputOf(NAMES.author).value, inputOf(NAMES.watermark).value]).toEqual(['', '']);
 		// One note has no other to tell it from, so nothing is said over its pictures.
 		expect(headings()).toEqual([]);
@@ -442,10 +442,10 @@ describe('the dialog an export of pictures opens first', () => {
 	});
 
 	it('numbers the pictures of a cut note as its switch says, and draws only the marks again for it', async () => {
-		const { answer } = open({ splitImages: true, splitHeight: 3000 });
+		const { answer } = open({ imageHeight: 3000 });
 		await pass();
-		// The switch stands under the height, while notes are cut.
-		expect(rowNames()).toEqual([NAMES.split, NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark]);
+		// The switch stands under the height, while one is asked for.
+		expect(rowNames()).toEqual([NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark]);
 		expect(inputOf(NAMES.numbers, 'input[type="checkbox"]').checked).toBe(true);
 		const cut = last();
 		expect(new Set(cut.painted.map((one) => one.marks.pageNumbers))).toEqual(new Set([true]));
@@ -456,23 +456,22 @@ describe('the dialog an export of pictures opens first', () => {
 		expect([asked, shows.length, cut.released]).toEqual([[3000], 1, 0]);
 		expect(painted(cut)).toEqual(['0:0+1024', '0:1024+1024', '0:2048+952']);
 		expect(new Set(cut.painted.map((one) => one.marks.pageNumbers))).toEqual(new Set([false]));
-		// A note kept whole has no pictures to number, so the switch goes with the height, and is kept as it stood.
-		press(NAMES.split);
-		expect(rowNames()).toEqual([NAMES.split, NAMES.author, NAMES.watermark]);
+		// A note as tall as its text has no pictures to number, so the switch goes with the height, and is kept as it stood.
+		type(inputOf(NAMES.height), '');
+		expect(rowNames()).toEqual([NAMES.height, NAMES.author, NAMES.watermark]);
 		buttons().yes.click();
 		await pass();
-		expect(answer()).toMatchObject({ splitImages: false, pageNumbers: false });
+		expect(answer()).toMatchObject({ imageHeight: null, pageNumbers: false });
 	});
 
-	it('opens on a cut note with its height, and on a watermark with how it is set, a row a measure', async () => {
+	it('opens on the height where one stands, and on a watermark with how it is set, a row a measure', async () => {
 		const style: WatermarkStyle = { size: 28, color: '#c0392b', opacity: 40, rotation: -45, density: 8 };
-		open({ splitImages: true, splitHeight: 3000, watermark: 'Draft', author: 'A. Writer', watermarkStyle: style });
+		open({ imageHeight: 3000, watermark: 'Draft', author: 'A. Writer', watermarkStyle: style });
 		await pass();
-		expect(rowNames()).toEqual([NAMES.split, NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark, ...LOOK]);
-		expect(inputOf(NAMES.split, 'input[type="checkbox"]').checked).toBe(true);
+		expect(rowNames()).toEqual([NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark, ...LOOK]);
 		// A box for a whole number of pixels inside what a picture may be.
 		const height = inputOf(NAMES.height);
-		expect([height.type, height.min, height.max, height.step, height.inputMode, height.value]).toEqual([
+		expect([height.type, height.min, height.max, height.step, height.getAttribute('inputmode'), height.value]).toEqual([
 			'number',
 			'1000',
 			'16000',
@@ -514,14 +513,13 @@ describe('the dialog an export of pictures opens first', () => {
 	});
 
 	it('names every control by its row’s own name, and raises no hint of its own over one', async () => {
-		open({ splitImages: true, watermark: 'Draft' });
+		open({ imageHeight: 3000, watermark: 'Draft' });
 		await pass();
 		const named = all<HTMLInputElement>(`.${BLOCK}-rows input`).map((input) => {
 			const id = input.getAttribute('aria-labelledby');
 			return [id === null ? null : document.getElementById(id)?.textContent, input.getAttribute('aria-label')];
 		});
 		expect(named).toEqual([
-			[NAMES.split, null],
 			[NAMES.height, null],
 			[NAMES.numbers, null],
 			[NAMES.author, null],
@@ -541,7 +539,6 @@ describe('the dialog an export of pictures opens first', () => {
 	it('answers what the author exported with, and keeps each mark as it will be drawn', async () => {
 		const { answer } = open();
 		await pass();
-		press(NAMES.split);
 		type(inputOf(NAMES.height), '3000');
 		type(inputOf(NAMES.author), '  A.   Writer ');
 		type(inputOf(NAMES.watermark), ' Draft\tcopy ');
@@ -549,8 +546,7 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(answer()).toBeUndefined();
 		await pass();
 		expect(answer()).toEqual({
-			splitImages: true,
-			splitHeight: 3000,
+			imageHeight: 3000,
 			pageNumbers: true,
 			watermark: 'Draft copy',
 			author: 'A. Writer',
@@ -564,7 +560,7 @@ describe('the dialog an export of pictures opens first', () => {
 	it('answers nothing where it is closed, however much was changed in it', async () => {
 		const { answer } = open({ watermark: 'Draft' });
 		await pass();
-		press(NAMES.split);
+		type(inputOf(NAMES.height), '3000');
 		type(inputOf(NAMES.author), 'A. Writer');
 		buttons().cancel.click();
 		await pass();
@@ -616,13 +612,13 @@ describe('the dialog an export of pictures opens first', () => {
 	it('shows how a watermark is set only while there is one, and follows a measure as its handle moves', async () => {
 		const { answer } = open();
 		await pass();
-		expect(rowNames()).toEqual([NAMES.split, NAMES.author, NAMES.watermark]);
+		expect(rowNames()).toEqual([NAMES.height, NAMES.author, NAMES.watermark]);
 		type(inputOf(NAMES.watermark), 'Draft');
 		// The rows come at once, in the order the settings page has them.
-		expect(rowNames()).toEqual([NAMES.split, NAMES.author, NAMES.watermark, ...LOOK]);
+		expect(rowNames()).toEqual([NAMES.height, NAMES.author, NAMES.watermark, ...LOOK]);
 		// Spaces alone are no watermark.
 		type(inputOf(NAMES.watermark), '   ');
-		expect(rowNames()).toEqual([NAMES.split, NAMES.author, NAMES.watermark]);
+		expect(rowNames()).toEqual([NAMES.height, NAMES.author, NAMES.watermark]);
 		type(inputOf(NAMES.watermark), 'Draft');
 		await pass(300);
 		const first = last();
@@ -671,8 +667,7 @@ describe('the dialog an export of pictures opens first', () => {
 		buttons().yes.click();
 		await pass();
 		expect(answer()).toEqual({
-			splitImages: false,
-			splitHeight: 8000,
+			imageHeight: null,
 			pageNumbers: true,
 			watermark: 'Draft',
 			author: '',
@@ -680,15 +675,19 @@ describe('the dialog an export of pictures opens first', () => {
 		});
 	});
 
-	it('lays the note out again where a choice changes its pictures: cut or whole at once, a height a moment after it is typed', async () => {
-		open({ splitHeight: 3000 });
+	it('lays the note out again a moment after a height is typed, and as tall as its text again once the box is emptied', async () => {
+		open();
 		await pass();
 		const whole = last();
-		// Cut: the height's row comes with it, and the pictures are laid out at that height.
-		press(NAMES.split);
-		expect(rowNames()).toEqual([NAMES.split, NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark]);
+		// A height typed is waited on, so a number half typed is not drawn by. The switch that
+		// numbers the pictures comes with the first thing typed.
+		type(inputOf(NAMES.height), '30');
+		expect(rowNames()).toEqual([NAMES.height, NAMES.numbers, NAMES.author, NAMES.watermark]);
+		type(inputOf(NAMES.height), '3000');
+		await pass(299);
+		expect(asked).toEqual([null]);
 		// The pictures shown stay, dimmed, until the new ones are ready.
-		await pass();
+		await pass(1);
 		expect(asked).toEqual([null, 3000]);
 		expect(whole.released).toBe(1);
 		expect(captions()).toHaveLength(2);
@@ -696,7 +695,6 @@ describe('the dialog an export of pictures opens first', () => {
 		// The first picture's tiles are drawn, its last as tall as what is left of it.
 		// The second stands more than a screen under the pane, so nothing of it is drawn yet.
 		expect(painted(last())).toEqual(['0:0+1024', '0:1024+1024', '0:2048+952']);
-		// A height typed is waited on, so a number half typed is not drawn by.
 		const cut = last();
 		type(inputOf(NAMES.height), '25');
 		type(inputOf(NAMES.height), '2500');
@@ -715,26 +713,30 @@ describe('the dialog an export of pictures opens first', () => {
 		await pass(300);
 		expect(asked).toEqual([null, 3000, 2500, 2000]);
 		expect(last().painted[0]?.marks.author).toBe('A. Writer');
-		// Whole again: the height's row goes, and the note is one picture.
-		press(NAMES.split);
-		await pass();
-		expect(rowNames()).toEqual([NAMES.split, NAMES.author, NAMES.watermark]);
+		// A height taller than the note leaves it one picture, of that height all the same.
+		type(inputOf(NAMES.height), '8000');
+		await pass(300);
+		expect(captions()).toEqual(['modal.exportImage.caption {"index":1,"count":1,"width":360,"height":8000}']);
+		// The box emptied: the switch goes at once, and the note is one picture as tall as its text.
+		type(inputOf(NAMES.height), '');
+		expect(rowNames()).toEqual([NAMES.height, NAMES.author, NAMES.watermark]);
+		await pass(300);
 		expect(asked[asked.length - 1]).toBeNull();
-		expect(captions()).toHaveLength(1);
+		expect(captions()).toEqual(['modal.exportImage.caption {"index":1,"count":1,"width":360,"height":5000}']);
 		// Every layout but the one on show was given up, once.
-		expect(shows.map((shown) => shown.released)).toEqual([1, 1, 1, 1, 0]);
+		expect(shows.map((shown) => shown.released)).toEqual([1, 1, 1, 1, 1, 0]);
 	});
 
 	it('says what is wrong with a height in the height’s own row, and takes Export away until it is put right', async () => {
-		const { answer } = open({ splitImages: true, splitHeight: 3000 });
+		const { answer } = open({ imageHeight: 3000 });
 		await pass();
 		const warning = (): HTMLElement | null => rowOf(NAMES.height).querySelector<HTMLElement>('.snowflake-method-field-warning');
 		expect([warning()?.hidden, warning()?.getAttribute('role'), buttons().yes.disabled]).toEqual([true, 'alert', false]);
-		for (const wrong of ['999', '16001', '2000.5', '', 'tall']) {
+		for (const wrong of ['999', '16001', '2000.5', '3e3', '-3000']) {
 			type(inputOf(NAMES.height), wrong);
 			expect([warning()?.hidden, warning()?.textContent], wrong).toEqual([
 				false,
-				'settings.exportSplitHeight.invalid {"min":1000,"max":16000}',
+				'settings.exportImageHeight.invalid {"min":1000,"max":16000}',
 			]);
 			expect([inputOf(NAMES.height).getAttribute('aria-invalid'), buttons().yes.disabled], wrong).toEqual(['true', true]);
 		}
@@ -747,10 +749,10 @@ describe('the dialog an export of pictures opens first', () => {
 			?.func({ isComposing: false, repeat: false } as KeyboardEvent);
 		await pass();
 		expect(answer()).toBeUndefined();
-		// Kept whole, the note is held to no height, so a height that is none stands in nobody's way.
-		press(NAMES.split);
-		expect(buttons().yes.disabled).toBe(false);
-		press(NAMES.split);
+		// The box emptied asks for no height, which is nothing to put right: the words go, and Export comes back.
+		type(inputOf(NAMES.height), '');
+		expect([warning()?.hidden, inputOf(NAMES.height).hasAttribute('aria-invalid'), buttons().yes.disabled]).toEqual([true, false, false]);
+		type(inputOf(NAMES.height), '12');
 		expect([warning()?.hidden, buttons().yes.disabled]).toEqual([false, true]);
 		// Put right, the words go and the pictures are laid out by it.
 		type(inputOf(NAMES.height), '1000');
@@ -759,17 +761,28 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(asked[asked.length - 1]).toBe(1000);
 		buttons().yes.click();
 		await pass();
-		expect(answer()?.splitHeight).toBe(1000);
+		expect(answer()?.imageHeight).toBe(1000);
 	});
 
-	it('keeps the height that stood where a note is exported whole beside a height that cannot be read', async () => {
-		const { answer } = open({ splitImages: true, splitHeight: 3000 });
+	it('takes a box the page says holds no number for a height to put right, and not for an empty one', async () => {
+		const { answer } = open({ imageHeight: 3000 });
 		await pass();
-		type(inputOf(NAMES.height), '12');
-		press(NAMES.split);
+		const box = inputOf(NAMES.height);
+		// The page answers such a box as empty, and says beside it that it is not.
+		Object.defineProperty(box, 'validity', { configurable: true, value: { badInput: true } });
+		type(box, '');
+		expect([buttons().yes.disabled, rowNames().includes(NAMES.numbers)]).toEqual([true, true]);
+		await pass(300);
+		expect(asked).toEqual([3000]);
+		// Emptied in truth, it asks for no height.
+		Object.defineProperty(box, 'validity', { configurable: true, value: { badInput: false } });
+		type(box, '');
+		expect([buttons().yes.disabled, rowNames().includes(NAMES.numbers)]).toEqual([false, false]);
+		await pass(300);
+		expect(asked).toEqual([3000, null]);
 		buttons().yes.click();
 		await pass();
-		expect(answer()).toMatchObject({ splitImages: false, splitHeight: 3000 });
+		expect(answer()).toMatchObject({ imageHeight: null });
 	});
 
 	it('takes what an input method is still composing for nothing typed yet', async () => {
@@ -817,12 +830,12 @@ describe('the dialog an export of pictures opens first', () => {
 		held = new Promise<void>((resolve) => {
 			release = resolve;
 		});
-		open({ splitHeight: 3000 });
+		open();
 		await pass();
 		// The first layout has not answered when another choice is made.
 		expect([asked, shows]).toEqual([[null], []]);
-		press(NAMES.split);
-		await pass();
+		type(inputOf(NAMES.height), '3000');
+		await pass(300);
 		// One note is laid out at a time, so the second waits on the first.
 		expect(asked).toEqual([null]);
 		expect(sections()[0]?.classList.contains('is-drawing')).toBe(true);
@@ -871,12 +884,12 @@ describe('the dialog an export of pictures opens first', () => {
 		expect(buttons().yes.disabled).toBe(false);
 		// Drawn again once the page can.
 		fails = false;
-		press(NAMES.split);
-		await pass();
+		type(inputOf(NAMES.height), '8000');
+		await pass(300);
 		expect(status()).toBeNull();
 		expect(captions()).toHaveLength(1);
 		buttons().yes.click();
 		await pass();
-		expect(answer()).toMatchObject({ splitImages: true, author: 'A. Writer' });
+		expect(answer()).toMatchObject({ imageHeight: 8000, author: 'A. Writer' });
 	});
 });

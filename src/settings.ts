@@ -52,7 +52,7 @@ import {
 	isExportLayout,
 	isExportPaper,
 	isExportSeparator,
-	isImageSplitHeight,
+	isImageHeight,
 	isMarkedExportFormat,
 	isWatermarkColor,
 	isWatermarkMeasure,
@@ -66,8 +66,9 @@ import {
 	isPagedExportFormat,
 	isPlainExportFormat,
 	exportMarkText,
-	imageSplitHeight,
-	IMAGE_SPLIT_HEIGHT,
+	keptImageHeight,
+	typedImageHeight,
+	IMAGE_HEIGHT,
 	layoutFor,
 	separatorFor,
 	isMentionHighlightMode,
@@ -186,6 +187,7 @@ import { submitOnModEnter } from './ui/modal-keys';
 import {
 	addColorWell,
 	addFontFamilyPicker,
+	addOptionalNumber,
 	addStopSlider,
 	addTintSwatches,
 	answerBox,
@@ -294,10 +296,12 @@ export interface SnowflakeSettings {
 	exportManuscriptLayout: ExportLayout;
 	/** Begin each file of a manuscript exported one file per note with its note's place. */
 	exportNumberFiles: boolean;
-	/** Cut a long note into several pictures, and not keep it as one tall one. */
-	exportSplitImages: boolean;
-	/** The tallest one picture of a cut note may be, in the picture's own pixels. */
-	exportSplitHeight: number;
+	/**
+	 * How tall every exported picture is, in the picture's own pixels: a
+	 * short note left empty under its text, a long one cut into several.
+	 * Null for none, and a note is then one picture as tall as its text.
+	 */
+	exportImageHeight: number | null;
 	/** Words laid across every exported picture and every page of a PDF, or none. */
 	exportWatermark: string;
 	/** A line at the foot of every exported picture and every page of a PDF, or none. */
@@ -518,8 +522,7 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	exportParagraphSpacing: false,
 	exportManuscriptLayout: 'single',
 	exportNumberFiles: true,
-	exportSplitImages: false,
-	exportSplitHeight: IMAGE_SPLIT_HEIGHT.fallback,
+	exportImageHeight: null,
 	exportWatermark: '',
 	exportAuthor: '',
 	exportWatermarkSize: DEFAULT_WATERMARK_STYLE.size,
@@ -644,8 +647,7 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'exportParagraphSpacing',
 	'exportManuscriptLayout',
 	'exportNumberFiles',
-	'exportSplitImages',
-	'exportSplitHeight',
+	'exportImageHeight',
 	'exportWatermark',
 	'exportAuthor',
 	'exportWatermarkSize',
@@ -974,14 +976,7 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 			typeof raw.exportNumberFiles === 'boolean'
 				? raw.exportNumberFiles
 				: DEFAULT_SETTINGS.exportNumberFiles,
-		exportSplitImages:
-			typeof raw.exportSplitImages === 'boolean'
-				? raw.exportSplitImages
-				: DEFAULT_SETTINGS.exportSplitImages,
-		exportSplitHeight:
-			raw.exportSplitHeight === undefined
-				? DEFAULT_SETTINGS.exportSplitHeight
-				: imageSplitHeight(raw.exportSplitHeight),
+		exportImageHeight: keptImageHeight(raw.exportImageHeight),
 		exportWatermark: exportMarkText(raw.exportWatermark),
 		exportAuthor: exportMarkText(raw.exportAuthor),
 		exportWatermarkSize: watermarkMeasure('size', raw.exportWatermarkSize),
@@ -1583,6 +1578,58 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 				);
 			},
 		};
+	}
+
+	/**
+	 * The height every exported picture is given, in a box that may be left
+	 * empty: the empty box asks for none, which its placeholder says, and a
+	 * note is then one picture as tall as its text. A height is taken as
+	 * the app's own boxes of numbers take theirs, when the box is left or
+	 * Enter is pressed: what is wrong with it is said under the box and
+	 * nothing is kept until it is put right, and Escape puts back what is
+	 * kept.
+	 */
+	private renderImageHeight(setting: Setting): void {
+		const box = addOptionalNumber(setting, {
+			value: this.owner.settings.exportImageHeight,
+			min: IMAGE_HEIGHT.min,
+			max: IMAGE_HEIGHT.max,
+			step: 1,
+			placeholder: this.t('settings.exportImageHeight.placeholder'),
+		});
+		const take = (): boolean => {
+			const typed = box.typed();
+			const height = typed === undefined ? undefined : typedImageHeight(typed);
+			if (height === undefined) {
+				setting.setErrorMessage(
+					this.t('settings.exportImageHeight.invalid', {
+						min: IMAGE_HEIGHT.min,
+						max: IMAGE_HEIGHT.max,
+					}),
+				);
+				return false;
+			}
+			setting.setErrorMessage(null);
+			if (height !== this.owner.settings.exportImageHeight) {
+				void this.setControlValue('exportImageHeight', height);
+			}
+			return true;
+		};
+		box.inputEl.addEventListener('blur', () => {
+			take();
+		});
+		box.inputEl.addEventListener('keydown', (event) => {
+			if (event.isComposing) return;
+			if (event.key === 'Enter') {
+				event.preventDefault();
+				if (take()) box.inputEl.blur();
+			} else if (event.key === 'Escape') {
+				event.preventDefault();
+				box.show(this.owner.settings.exportImageHeight);
+				setting.setErrorMessage(null);
+				box.inputEl.blur();
+			}
+		});
 	}
 
 	/**
@@ -2746,57 +2793,35 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							},
 						},
 					},
-					// A picture has no paper. What it has to choose is how a
-					// long note goes out: as one tall picture, or cut as a book
-					// is into several of one height. Every export of pictures
-					// reads it, the whole manuscript and one note alike.
+					// A picture has no paper. What it has to choose is how tall
+					// it is: as tall as its note's text, which the empty box
+					// asks for, or a height every picture is given, a short
+					// note left empty under its text and a long one cut as a
+					// book is into several. Every export of pictures reads it,
+					// the whole manuscript and one note alike. The app's own
+					// box of numbers writes a nought into a box left empty, so
+					// the row is drawn by hand.
 					{
-						name: this.t('settings.exportSplitImages.name'),
-						desc: this.t('settings.exportSplitImages.desc'),
+						name: this.t('settings.exportImageHeight.name'),
+						desc: this.t('settings.exportImageHeight.desc'),
 						visible: () => this.owner.settings.exportFormat === 'png',
-						control: {
-							type: 'toggle',
-							key: 'exportSplitImages',
-							defaultValue: DEFAULT_SETTINGS.exportSplitImages,
-						},
-					},
-					// How tall each picture of a cut note is. It says nothing
-					// while a note is kept whole, so it stands only while notes
-					// are cut.
-					{
-						name: this.t('settings.exportSplitHeight.name'),
-						desc: this.t('settings.exportSplitHeight.desc'),
-						visible: () =>
-							this.owner.settings.exportFormat === 'png' &&
-							this.owner.settings.exportSplitImages,
-						control: {
-							type: 'number',
-							key: 'exportSplitHeight',
-							defaultValue: DEFAULT_SETTINGS.exportSplitHeight,
-							min: IMAGE_SPLIT_HEIGHT.min,
-							max: IMAGE_SPLIT_HEIGHT.max,
-							step: 1,
-							validate: (value) =>
-								isImageSplitHeight(value)
-									? undefined
-									: this.t('settings.exportSplitHeight.invalid', {
-											min: IMAGE_SPLIT_HEIGHT.min,
-											max: IMAGE_SPLIT_HEIGHT.max,
-										}),
+						render: (setting) => {
+							this.renderImageHeight(setting);
 						},
 					},
 					// What is numbered here: a PDF's pages, and the pictures a note
 					// is cut into, which are its pages. A Word file's are its
-					// reader's to number, and a note in one picture has none. So
-					// the row stands under the paper for a PDF, and under the
-					// height for pictures while notes are cut.
+					// reader's to number, and a note as tall as its text is one
+					// picture and has none. So the row stands under the paper
+					// for a PDF, and under the height for pictures while one
+					// is asked for.
 					{
 						name: this.t('settings.exportPageNumbers.name'),
 						desc: this.t('settings.exportPageNumbers.desc'),
 						visible: () =>
 							this.owner.settings.exportFormat === 'pdf' ||
 							(this.owner.settings.exportFormat === 'png' &&
-								this.owner.settings.exportSplitImages),
+								this.owner.settings.exportImageHeight !== null),
 						control: {
 							type: 'toggle',
 							key: 'exportPageNumbers',
@@ -2881,19 +2906,20 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 					},
 					// A picture holds one note, so there the layout is said and
 					// not asked. The choice made for the other formats is kept.
-					// It is said as the row above has long notes go out: one
-					// picture each, or several for a long one.
+					// It is said as the height has long notes go out: one
+					// picture each where none is asked for, or several for a
+					// long one.
 					{
 						name: this.t('settings.exportManuscriptLayout.name'),
 						desc: this.t('settings.exportManuscriptLayout.images'),
 						visible: () =>
-							!this.exportLayoutIsChosen() && !this.owner.settings.exportSplitImages,
+							!this.exportLayoutIsChosen() && this.owner.settings.exportImageHeight === null,
 					},
 					{
 						name: this.t('settings.exportManuscriptLayout.name'),
 						desc: this.t('settings.exportManuscriptLayout.imagesSplit'),
 						visible: () =>
-							!this.exportLayoutIsChosen() && this.owner.settings.exportSplitImages,
+							!this.exportLayoutIsChosen() && this.owner.settings.exportImageHeight !== null,
 					},
 					// Only files that stand side by side in a folder are told
 					// apart by a number, so the row stands only where each note
@@ -4383,16 +4409,14 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			case 'exportPageNumbers':
 				if (typeof value === 'boolean') this.owner.settings.exportPageNumbers = value;
 				break;
-			case 'exportSplitImages':
-				if (typeof value === 'boolean') {
-					this.owner.settings.exportSplitImages = value;
-					// The height's row, and the line that says the layout,
-					// follow it at once.
-					this.update();
+			case 'exportImageHeight':
+				if (value === null || isImageHeight(value)) {
+					const asked = this.owner.settings.exportImageHeight !== null;
+					this.owner.settings.exportImageHeight = value;
+					// The row that numbers the pictures, and the line that
+					// says the layout, follow whether a height is asked for.
+					if (asked !== (value !== null)) this.update();
 				}
-				break;
-			case 'exportSplitHeight':
-				if (isImageSplitHeight(value)) this.owner.settings.exportSplitHeight = value;
 				break;
 			// A mark is kept as it will be drawn: one line, nothing around it.
 			case 'exportWatermark':

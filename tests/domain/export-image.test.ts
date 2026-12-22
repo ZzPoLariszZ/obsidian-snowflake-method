@@ -5,7 +5,7 @@ import {
 	IMAGE_LIMITS,
 	IMAGE_PREVIEW_TILE,
 	IMAGE_SCALE,
-	IMAGE_SPLIT_HEIGHT,
+	IMAGE_HEIGHT,
 	cutImageRows,
 	drawUnits,
 	graphemeSpans,
@@ -15,9 +15,10 @@ import {
 	imagePieceNames,
 	imageRoom,
 	imageRows,
-	imageSplitHeight,
 	isDrawnApart,
-	isImageSplitHeight,
+	isImageHeight,
+	keptImageHeight,
+	typedImageHeight,
 	isOpeningMark,
 	isPunctuation,
 	lineBands,
@@ -89,8 +90,8 @@ describe('how large a picture may be', () => {
 		expect(imageHeight(IMAGE_LIMITS.desktop, 780, null)).toBe(16_000);
 		expect(imageHeight(IMAGE_LIMITS.mobile, 780, 12_000)).toBe(8000);
 		// A file written in strips holds any height that may be asked for, on a phone as on a desktop.
-		expect(imageHeight(IMAGE_FILE_LIMITS.mobile, 780, IMAGE_SPLIT_HEIGHT.max)).toBe(16_000);
-		expect(imageHeight(IMAGE_FILE_LIMITS.desktop, 4000, IMAGE_SPLIT_HEIGHT.max)).toBe(16_000);
+		expect(imageHeight(IMAGE_FILE_LIMITS.mobile, 780, IMAGE_HEIGHT.max)).toBe(16_000);
+		expect(imageHeight(IMAGE_FILE_LIMITS.desktop, 4000, IMAGE_HEIGHT.max)).toBe(16_000);
 		// The text's room is what that height leaves of the page's pixels, less the two borders.
 		expect(imageRoom(IMAGE_LIMITS.desktop, 780, 40, 3001)).toBe(
 			Math.floor(imageHeight(IMAGE_LIMITS.desktop, 780, 3001) / IMAGE_SCALE) - 80,
@@ -98,23 +99,37 @@ describe('how large a picture may be', () => {
 	});
 
 	it('takes a whole number of pixels from one thousand to sixteen thousand as a height', () => {
-		expect(IMAGE_SPLIT_HEIGHT).toEqual({ min: 1000, max: 16_000, fallback: 8000 });
-		expect(IMAGE_SPLIT_HEIGHT.max).toBe(IMAGE_LIMITS.desktop.side);
-		expect(isImageSplitHeight(IMAGE_SPLIT_HEIGHT.fallback)).toBe(true);
-		for (const height of [1000, 2400, 16_000]) expect(isImageSplitHeight(height)).toBe(true);
+		expect(IMAGE_HEIGHT).toEqual({ min: 1000, max: 16_000 });
+		expect(IMAGE_HEIGHT.max).toBe(IMAGE_LIMITS.desktop.side);
+		for (const height of [1000, 2400, 8000, 16_000]) expect(isImageHeight(height)).toBe(true);
 		for (const height of [999, 16_001, 0, -3000, 2400.5, Number.NaN, '3000', null, undefined]) {
-			expect(isImageSplitHeight(height)).toBe(false);
+			expect(isImageHeight(height)).toBe(false);
 		}
 	});
 
-	it('keeps a height that was saved out of range as the nearest one in it', () => {
-		expect(imageSplitHeight(3000)).toBe(3000);
-		expect(imageSplitHeight(2400.6)).toBe(2401);
-		expect(imageSplitHeight(12)).toBe(1000);
-		expect(imageSplitHeight(90_000)).toBe(16_000);
-		for (const value of ['3000', null, undefined, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
-			expect(imageSplitHeight(value)).toBe(8000);
+	it('keeps a height that was saved out of range as the nearest one in it, and none for what is no number', () => {
+		expect(keptImageHeight(3000)).toBe(3000);
+		expect(keptImageHeight(2400.6)).toBe(2401);
+		expect(keptImageHeight(12)).toBe(1000);
+		expect(keptImageHeight(90_000)).toBe(16_000);
+		// No height is how an export starts: a note is one picture as tall as its text.
+		for (const value of ['3000', null, undefined, Number.NaN, Number.POSITIVE_INFINITY, {}, true]) {
+			expect(keptImageHeight(value)).toBeNull();
 		}
+	});
+
+	it('reads a box that may be left empty: none for the empty box, a height, or something to put right', () => {
+		// The empty box asks for no height, and so does one of nothing but spaces.
+		for (const empty of ['', '   ', '\t']) expect(typedImageHeight(empty)).toBeNull();
+		expect(typedImageHeight('1000')).toBe(1000);
+		expect(typedImageHeight(' 8000 ')).toBe(8000);
+		expect(typedImageHeight('16000')).toBe(16_000);
+		// Out of range, between two pixels, or no plain number at all.
+		for (const wrong of ['999', '16001', '0', '-3000', '2400.5', '3e3', '+3000', '0x800', 'tall', '8 000', '８０００']) {
+			expect(typedImageHeight(wrong), wrong).toBeUndefined();
+		}
+		// Noughts in front change nothing.
+		expect(typedImageHeight('08000')).toBe(8000);
 	});
 });
 

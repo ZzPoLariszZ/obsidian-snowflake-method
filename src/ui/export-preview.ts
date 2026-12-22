@@ -2,11 +2,11 @@
  * The dialog an export of pictures opens before anything is written. It
  * shows the pictures the export makes, every note's under its own name, as
  * they will stand in their files, beside the choices that change them:
- * whether a long note is cut, how tall its pictures are and whether they
- * say which they are, the author's line, and the watermark with how its
- * words are set. What is typed is drawn a moment after, a slider is
- * followed as it moves, and nothing is written until Export is pressed,
- * when the choices in hand go with the answer.
+ * how tall every picture is, where a height is asked for, and whether the
+ * pictures of a long note say which they are, the author's line, and the
+ * watermark with how its words are set. What is typed is drawn a moment
+ * after, a slider is followed as it moves, and nothing is written until
+ * Export is pressed, when the choices in hand go with the answer.
  *
  * The choices stand a row each, the name on the left and the control at
  * the row's end, as the settings page and the typography popover lay the
@@ -30,10 +30,10 @@ import { Setting, type App } from 'obsidian';
 
 import {
 	IMAGE_PREVIEW_TILE,
+	IMAGE_HEIGHT,
 	IMAGE_SCALE,
-	IMAGE_SPLIT_HEIGHT,
-	isImageSplitHeight,
 	previewTileSpan,
+	typedImageHeight,
 	type ExportDocument,
 	type PageMarks,
 	type WatermarkStyle,
@@ -61,15 +61,17 @@ import {
 	type Translate,
 } from './export-preview-parts';
 import { submitOnModEnter } from './modal-keys';
-import { nameControl } from './presentation-controls';
+import { addOptionalNumber, nameControl, type OptionalNumberHandle } from './presentation-controls';
 
 /** What an export of pictures is made with, besides the look. */
 export interface ImageExportChoice {
-	/** Whether a long note is cut into several pictures. */
-	splitImages: boolean;
-	/** How tall each of a cut note's pictures is, in the picture's own pixels. */
-	splitHeight: number;
-	/** Whether each picture of a cut note says at its foot which it is and of how many. */
+	/**
+	 * How tall every picture is, in the picture's own pixels, a short note
+	 * left empty under its text and a long one cut into several. Null for
+	 * none: a note is then one picture as tall as its text.
+	 */
+	imageHeight: number | null;
+	/** Whether each picture of a note cut into several says at its foot which it is and of how many. */
 	pageNumbers: boolean;
 	/** Words laid across each picture, or the empty string for none. */
 	watermark: string;
@@ -117,8 +119,8 @@ const sameSizes = (
 	a.every((size, at) => size.width === b[at]?.width && size.height === b[at]?.height);
 
 class ImageExportModal extends SnowflakeModal {
-	private split: boolean;
-	private height: string;
+	/** The height as it stands in its box, and undefined where the box holds something that is no number. */
+	private height: string | undefined;
 	private pageNumbers: boolean;
 	private readonly fields: MarkFields;
 	private faces: NoteFace[] = [];
@@ -134,9 +136,8 @@ class ImageExportModal extends SnowflakeModal {
 	private syncing: number | null = null;
 	private frame: PreviewFrame | null = null;
 	private stageEl: HTMLElement | null = null;
-	private heightEl: HTMLElement | null = null;
 	private numbersEl: HTMLElement | null = null;
-	private heightInput: HTMLInputElement | null = null;
+	private heightBox: OptionalNumberHandle | null = null;
 	private errorEl: HTMLElement | null = null;
 	private exportEl: HTMLButtonElement | null = null;
 	private readonly tiles = new Map<string, HTMLCanvasElement>();
@@ -152,8 +153,7 @@ class ImageExportModal extends SnowflakeModal {
 	) {
 		super(app);
 		const { choice } = prompt;
-		this.split = choice.splitImages;
-		this.height = String(choice.splitHeight);
+		this.height = choice.imageHeight === null ? '' : String(choice.imageHeight);
 		this.pageNumbers = choice.pageNumbers;
 		this.fields = {
 			watermark: choice.watermark,
@@ -210,51 +210,38 @@ class ImageExportModal extends SnowflakeModal {
 	}
 
 	/**
-	 * The choices, a row each: whether a long note is cut, how tall its
-	 * pictures are and whether they are numbered, the author's line, then
-	 * the watermark and how it is set.
+	 * The choices, a row each: how tall every picture is and whether those
+	 * of a long note are numbered, the author's line, then the watermark
+	 * and how it is set.
 	 */
 	private buildRows(rows: HTMLElement): void {
 		const { t } = this;
-		const splitRow = new Setting(rows).setName(t('settings.exportSplitImages.name'));
-		splitRow.addToggle((toggle) => {
-			toggle.setValue(this.split).onChange((on) => {
-				this.split = on;
-				this.heightEl?.toggle(on);
-				this.numbersEl?.toggle(on);
-				this.judgeHeight();
-				this.settleSoon('layout', 0);
-			});
-			nameControl(splitRow, toggle.toggleEl.querySelector('input') ?? toggle.toggleEl);
-		});
-
+		// The box may be left empty, which asks for no height: a note is then
+		// one picture as tall as its text, as the placeholder says.
 		const heightRow = new Setting(rows).setName(t('modal.exportImage.height'));
-		heightRow.addText((text) => {
-			const input = text.inputEl;
-			input.type = 'number';
-			input.min = String(IMAGE_SPLIT_HEIGHT.min);
-			input.max = String(IMAGE_SPLIT_HEIGHT.max);
-			input.step = '100';
-			input.inputMode = 'numeric';
-			nameControl(heightRow, input);
-			text.setValue(this.height);
-			whenTyped(input, (value) => {
-				this.height = value;
-				if (this.judgeHeight()) this.settleSoon('layout', SETTLE_MS);
-			});
-			this.heightInput = input;
+		const box = addOptionalNumber(heightRow, {
+			value: this.prompt.choice.imageHeight,
+			min: IMAGE_HEIGHT.min,
+			max: IMAGE_HEIGHT.max,
+			step: 100,
+			placeholder: t('settings.exportImageHeight.placeholder'),
 		});
+		whenTyped(box.inputEl, () => {
+			this.height = box.typed();
+			this.numbersEl?.toggle(this.asked() !== null);
+			if (this.judgeHeight()) this.settleSoon('layout', SETTLE_MS);
+		});
+		this.heightBox = box;
 		// What is wrong with a height is said in its own row, under the box it was typed in.
 		this.errorEl = heightRow.settingEl.createDiv({
 			cls: 'snowflake-method-field-warning',
 			attr: { role: 'alert' },
 		});
 		this.errorEl.hide();
-		this.heightEl = heightRow.settingEl;
-		this.heightEl.toggle(this.split);
 
-		// Only a note cut into several pictures has any to number. A number takes
-		// no room, so it is drawn as a mark is, and no note is laid out for it.
+		// Only pictures held to a height are cut into several, and only those
+		// have any to number. A number takes no room, so it is drawn as a
+		// mark is, and no note is laid out for it.
 		const numbersRow = new Setting(rows).setName(t('settings.exportPageNumbers.name'));
 		numbersRow.addToggle((toggle) => {
 			toggle.setValue(this.pageNumbers).onChange((on) => {
@@ -264,7 +251,7 @@ class ImageExportModal extends SnowflakeModal {
 			nameControl(numbersRow, toggle.toggleEl.querySelector('input') ?? toggle.toggleEl);
 		});
 		this.numbersEl = numbersRow.settingEl;
-		this.numbersEl.toggle(this.split);
+		this.numbersEl.toggle(this.asked() !== null);
 
 		// Only the marks are drawn again for a mark, and not the notes.
 		buildMarkRows(rows, t, this.fields, (wait) => {
@@ -272,34 +259,37 @@ class ImageExportModal extends SnowflakeModal {
 		});
 	}
 
-	/** The height typed, where it is one a picture may have, or null where it is not. */
-	private typedHeight(): number | null {
-		const typed = this.height.trim();
-		const height = typed.length === 0 ? Number.NaN : Number(typed);
-		return isImageSplitHeight(height) ? height : null;
+	/**
+	 * The height asked for: null for the empty box, which asks for none,
+	 * the number where it is one a picture may have, and undefined where
+	 * what is typed is neither.
+	 */
+	private asked(): number | null | undefined {
+		return this.height === undefined ? undefined : typedImageHeight(this.height);
 	}
 
 	/**
-	 * Says what is wrong with the height where a note is cut and the height
-	 * is none a picture may have, and takes Export away until it is put
-	 * right. Answers whether the height can be drawn by.
+	 * Says what is wrong with the height where what is typed is none a
+	 * picture may have, and takes Export away until it is put right.
+	 * Answers whether the height can be drawn by.
 	 */
 	private judgeHeight(): boolean {
-		const sound = !this.split || this.typedHeight() !== null;
+		const sound = this.asked() !== undefined;
 		if (this.errorEl !== null) {
 			this.errorEl.setText(
 				sound
 					? ''
-					: this.t('settings.exportSplitHeight.invalid', {
-							min: IMAGE_SPLIT_HEIGHT.min,
-							max: IMAGE_SPLIT_HEIGHT.max,
+					: this.t('settings.exportImageHeight.invalid', {
+							min: IMAGE_HEIGHT.min,
+							max: IMAGE_HEIGHT.max,
 						}),
 			);
 			this.errorEl.toggle(!sound);
 		}
-		if (this.heightInput !== null) {
-			if (sound) this.heightInput.removeAttribute('aria-invalid');
-			else this.heightInput.setAttribute('aria-invalid', 'true');
+		const input = this.heightBox?.inputEl;
+		if (input !== undefined) {
+			if (sound) input.removeAttribute('aria-invalid');
+			else input.setAttribute('aria-invalid', 'true');
 		}
 		if (this.exportEl !== null) this.exportEl.disabled = !sound;
 		return sound;
@@ -313,9 +303,9 @@ class ImageExportModal extends SnowflakeModal {
 	/** What the author has in hand, as it is kept. A height that cannot be read stays as it was. */
 	private choice(): ImageExportChoice {
 		const { watermark, author, style } = marksOf(this.fields);
+		const asked = this.asked();
 		return {
-			splitImages: this.split,
-			splitHeight: this.typedHeight() ?? this.prompt.choice.splitHeight,
+			imageHeight: asked === undefined ? this.prompt.choice.imageHeight : asked,
 			pageNumbers: this.pageNumbers,
 			watermark,
 			author,
@@ -358,7 +348,7 @@ class ImageExportModal extends SnowflakeModal {
 	 */
 	private nextOwed(): number | null {
 		const stage = this.stageEl;
-		if (stage === null || (this.split && this.typedHeight() === null)) return null;
+		if (stage === null || this.asked() === undefined) return null;
 		const owes = (face: NoteFace): boolean =>
 			face.failed !== this.turn && (face.preview === null || face.turn !== this.turn);
 		const view = stage.getBoundingClientRect();
@@ -403,7 +393,7 @@ class ImageExportModal extends SnowflakeModal {
 	 */
 	private async layOut(at: number, face: NoteFace): Promise<void> {
 		const turn = this.turn;
-		const height = this.split ? this.typedHeight() : null;
+		const height = this.asked() ?? null;
 		face.section.el.addClass('is-drawing');
 		let next: ImagePreview | null = null;
 		try {
@@ -635,9 +625,8 @@ class ImageExportModal extends SnowflakeModal {
 		}
 		this.faces = [];
 		this.stageEl = null;
-		this.heightEl = null;
 		this.numbersEl = null;
-		this.heightInput = null;
+		this.heightBox = null;
 		this.errorEl = null;
 		this.exportEl = null;
 		this.contentEl.empty();

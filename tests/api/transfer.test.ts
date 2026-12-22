@@ -130,7 +130,7 @@ describe('the manuscript written out to a file', () => {
 	 * and with what between its notes. A note is one picture unless `cut`
 	 * says more. Returns every document handed over for a file, in order.
 	 */
-	/** Whether the picture drawer was last told to cut a long note, at each of its two calls. */
+	/** Whether the picture drawer was last told a height to hold its pictures to, at each of its two calls. */
 	let told: { counting: boolean | null; drawing: boolean | null } = { counting: null, drawing: null };
 	/** How the picture drawer was last told to make its pictures, and the marks a PDF was last printed with. */
 	let dress: ImageDress | null = null;
@@ -229,53 +229,42 @@ describe('the manuscript written out to a file', () => {
 		expect(faults(await golden.call('exportManuscript', P, { body: { format: 'png', overwrite: true } }))).toEqual([]);
 	});
 
-	it('keeps a long note in one picture unless the author or the call would have it cut', async () => {
+	it('keeps a note in one picture as tall as its text unless the author or the call names a height', async () => {
 		const golden = await createGolden();
 		const P = { projectId: golden.project.id };
 		dressed(golden);
-		// The settings tell the author's choice, and a call that says nothing gets it.
-		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitImages']).toBe(false);
+		const kept = async (): Promise<unknown> => bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['imageHeight'];
+		// The settings tell the author's choice, none to begin with, and a call that says nothing gets it.
+		expect(await kept()).toBeNull();
 		await ok(golden, 'exportManuscript', P, { format: 'png' });
 		expect(told).toEqual({ counting: false, drawing: false });
-		// A call that says so has the note cut, counted and drawn alike.
-		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, overwrite: true });
-		expect(told).toEqual({ counting: true, drawing: true });
-		// The author's own choice stands where the call says nothing, and a call can still say otherwise.
-		golden.host.state.exporting = { ...golden.host.state.exporting, splitImages: true };
-		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitImages']).toBe(true);
-		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
-		expect(told).toEqual({ counting: true, drawing: true });
-		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: false, overwrite: true });
-		expect(told).toEqual({ counting: false, drawing: false });
-		// A word where a yes or no belongs is no call at all.
-		expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'png', splitImages: 'no' } }))).toEqual([400, 'invalid-request']);
-	});
-
-	it('cuts a note at the height the author or the call names', async () => {
-		const golden = await createGolden();
-		const P = { projectId: golden.project.id };
-		dressed(golden);
-		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitHeight']).toBe(8000);
-		// A note kept whole is held to no height, whatever height stands by.
-		await ok(golden, 'exportManuscript', P, { format: 'png', splitHeight: 3000 });
 		expect(dress).toEqual({ height: null, watermark: '', author: '', style: PLAIN, pageNumbers: true });
-		// A note cut is cut at the author's height, or at the call's own.
-		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, overwrite: true });
-		expect(dress).toEqual({ height: 8000, watermark: '', author: '', style: PLAIN, pageNumbers: true });
-		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, splitHeight: 3000, overwrite: true });
+		// A call that names a height has every picture held to it, counted and drawn alike.
+		await ok(golden, 'exportManuscript', P, { format: 'png', imageHeight: 3000, overwrite: true });
+		expect(told).toEqual({ counting: true, drawing: true });
 		expect(dress).toEqual({ height: 3000, watermark: '', author: '', style: PLAIN, pageNumbers: true });
-		golden.host.state.exporting = { ...golden.host.state.exporting, splitImages: true, splitHeight: 5000 };
-		expect(bodyOf(bodyOf(await ok(golden, 'getSettings', {}))['export'])['splitHeight']).toBe(5000);
+		// The author's own height stands where the call says nothing, and a call can still name another, or none.
+		golden.host.state.exporting = { ...golden.host.state.exporting, imageHeight: 5000 };
+		expect(await kept()).toBe(5000);
 		await ok(golden, 'exportManuscript', P, { format: 'png', overwrite: true });
 		expect(dress).toEqual({ height: 5000, watermark: '', author: '', style: PLAIN, pageNumbers: true });
+		await ok(golden, 'exportManuscript', P, { format: 'png', imageHeight: 3000, overwrite: true });
+		expect(bodyOf(dress)['height']).toBe(3000);
+		await ok(golden, 'exportManuscript', P, { format: 'png', imageHeight: null, overwrite: true });
+		expect(told).toEqual({ counting: false, drawing: false });
+		expect(bodyOf(dress)['height']).toBeNull();
 		// The two ends are heights still, and nothing past them or between two pixels is.
 		for (const height of [1000, 16000]) {
-			await ok(golden, 'exportManuscript', P, { format: 'png', splitHeight: height, overwrite: true });
+			await ok(golden, 'exportManuscript', P, { format: 'png', imageHeight: height, overwrite: true });
 			expect(bodyOf(dress)['height']).toBe(height);
 		}
-		for (const height of [999, 16001, 2000.5, '3000', null]) {
-			const reply = await golden.call('exportManuscript', P, { body: { format: 'png', splitHeight: height, overwrite: true } });
-			expect([refusal(reply), placesOf(reply)], String(height)).toEqual([[400, 'invalid-request'], ['/splitHeight']]);
+		for (const height of [999, 16001, 2000.5, '3000', true, 0]) {
+			const reply = await golden.call('exportManuscript', P, { body: { format: 'png', imageHeight: height, overwrite: true } });
+			expect([refusal(reply), placesOf(reply)], String(height)).toEqual([[400, 'invalid-request'], ['/imageHeight']]);
+		}
+		// The switch and the height it went with are gone, and a call that still names one is told so.
+		for (const gone of [{ splitImages: true }, { splitHeight: 3000 }]) {
+			expect(refusal(await golden.call('exportManuscript', P, { body: { format: 'png', ...gone } }))).toEqual([400, 'invalid-request']);
 		}
 	});
 
@@ -339,9 +328,9 @@ describe('the manuscript written out to a file', () => {
 		// Pictures are told the same, for the ones a note is cut into: the call's own word, or the author's.
 		await ok(golden, 'exportManuscript', P, { format: 'png', pageNumbers: true });
 		expect(dress).toEqual({ height: null, watermark: '', author: '', style: PLAIN, pageNumbers: true });
-		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, overwrite: true });
+		await ok(golden, 'exportManuscript', P, { format: 'png', imageHeight: 8000, overwrite: true });
 		expect(dress).toEqual({ height: 8000, watermark: '', author: '', style: PLAIN, pageNumbers: false });
-		await ok(golden, 'exportManuscript', P, { format: 'png', splitImages: true, pageNumbers: true, overwrite: true });
+		await ok(golden, 'exportManuscript', P, { format: 'png', imageHeight: 8000, pageNumbers: true, overwrite: true });
 		expect(dress).toEqual({ height: 8000, watermark: '', author: '', style: PLAIN, pageNumbers: true });
 		// It says nothing of a format with nothing to number, and is no fault there.
 		await ok(golden, 'exportManuscript', P, { format: 'txt', pageNumbers: false });

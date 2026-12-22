@@ -75,12 +75,11 @@ describe('what the plugin hangs on the app as it starts', () => {
 		// dialog shows is what is written.
 		expect(main).toContain('\t\t\timages: this.pictureDrawer(),');
 		expect(main).toContain('previewImageExport(this.app, t, this.pictureDrawer(), {');
-		// The author's choice to cut a long note goes with every export, and
-		// so do the height it is cut at, the two marks and how the watermark
+		// The height the author asks every picture to be, or none, goes
+		// with every export, and so do the two marks and how the watermark
 		// is set.
 		for (const line of [
-			'splitImages: this.settings.exportSplitImages,',
-			'splitHeight: this.settings.exportSplitHeight,',
+			'imageHeight: this.settings.exportImageHeight,',
 			'watermark: this.settings.exportWatermark,',
 			'author: this.settings.exportAuthor,',
 			'watermarkStyle: exportWatermarkStyle(this.settings),',
@@ -116,7 +115,7 @@ describe('what the plugin hangs on the app as it starts', () => {
 		expect(main.split('const marked = this.keepExportMarks(choice);').length - 1).toBe(2);
 		// The pictures of a cut note are numbered by the switch a PDF's pages are, so the pictures' dialog keeps it too.
 		expect(main).toContain(
-			'\t\t\tmarked ||\n\t\t\tsettings.exportSplitImages !== choice.splitImages ||\n\t\t\tsettings.exportSplitHeight !== choice.splitHeight ||\n\t\t\tsettings.exportPageNumbers !== choice.pageNumbers\n\t\t) {\n\t\t\tsettings.exportSplitImages = choice.splitImages;\n\t\t\tsettings.exportSplitHeight = choice.splitHeight;\n\t\t\tsettings.exportPageNumbers = choice.pageNumbers;\n\t\t\tthis.armSettingsSave();\n\t\t}\n\t\treturn { ...options, ...choice };',
+			'\t\t\tmarked ||\n\t\t\tsettings.exportImageHeight !== choice.imageHeight ||\n\t\t\tsettings.exportPageNumbers !== choice.pageNumbers\n\t\t) {\n\t\t\tsettings.exportImageHeight = choice.imageHeight;\n\t\t\tsettings.exportPageNumbers = choice.pageNumbers;\n\t\t\tthis.armSettingsSave();\n\t\t}\n\t\treturn { ...options, ...choice };',
 		);
 		// Each dialog is handed every document the export would draw, as the
 		// service lists them, and is not opened where there is none.

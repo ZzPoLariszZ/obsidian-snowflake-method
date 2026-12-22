@@ -87,14 +87,13 @@ import {
  * by hand from the strips, each drawn from the same places on the same
  * whole pixels, so no seam shows where two of them meet.
  *
- * Where the author would sooner have several pictures than one tall one,
- * a note too long for one picture of the height they asked for is cut as
- * a book is into pages: every picture is that very height, each filled to
- * the last line it holds, and the last is left empty under its text. A
- * note that fits one such picture is left as tall as its text. A picture
- * taller than a canvas is written in strips here too, so the height holds
- * on every device that can write one, and on another the pictures are as
- * tall as a canvas.
+ * Where the author asks for a height, every picture is that very height.
+ * A note too long for one such picture is cut as a book is into pages,
+ * each filled to the last line it holds, and a picture its text does not
+ * fill, the last of a long note or the only one of a short, is left empty
+ * under it. A picture taller than a canvas is written in strips here too,
+ * so the height holds on every device that can write one, and on another
+ * the pictures are as tall as a canvas.
  *
  * A note kept whole is cut all the same where it is taller than a canvas
  * on a device with nothing to write a tall file with, or past what a
@@ -107,9 +106,9 @@ import {
  * same few words laid across the whole picture, leaning, under the text
  * and light enough to read through. The author's line stands in the
  * border under the text, at the text's left edge, and at its right edge a
- * picture of a note cut to a height says which it is and of how many, as
- * the foot of a page does. None takes any room, so a picture is as large
- * with them as without, and a note is cut in the same places.
+ * picture of a note cut into several of one height says which it is and of
+ * how many, as the foot of a page does. None takes any room, so a picture
+ * is as large with them as without, and a note is cut in the same places.
  */
 
 const ROOT = 'snowflake-method-export-image';
@@ -119,9 +118,9 @@ const PROPERTY = '--snowflake-method-image-';
 const FONT_WAIT_MS = 3000;
 
 /**
- * What draws a document as pictures. The dress says whether a long note is
- * cut into several and how tall each of them is, and what is drawn on each
- * with its text. The two calls for one document are told the same height.
+ * What draws a document as pictures. The dress says how tall every picture
+ * is, where a height is asked for, and what is drawn on each with its
+ * text. The two calls for one document are told the same height.
  */
 export interface ImageDrawer {
 	/** How many pictures the document takes. */
@@ -130,8 +129,8 @@ export interface ImageDrawer {
 	draw(document: ExportDocument, index: number, count: number, dress: ImageDress): Promise<ArrayBuffer>;
 	/**
 	 * The document's pictures as they would be written, to be looked at
-	 * before any is: cut into pictures of the height given, or kept whole
-	 * for none.
+	 * before any is: every one of the height given, or the note kept whole
+	 * and as tall as its text for none.
 	 */
 	preview(document: ExportDocument, height: number | null): Promise<ImagePreview>;
 }
@@ -227,9 +226,8 @@ interface Layout {
 	size: number;
 	family: string;
 	/**
-	 * How tall every picture is, in its own pixels, where the note is cut
-	 * to a height the author asked for. Null where each picture is as tall
-	 * as its text.
+	 * How tall every picture is, in its own pixels, where the author
+	 * asked for a height. Null where each picture is as tall as its text.
 	 */
 	fixed: number | null;
 	pieces: Piece[];
@@ -716,11 +714,10 @@ async function layOut(
 		const largest = Math.max(look.fontSize, ...look.headings.map((level) => level.fontSize));
 		const reach = Math.ceil(largest * IMAGE_REACH_EM);
 		const room = imageRoom(limits, width, margin, tallest);
-		const whole = cutImageRows(rows, room);
-		// A note too long for one picture of the height asked for is cut as a
-		// book is into pages. One that fits is left as tall as its text.
-		const paged = tallest !== null && whole.length > 1;
-		const starts = paged ? cutImageRows(rows, room, true) : whole;
+		// Where a height is asked for, a note is cut as a book is into pages,
+		// and one that fits a single page is a page all the same.
+		const paged = tallest !== null;
+		const starts = cutImageRows(rows, room, paged);
 		const pieces = starts.map((start, index): Piece => {
 			const last = (starts[index + 1] ?? rows.length) - 1;
 			return { ...pictureSpan(rows[start]?.top ?? 0, rows[last]?.bottom ?? 0), strokes: [] };

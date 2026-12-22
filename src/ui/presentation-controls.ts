@@ -369,6 +369,64 @@ export function nameControl(setting: Setting, control: Element | null): void {
 	control.setAttribute('aria-labelledby', setting.nameEl.id);
 }
 
+export interface OptionalNumberSpec {
+	/** The number the box opens with, or null for the empty box. */
+	value: number | null;
+	min: number;
+	max: number;
+	/** How far an arrow moves the number. */
+	step: number;
+	/** What the empty box says of itself. */
+	placeholder: string;
+}
+
+/** A box for a number that may be left empty, as whoever reads it holds it. */
+export interface OptionalNumberHandle {
+	inputEl: HTMLInputElement;
+	/**
+	 * What stands in the box, as it was typed. Undefined where the page
+	 * says the box holds something that is no number: it answers that as
+	 * an empty box, which here means something else.
+	 */
+	typed(): string | undefined;
+	/** Puts a number in the box, or empties it. */
+	show(value: number | null): void;
+}
+
+/**
+ * A row's one whole number, where leaving the box empty is an answer of
+ * its own and not a number missing: the placeholder says what the empty
+ * box asks for. It is the app's own box of numbers, so it sits among the
+ * rows of a settings page and of a dialog as theirs do. The row's name
+ * names the box. What is typed is whoever reads it to judge.
+ */
+export function addOptionalNumber(setting: Setting, spec: OptionalNumberSpec): OptionalNumberHandle {
+	const input = setting.controlEl.createEl('input', {
+		attr: {
+			type: 'number',
+			inputmode: 'numeric',
+			min: String(spec.min),
+			max: String(spec.max),
+			step: String(spec.step),
+			placeholder: spec.placeholder,
+		},
+	});
+	nameControl(setting, input);
+	const show = (value: number | null): void => {
+		input.value = value === null ? '' : String(value);
+	};
+	show(spec.value);
+	return {
+		inputEl: input,
+		typed: () => {
+			// A page off the app has no word on what a box holds.
+			const validity: ValidityState | undefined = input.validity;
+			return validity?.badInput === true ? undefined : input.value;
+		},
+		show,
+	};
+}
+
 export interface ColorWellSpec {
 	/** A lowercase hex color: the row always has one. */
 	value: string;

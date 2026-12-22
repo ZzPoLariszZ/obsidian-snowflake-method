@@ -285,7 +285,7 @@ interface Squeezed {
 	ended: 'open' | 'finished' | 'given up';
 }
 
-/** The drawer as a test asks it: cut or whole as the test has `split` standing. */
+/** The drawer as a test asks it: its pictures held to the height the test has standing, or to none. */
 interface Asked {
 	count(note: ExportDocument): Promise<number>;
 	draw(note: ExportDocument, index: number, count: number): Promise<ArrayBuffer>;
@@ -363,11 +363,10 @@ describe('drawing a document as pictures', () => {
 	} | null;
 	let look: ExportLook;
 	let limits: ImageLimits;
-	/** What one picture's file may hold, and whether the author would have a long note cut. */
+	/** What one picture's file may hold. */
 	let file: ImageLimits;
-	let split: boolean;
-	/** How tall each picture of a cut note is, in its own pixels, and the marks every picture carries. */
-	let tallest: number;
+	/** How tall every picture is, in its own pixels, or null for a note as tall as its text, and the marks every picture carries. */
+	let tallest: number | null;
 	let watermark: string;
 	let author: string;
 	let style: WatermarkStyle;
@@ -375,7 +374,7 @@ describe('drawing a document as pictures', () => {
 	let numbered: boolean;
 	/** The drawer itself, for what a test asks of it besides the two calls. */
 	let pictures: ImageDrawer;
-	const dress = (): ImageDress => ({ height: split ? tallest : null, watermark, author, style, pageNumbers: numbered });
+	const dress = (): ImageDress => ({ height: tallest, watermark, author, style, pageNumbers: numbered });
 	/** Whether this device has anything to squeeze a picture with, and everything it opened to. */
 	let squeezes: boolean;
 	let squeezers: Squeezed[];
@@ -428,9 +427,8 @@ describe('drawing a document as pictures', () => {
 		}));
 		limits = roomFor(10_000);
 		file = roomFor(1_000_000);
-		split = false;
-		// Taller than any note a test has, so a cut note is one picture unless a test says less.
-		tallest = Number.MAX_SAFE_INTEGER;
+		// No height asked for, so a note is as tall as its text unless a test names one.
+		tallest = null;
 		watermark = '';
 		author = '';
 		style = { ...DEFAULT_WATERMARK_STYLE };
@@ -886,7 +884,6 @@ describe('drawing a document as pictures', () => {
 			paragraph('子丑寅卯辰巳午未申酉子丑寅卯辰巳午未申酉子丑寅卯辰'),
 		]);
 		// A picture of 440 pixels leaves its text 140 of room under and over the border.
-		split = true;
 		tallest = 440;
 		expect(await drawer.count(note)).toBe(2);
 		const before = asked;
@@ -1043,11 +1040,10 @@ describe('drawing a document as pictures', () => {
 	it('lays a note out again where it is asked for whole after it was asked for cut', async () => {
 		const note = document(paragraphs(3));
 		limits = roomFor(140);
-		split = true;
 		tallest = 440;
 		expect(await drawer.count(note)).toBe(2);
 		await drawer.draw(note, 0, 2);
-		split = false;
+		tallest = null;
 		expect(await drawer.count(note)).toBe(1);
 		// The layout kept for the second of two pictures is no layout of the one.
 		expect(readPicture(await drawer.draw(note, 0, 1)).height).toBe((200 + 80) * 2);
@@ -1059,7 +1055,6 @@ describe('drawing a document as pictures', () => {
 			paragraph('甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸甲乙丙丁戊'),
 		]);
 		// A picture of 360 pixels leaves its text a hundred of room: one paragraph, and not two.
-		split = true;
 		tallest = 360;
 		expect(await drawer.count(note)).toBe(2);
 		const ranges = vi.spyOn(window.document, 'createRange');
@@ -1083,7 +1078,6 @@ describe('drawing a document as pictures', () => {
 		]);
 		// What one picture's file may hold is one paragraph here, and not two.
 		file = roomFor(100);
-		split = true;
 		expect(await drawer.count(note)).toBe(2);
 		// The page moved while the author was being asked about the files.
 		file = roomFor(10_000);
@@ -1131,11 +1125,9 @@ describe('drawing a document as pictures', () => {
 		expect(made[0]?.pen.strokes.map((stroke) => stroke.font)).toEqual(['600 16px sans-serif']);
 	});
 
-	it('makes every picture of a cut note the very height the author asks for, to the pixel', async () => {
+	it('makes every picture the very height the author asks for, to the pixel, a short note’s left empty under its text', async () => {
 		// Three paragraphs of sixty, ten apart: 200 of text.
 		const note = document(paragraphs(3));
-		split = true;
-		expect(await drawer.count(note)).toBe(1);
 		// A picture of 420 pixels leaves its text 130 of room under and over the border: two paragraphs.
 		tallest = 420;
 		expect(await drawer.count(note)).toBe(2);
@@ -1151,22 +1143,24 @@ describe('drawing a document as pictures', () => {
 		await drawer.draw(note, 1, 3);
 		await drawer.draw(note, 2, 3);
 		expect(made.slice(2).map((picture) => picture.height)).toEqual([419, 419, 419]);
-		// A note that fits one picture of the height asked for is no book: it is as tall as its text.
+		// A note that fits one picture of the height asked for is a page all the same: that tall, and empty under its text.
 		tallest = 16_000;
 		expect(await drawer.count(note)).toBe(1);
 		await drawer.draw(note, 0, 1);
-		expect(made[5]?.height).toBe((200 + 80) * 2);
-		// Kept whole, a note is held to no height, whatever height stands by.
-		split = false;
-		tallest = 420;
+		expect(made[5]?.height).toBe(16_000);
+		// With no height asked for it is as tall as its text, which stands in the one where it stands in the other.
+		tallest = null;
 		expect(await drawer.count(note)).toBe(1);
+		await drawer.draw(note, 0, 1);
+		expect(made[6]?.height).toBe((200 + 80) * 2);
+		expect(strokes(made[5])).toEqual(strokes(made[6]));
+		expect(strokes(made[6]).length).toBeGreaterThan(0);
 	});
 
 	it('writes a picture of a cut note taller than a canvas in strips, at the height asked for, its foot drawn by the strip that reaches it', async () => {
 		// Forty paragraphs: 2,790 of text. A picture of three thousand pixels leaves its text 1,420 of room, twenty paragraphs.
 		const note = document(paragraphs(40));
 		limits = roomFor(140);
-		split = true;
 		tallest = 3000;
 		numbered = true;
 		author = 'A. Writer';
@@ -1210,7 +1204,6 @@ describe('drawing a document as pictures', () => {
 		const note = document(paragraphs(3));
 		limits = roomFor(140);
 		squeezes = false;
-		split = true;
 		tallest = 16_000;
 		expect(await drawer.count(note)).toBe(2);
 		await drawer.draw(note, 0, 2);
@@ -1221,7 +1214,6 @@ describe('drawing a document as pictures', () => {
 
 	it('says at the foot which picture of how many each is, where a note is cut into several and they are numbered', async () => {
 		const note = document(paragraphs(3));
-		split = true;
 		tallest = 420;
 		numbered = true;
 		author = 'A. Writer';
@@ -1275,15 +1267,15 @@ describe('drawing a document as pictures', () => {
 		expect([numbers(made[4]), numbers(made[5])]).toEqual([[], []]);
 		expect(made[4]?.pen.strokes.slice(-1)[0]?.room).toBe(100);
 
-		// A note that fits one picture says no number.
+		// A note that fits one picture says no number, held to the height though it is.
 		numbered = true;
 		tallest = 16_000;
 		expect(await drawer.count(note)).toBe(1);
 		await drawer.draw(note, 0, 1);
 		expect(numbers(made[6])).toEqual([]);
 
-		// Nor does a note kept whole, cut all the same for what one file may hold: its pictures are no pages.
-		split = false;
+		// Nor does a note held to no height, cut all the same for what one file may hold: its pictures are no pages.
+		tallest = null;
 		file = roomFor(140);
 		expect(await drawer.count(note)).toBe(2);
 		await drawer.draw(note, 0, 2);
@@ -1294,7 +1286,6 @@ describe('drawing a document as pictures', () => {
 
 	it('lays a note out again where the height it is cut at has changed', async () => {
 		const note = document(paragraphs(3));
-		split = true;
 		tallest = 420;
 		expect(await drawer.count(note)).toBe(2);
 		await drawer.draw(note, 0, 2);
@@ -1422,7 +1413,6 @@ describe('drawing a document as pictures', () => {
 		expect([pen?.saves, pen?.restores]).toEqual([1, 1]);
 		expect([made[0]?.width, made[0]?.height]).toEqual([360, 560]);
 		// Every picture of a cut note carries it at its own foot, the last far under its text.
-		split = true;
 		tallest = 420;
 		expect(await drawer.count(note)).toBe(2);
 		await drawer.draw(note, 0, 2);

@@ -331,6 +331,15 @@ export class Setting {
 	setDisabled(): this {
 		return this;
 	}
+	/** What is wrong with the row's value, under its control, as the app's own Setting says it. */
+	errorEl: QuietElement | null = null;
+	setErrorMessage(message: string | null): this {
+		const said = message !== null && message.length > 0;
+		if (said) this.errorEl ??= this.controlEl.createDiv({ cls: 'setting-item-error' });
+		this.errorEl?.setText(said ? message : '');
+		this.settingEl.toggleClass('is-invalid', said);
+		return this;
+	}
 	private add(build?: (component: never) => unknown): this {
 		const component = new QuietComponent();
 		this.components.push(component);
