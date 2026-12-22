@@ -32,11 +32,16 @@ const CRC_TABLE: Uint32Array = (() => {
 	return table;
 })();
 
-/** The checksum a zip archive keeps of each file, as an unsigned number. */
+/**
+ * The checksum a zip archive keeps of each file, and a PNG of each of its
+ * chunks, as an unsigned number. Read by place and not one byte handed over
+ * at a time, which is what keeps a picture of many megabytes quick.
+ */
 export function crc32(data: Uint8Array): number {
 	let crc = 0xffffffff;
-	for (const byte of data) {
-		crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+	const length = data.length;
+	for (let at = 0; at < length; at += 1) {
+		crc = (CRC_TABLE[(crc ^ (data[at] ?? 0)) & 0xff] ?? 0) ^ (crc >>> 8);
 	}
 	return (crc ^ 0xffffffff) >>> 0;
 }

@@ -1,4 +1,4 @@
-import type { ZipDeflate } from '../domain';
+import type { PngSqueezer, ZipDeflate } from '../domain';
 
 /**
  * Raw deflate from the platform itself, for the archive a Word file is.
@@ -36,3 +36,47 @@ export const deflateRaw: ZipDeflate = async (data) => {
 		return null;
 	}
 };
+
+/**
+ * The same from the platform in the zlib form, for a picture written a
+ * strip at a time, or null where the platform has no such stream. Rows go
+ * in as they are drawn and what is made of them is kept as it comes, so a
+ * writer is held back while the stream is busy and no more than a strip
+ * waits to be squeezed.
+ */
+export function pngSqueezer(): PngSqueezer | null {
+	if (typeof CompressionStream !== 'function') return null;
+	let squeezing: CompressionStream;
+	try {
+		squeezing = new CompressionStream('deflate');
+	} catch {
+		return null;
+	}
+	const writer = squeezing.writable.getWriter();
+	const reader = squeezing.readable.getReader();
+	const made: Uint8Array[] = [];
+	const read = (async (): Promise<void> => {
+		for (;;) {
+			const next = await reader.read();
+			if (next.done) break;
+			made.push(next.value);
+		}
+	})();
+	// A stream that fails says so to whoever writes or finishes, and once is
+	// enough: the reading's own refusal is kept for `finish` to hand on.
+	read.catch(() => undefined);
+	return {
+		write: async (rows) => {
+			await writer.write(rows);
+		},
+		finish: async () => {
+			await writer.close();
+			await read;
+			return made;
+		},
+		cancel: () => {
+			writer.abort().catch(() => undefined);
+			reader.cancel().catch(() => undefined);
+		},
+	};
+}

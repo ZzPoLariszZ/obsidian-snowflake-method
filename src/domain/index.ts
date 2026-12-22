@@ -31,6 +31,7 @@ export * from './mentions';
 export * from './milestones';
 export * from './names';
 export * from './plot-fields';
+export * from './png';
 export * from './project-import';
 export * from './project-import-kinds';
 export * from './project-import-provenance';
