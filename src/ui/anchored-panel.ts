@@ -131,6 +131,10 @@ export function hangPanel(
  * dragging a pane divider moves the button without the window changing size at
  * all, and a panel that only listened for a resize simply drifted away from
  * what it belonged to.
+ *
+ * The panel is watched too. A row that unfolds inside it makes it taller
+ * where it stands, and a panel placed for the height it opened at would then
+ * run past the foot of the window, which the placing exists to prevent.
  */
 export function followAnchor(
 	panel: HTMLElement,
@@ -145,6 +149,7 @@ export function followAnchor(
 	const frame = anchor.ownerDocument.defaultView;
 	const watcher = frame === null ? null : new frame.ResizeObserver(place);
 	watcher?.observe(anchor);
+	watcher?.observe(panel);
 	return () => {
 		win.removeEventListener('resize', place);
 		watcher?.disconnect();
