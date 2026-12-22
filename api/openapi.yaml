@@ -4873,10 +4873,13 @@ paths:
         page, which `page.appearance` in the settings tells and sets. They keep
         headings, bold and italic, and say everything else as plain text does.
         A picture is always written a note at a time, and a note is one
-        picture however long it is. With `splitImages` a note taller than
-        `splitHeight` pixels is cut between two paragraphs into numbered
-        pictures, as is, with or without it, a note past what one file may
-        hold. A PDF is printed by the desktop's own shell. Where that cannot
+        picture however long it is. With `splitImages` a note too long for
+        one picture `splitHeight` pixels tall is cut as a book is into
+        pages: into numbered pictures each exactly that tall, every one
+        filled to the last line it holds and the last left empty under its
+        text. A note that fits one such picture is as tall as its text. A
+        note past what one file may hold is cut with or without it, between
+        two paragraphs. A PDF is printed by the desktop's own shell. Where that cannot
         be reached the call is refused with `format-unavailable`, which names
         the `format`, and nothing is written.
 
@@ -4884,8 +4887,13 @@ paths:
         of words laid across every page and every picture, under the text,
         and `watermarkStyle` says how its words are set: their size, color,
         opacity, angle and how close they stand. The `author` is a line at
-        the foot of each. A mark that is empty is left off, and a Word
-        document and plain text carry neither.
+        the foot of each, at the left. A mark that is empty is left off, and
+        a Word document and plain text carry neither.
+
+        With `pageNumbers` the foot of every page of a PDF says at the
+        right which page it is and of how many, as in `3/12`, and so does
+        the foot of every picture of a note cut into several. Each PDF
+        counts its own pages, and each note its own pictures.
 
         Where the manuscript is written a note a file, each file's name begins
         with its note's place in the manuscript, in four digits or more, so
@@ -11460,17 +11468,19 @@ components:
         splitImages:
           type: boolean
           description: |
-            Whether a note taller than `splitHeight` is cut into several
-            numbered pictures. Without it a note is one picture however long.
-            It says nothing of the other formats.
+            Whether a note too long for one picture `splitHeight` pixels
+            tall is cut into several numbered pictures, each that tall.
+            Without it a note is one picture however long. It says nothing
+            of the other formats.
         splitHeight:
           type: integer
           minimum: 1000
           maximum: 16000
           description: |
-            The tallest a picture of a cut note may be, in pixels of the file
-            written. It is read only with `splitImages`. A phone or a tablet
-            draws no picture taller than 8000 pixels, whatever this says.
+            How tall each picture of a cut note is, in pixels of the file
+            written: every one of them exactly that tall, the last left
+            empty under its text. A note that fits one such picture is as
+            tall as its text. It is read only with `splitImages`.
         watermark:
           type: string
           maxLength: 80
@@ -11542,9 +11552,11 @@ components:
         pageNumbers:
           type: boolean
           description: |
-            Whether the foot of every page of a PDF says which page it is, at
-            the right, where the author's line stands at the left. It says
-            nothing of the other formats.
+            Whether the foot of every page of a PDF says which page it is
+            and of how many, as in `3/12`, at the right, where the author's
+            line stands at the left. With `splitImages` the pictures of a
+            note cut into several are numbered the same way. It says nothing
+            of a note in one picture, or of the other formats.
         overwrite:
           type: boolean
           default: false
@@ -11712,12 +11724,12 @@ components:
               description: Whether each file of a manuscript written a note a file begins with its note's place in the manuscript.
             splitImages:
               type: boolean
-              description: Whether a note taller than `splitHeight` is cut into several pictures, and not kept as one tall picture.
+              description: Whether a note too long for one picture `splitHeight` pixels tall is cut into several, and not kept as one tall picture.
             splitHeight:
               type: integer
               minimum: 1000
               maximum: 16000
-              description: The tallest a picture of a cut note may be, in pixels of the file written.
+              description: How tall each picture of a cut note is, in pixels of the file written.
             watermark:
               type: string
               description: The words laid across every page of a PDF and every picture. Empty for none.
@@ -11767,7 +11779,7 @@ components:
               description: The paper a Word document or a PDF is laid out for.
             pageNumbers:
               type: boolean
-              description: Whether the foot of every page of a PDF says which page it is.
+              description: Whether the foot of every page of a PDF, and of every picture of a note cut into several, says which it is and of how many.
 
     SettingsPatch:
       type: object
