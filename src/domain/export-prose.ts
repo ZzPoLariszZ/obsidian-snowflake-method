@@ -275,11 +275,13 @@ export function exportBlocks(
 		entities: 'decode',
 	});
 	const shape = proseShape(body);
+	// Emphasis nests, bold inside bold as leaning inside leaning, so the
+	// ranges of one kind may hold one another and are no list to search by
+	// halves: any that holds the offset dresses it.
+	const holds = (ranges: readonly CountableRange[], offset: number): boolean =>
+		ranges.some((range) => offset >= range.from && offset < range.to);
 	const dressAt = (offset: number): number =>
-		(rangeAt(shape.bold, offset) === null ? 0 : BOLD) |
-		// Emphasis nests, so the leaning ranges may hold one another: any
-		// that holds the offset leans it.
-		(shape.italic.some((range) => offset >= range.from && offset < range.to) ? ITALIC : 0);
+		(holds(shape.bold, offset) ? BOLD : 0) | (holds(shape.italic, offset) ? ITALIC : 0);
 	// The source's lines, and what each still says once the syntax is out.
 	const lineStarts: number[] = [0];
 	for (let index = body.indexOf('\n'); index !== -1; index = body.indexOf('\n', index + 1)) {

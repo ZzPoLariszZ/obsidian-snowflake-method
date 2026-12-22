@@ -168,6 +168,23 @@ describe('export blocks', () => {
 		]);
 	});
 
+	it('keeps the whole of a bold stretch bold where another stands inside it', () => {
+		// Bold nests, and its ranges then hold one another. A later bold in
+		// the note is what sent a search by halves past the outer one.
+		const [block] = exportBlocks('**a __b__ c** and later **d**\n', []);
+		expect(block?.lines[0]?.runs).toEqual([
+			{ text: 'a b c', bold: true },
+			{ text: ' and later ' },
+			{ text: 'd', bold: true },
+		]);
+		const [leaning] = exportBlocks('***a __b__ c*** and later **d**\n', []);
+		expect(leaning?.lines[0]?.runs).toEqual([
+			{ text: 'a b c', bold: true, italic: true },
+			{ text: ' and later ' },
+			{ text: 'd', bold: true },
+		]);
+	});
+
 	it('dresses a link by the emphasis around it, and leaves emphasis typed inside a link as typed', () => {
 		const [around] = exportBlocks('See *[[Character/Alice|Alice]] here*.\n', []);
 		expect(around?.lines[0]?.runs).toEqual([
