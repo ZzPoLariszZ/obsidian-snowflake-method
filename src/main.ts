@@ -9725,6 +9725,7 @@ export default class SnowflakeMethodPlugin
 			paper: this.settings.exportPaperSize,
 			numbered: this.settings.exportNumberFiles,
 			splitImages: this.settings.exportSplitImages,
+			splitHeight: this.settings.exportSplitHeight,
 		};
 	}
 

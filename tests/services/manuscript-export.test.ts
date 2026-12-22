@@ -39,6 +39,7 @@ describe("ManuscriptExportService", () => {
     paper: "a4",
     numbered: true,
     splitImages: false,
+    splitHeight: 8000,
   };
 
   beforeEach(async () => {
@@ -359,6 +360,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     paper: "a4",
     numbered: true,
     splitImages: false,
+    splitHeight: 8000,
   };
   const bytes = (words: string): ArrayBuffer => new TextEncoder().encode(words).buffer;
   const written = (path: string): string =>
@@ -384,6 +386,7 @@ describe("ManuscriptExportService, dressed formats", () => {
     paper: "a4",
     numbered: true,
     splitImages: false,
+    splitHeight: 8000,
   };
   /** A block as the words it says, a line to a row. */
   const said = (document: ExportDocument): string[][] =>
@@ -728,32 +731,40 @@ describe("ManuscriptExportService, dressed formats", () => {
     ]);
   });
 
-  it("tells whoever draws the pictures whether a long note is cut, when it counts them and when it draws them", async () => {
+  it("tells whoever draws the pictures how tall a cut note's pictures may be, when it counts them and when it draws them", async () => {
     const told: string[] = [];
     service.exporter.rich = {
       word: async () => bytes("word"),
       pdf: null,
       images: {
-        count: async (document, split) => {
-          told.push(`count ${String(split)}`);
+        count: async (document, dress) => {
+          told.push(`count ${String(dress.height)}`);
           return images.count(document);
         },
-        draw: async (document, index, count, split) => {
-          told.push(`draw ${String(split)}`);
+        draw: async (document, index, count, dress) => {
+          told.push(`draw ${String(dress.height)}`);
           return images.draw(document, index, count);
         },
       },
     };
-    for (const splitImages of [false, true]) {
+    // A note kept whole is held to no height, whatever height stands by.
+    for (const [splitImages, splitHeight] of [[false, 3000], [true, 8000], [true, 3000]] as const) {
       await service.exporter.write(
         await service.exporter.plan(
           project,
           { kind: "segment", path: DRAFT },
-          { ...pictured, splitImages },
+          { ...pictured, splitImages, splitHeight },
         ),
       );
     }
-    expect(told).toEqual(["count false", "draw false", "count true", "draw true"]);
+    expect(told).toEqual([
+      "count null",
+      "draw null",
+      "count 8000",
+      "draw 8000",
+      "count 3000",
+      "draw 3000",
+    ]);
   });
 
   it("hands every picture of a note the one document, so it is laid out once for them all", async () => {

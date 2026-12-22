@@ -71,8 +71,14 @@ describe('what the plugin hangs on the app as it starts', () => {
 		expect(main).toContain(
 			'\t\t\timages: imageDrawer({\n\t\t\t\tdoc: () => this.app.workspace.containerEl.doc,\n\t\t\t\tlook: () => this.exportLook(),\n\t\t\t\tlimits: () => (isMobileDevice() ? IMAGE_LIMITS.mobile : IMAGE_LIMITS.desktop),\n\t\t\t\tfile: () =>\n\t\t\t\t\tisMobileDevice() ? IMAGE_FILE_LIMITS.mobile : IMAGE_FILE_LIMITS.desktop,\n\t\t\t\tsqueezer: pngSqueezer,\n\t\t\t}),',
 		);
-		// The author's choice to cut a long note goes with every export.
-		expect(main).toContain('\t\t\tsplitImages: this.settings.exportSplitImages,');
+		// The author's choice to cut a long note goes with every export, and
+		// so does the height it is cut at.
+		for (const line of [
+			'splitImages: this.settings.exportSplitImages,',
+			'splitHeight: this.settings.exportSplitHeight,',
+		]) {
+			expect(main, line).toContain(`\t\t\t${line}`);
+		}
 		// The pictures are counted while the files are planned, so a page
 		// that cannot lay a note out is said, and not thrown at nobody.
 		expect(main).toContain(

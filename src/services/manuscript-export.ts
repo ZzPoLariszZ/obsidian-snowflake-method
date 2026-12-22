@@ -21,6 +21,7 @@ import {
   type ExportNote,
   type ExportPaper,
   type ExportSeparator,
+  type ImageDress,
 } from "../domain";
 import {
   ManagedFileNotFoundError,
@@ -51,11 +52,17 @@ export interface ManuscriptExportOptions {
    */
   numbered: boolean;
   /**
-   * Whether a note too tall for one canvas is cut into several pictures.
-   * Without it a note is one picture however long, up to what one file may
-   * hold. The other formats have nothing to cut.
+   * Whether a long note is cut into several pictures. Without it a note is
+   * one picture however long, up to what one file may hold. The other
+   * formats have nothing to cut.
    */
   splitImages: boolean;
+  /**
+   * The tallest one of a cut note's pictures may be, in the picture's own
+   * pixels. A device whose canvas holds less makes them shorter. It says
+   * nothing where a note is kept in one picture.
+   */
+  splitHeight: number;
 }
 
 /**
@@ -95,18 +102,19 @@ export type ManuscriptExportTarget = PlainExportTarget | DrawnExportTarget;
 /**
  * What draws one document as pictures. A document is one picture, or
  * several where it is cut, and how many is asked before any is drawn, so
- * each can be given its file's name first. `split` says a document too tall
- * for one canvas is cut, and both calls for a document are told the same.
+ * each can be given its file's name first. The dress says whether a long
+ * document is cut and how tall a picture may be. Both calls for a document
+ * are told the same.
  */
 export interface ImageExportPort {
   /** How many pictures the document takes. Never none. */
-  count(document: ExportDocument, split: boolean): Promise<number>;
+  count(document: ExportDocument, dress: ImageDress): Promise<number>;
   /** One of them, by its place, of as many as `count` answered. */
   draw(
     document: ExportDocument,
     index: number,
     count: number,
-    split: boolean,
+    dress: ImageDress,
   ): Promise<ArrayBuffer>;
 }
 
@@ -341,10 +349,12 @@ export class ManuscriptExportService {
       if (draw.kind === "file") {
         return [target(pathOf(name), () => draw.render(document))];
       }
-      const split = options.splitImages;
-      const count = await draw.images.count(document, split);
+      const dress: ImageDress = {
+        height: options.splitImages ? options.splitHeight : null,
+      };
+      const count = await draw.images.count(document, dress);
       return imagePieceNames(name, count).map((piece, index) =>
-        target(pathOf(piece), () => draw.images.draw(document, index, count, split)),
+        target(pathOf(piece), () => draw.images.draw(document, index, count, dress)),
       );
     };
     // The words say how they are set where no project's language does.

@@ -52,8 +52,11 @@ import {
 	isExportLayout,
 	isExportPaper,
 	isExportSeparator,
+	isImageSplitHeight,
 	isPagedExportFormat,
 	isPlainExportFormat,
+	imageSplitHeight,
+	IMAGE_SPLIT_HEIGHT,
 	layoutFor,
 	separatorFor,
 	isMentionHighlightMode,
@@ -277,8 +280,10 @@ export interface SnowflakeSettings {
 	exportManuscriptLayout: ExportLayout;
 	/** Begin each file of a manuscript exported one file per note with its note's place. */
 	exportNumberFiles: boolean;
-	/** Cut a note too tall for one canvas into several pictures, and not keep it as one tall one. */
+	/** Cut a long note into several pictures, and not keep it as one tall one. */
 	exportSplitImages: boolean;
+	/** The tallest one picture of a cut note may be, in the picture's own pixels. */
+	exportSplitHeight: number;
 	/** What stands between two notes in a single exported file. */
 	exportChapterSeparator: ExportSeparator;
 	/** The line being written held at the middle of the page. */
@@ -485,6 +490,7 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	exportManuscriptLayout: 'single',
 	exportNumberFiles: true,
 	exportSplitImages: false,
+	exportSplitHeight: IMAGE_SPLIT_HEIGHT.fallback,
 	exportChapterSeparator: 'blank',
 	manuscriptTypewriter: true,
 	manuscriptAutoPairBrackets: true,
@@ -602,6 +608,7 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'exportManuscriptLayout',
 	'exportNumberFiles',
 	'exportSplitImages',
+	'exportSplitHeight',
 	'exportChapterSeparator',
 	'manuscriptTypewriter',
 	'manuscriptAutoPairBrackets',
@@ -899,6 +906,10 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 			typeof raw.exportSplitImages === 'boolean'
 				? raw.exportSplitImages
 				: DEFAULT_SETTINGS.exportSplitImages,
+		exportSplitHeight:
+			raw.exportSplitHeight === undefined
+				? DEFAULT_SETTINGS.exportSplitHeight
+				: imageSplitHeight(raw.exportSplitHeight),
 		// A new page is kept only beside a format that has pages.
 		exportChapterSeparator: isExportSeparator(raw.exportChapterSeparator)
 			? separatorFor(exportFormat, raw.exportChapterSeparator)
@@ -2619,6 +2630,31 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							defaultValue: DEFAULT_SETTINGS.exportSplitImages,
 						},
 					},
+					// How tall each picture of a cut note may be. It says nothing
+					// while a note is kept whole, so it stands only while notes
+					// are cut.
+					{
+						name: this.t('settings.exportSplitHeight.name'),
+						desc: this.t('settings.exportSplitHeight.desc'),
+						visible: () =>
+							this.owner.settings.exportFormat === 'png' &&
+							this.owner.settings.exportSplitImages,
+						control: {
+							type: 'number',
+							key: 'exportSplitHeight',
+							defaultValue: DEFAULT_SETTINGS.exportSplitHeight,
+							min: IMAGE_SPLIT_HEIGHT.min,
+							max: IMAGE_SPLIT_HEIGHT.max,
+							step: 1,
+							validate: (value) =>
+								isImageSplitHeight(value)
+									? undefined
+									: this.t('settings.exportSplitHeight.invalid', {
+											min: IMAGE_SPLIT_HEIGHT.min,
+											max: IMAGE_SPLIT_HEIGHT.max,
+										}),
+						},
+					},
 					{
 						name: this.t('settings.exportIndent.name'),
 						desc: this.lines('settings.exportIndent.desc'),
@@ -4159,9 +4195,13 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			case 'exportSplitImages':
 				if (typeof value === 'boolean') {
 					this.owner.settings.exportSplitImages = value;
-					// The line that says the layout follows it at once.
+					// The height's row, and the line that says the layout,
+					// follow it at once.
 					this.update();
 				}
+				break;
+			case 'exportSplitHeight':
+				if (isImageSplitHeight(value)) this.owner.settings.exportSplitHeight = value;
 				break;
 			case 'exportChapterSeparator':
 				if (isExportSeparator(value)) {

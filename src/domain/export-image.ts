@@ -86,12 +86,59 @@ export function imageMargin(fontSize: number): number {
 }
 
 /**
- * How tall the text of one picture may stand, in CSS pixels: what the
- * limits leave of a picture that wide, less the border above and below.
+ * How tall a picture of a long note cut into several may be asked to be,
+ * in the picture's own pixels: no shorter than holds a few lines of any
+ * text, and no taller than a desktop's canvas. What is asked where
+ * nothing is said is a height every device's canvas holds.
  */
-export function imageRoom(limits: ImageLimits, width: number, margin: number): number {
+export const IMAGE_SPLIT_HEIGHT = { min: 1000, max: 16_000, fallback: 8000 } as const;
+
+/** Whether a value is a height a cut picture may be asked to be. */
+export function isImageSplitHeight(value: unknown): value is number {
+	return (
+		typeof value === 'number' &&
+		Number.isInteger(value) &&
+		value >= IMAGE_SPLIT_HEIGHT.min &&
+		value <= IMAGE_SPLIT_HEIGHT.max
+	);
+}
+
+/**
+ * A height as it is kept: a number brought to the whole pixel and into the
+ * range, never silently set back to the usual one, and the usual one for
+ * anything that is no number.
+ */
+export function imageSplitHeight(value: unknown): number {
+	if (typeof value !== 'number' || !Number.isFinite(value)) return IMAGE_SPLIT_HEIGHT.fallback;
+	return Math.min(IMAGE_SPLIT_HEIGHT.max, Math.max(IMAGE_SPLIT_HEIGHT.min, Math.round(value)));
+}
+
+/**
+ * How a document's pictures are made, besides the look: whether a long
+ * note is cut, and how tall each picture of it may be.
+ */
+export interface ImageDress {
+	/**
+	 * The tallest one picture may be, in its own pixels, where a note too
+	 * long for it is cut into several. Null keeps a note in one picture.
+	 */
+	height: number | null;
+}
+
+/**
+ * How tall the text of one picture may stand, in CSS pixels: what the
+ * limits leave of a picture that wide, and no more than the height asked
+ * for where one is, less the border above and below.
+ */
+export function imageRoom(
+	limits: ImageLimits,
+	width: number,
+	margin: number,
+	tallest: number | null = null,
+): number {
 	const pixelWidth = Math.max(1, Math.round(width * IMAGE_SCALE));
-	const pixelHeight = Math.min(limits.side, Math.floor(limits.area / pixelWidth));
+	const held = Math.min(limits.side, Math.floor(limits.area / pixelWidth));
+	const pixelHeight = tallest === null ? held : Math.min(held, Math.max(1, Math.floor(tallest)));
 	return Math.floor(pixelHeight / IMAGE_SCALE) - 2 * margin;
 }
 

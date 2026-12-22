@@ -1293,6 +1293,8 @@ describe('export settings', () => {
 			'Typography',
 			'Paper size',
 			'Split long images',
+			// How tall a picture of a cut note may be, right under the switch that cuts it.
+			'Image height',
 			'Preserve first-line indentation',
 			'Preserve extra paragraph spacing',
 			'Whole manuscript',
@@ -1309,6 +1311,109 @@ describe('export settings', () => {
 		// One note has nothing of its own to choose: the row says where it goes.
 		const location = settingRows(settingTabFor('en')).find((row) => row.name === 'Location');
 		expect(location).toEqual({ name: 'Location' });
+	});
+
+	/** The Export section of a page a test may write through, with what shows of it and how often the page was drawn again. */
+	function exportSection() {
+		type Row = {
+			name: string;
+			desc?: unknown;
+			visible?: boolean | (() => boolean);
+			render?: (setting: unknown) => void;
+			control?: {
+				type: string;
+				key: string;
+				min?: number;
+				max?: number;
+				step?: number;
+				defaultValue?: unknown;
+				validate?: (value: number) => unknown;
+			};
+		};
+		const settings: SnowflakeSettings = { ...DEFAULT_SETTINGS };
+		const saves = { now: 0, soon: 0, told: [] as string[] };
+		const plugin = {
+			settings,
+			saveSettings: async () => {
+				saves.now += 1;
+			},
+			saveSettingsSoon: () => {
+				saves.soon += 1;
+			},
+			handleSettingsChanged: async (key: string) => {
+				saves.told.push(key);
+			},
+			confirmBoundaryProtectionOff: async () => true,
+			recordingSettings: () => null,
+			localApiSettings: () => null,
+		} as unknown as SnowflakeMethodPlugin;
+		const tab = new SnowflakeSettingTab({} as never, plugin);
+		let updates = 0;
+		(tab as unknown as { update: () => void }).update = () => {
+			updates += 1;
+		};
+		const group = (): { heading?: string; cls?: string; items?: Row[] } => {
+			const groups = tab.getSettingDefinitions() as { heading?: string; cls?: string; items?: Row[] }[];
+			const found = groups.find((one) => one.heading === 'Export');
+			if (found === undefined) throw new Error('The page has no Export section.');
+			return found;
+		};
+		const rows = (): Row[] => group().items ?? [];
+		const shown = (): string[] =>
+			rows()
+				.filter((row) => row.name.length > 0)
+				.filter((row) => (typeof row.visible === 'function' ? row.visible() : row.visible !== false))
+				.map((row) => row.name);
+		const row = (name: string): Row => {
+			const found = rows().find((one) => one.name === name);
+			if (found === undefined) throw new Error(`No row is named ${name}.`);
+			return found;
+		};
+		return { tab, settings, saves, group, rows, shown, row, updates: () => updates };
+	}
+
+	it('cuts a long picture at a height of its own, asked for only while pictures are cut', async () => {
+		expect(DEFAULT_SETTINGS.exportSplitHeight).toBe(8000);
+		expect(sanitizeSettings(undefined).exportSplitHeight).toBe(8000);
+		// A height is kept to the whole pixel and inside what a picture may be, and never set back to the usual one.
+		expect(sanitizeSettings({ exportSplitHeight: 3000 }).exportSplitHeight).toBe(3000);
+		expect(sanitizeSettings({ exportSplitHeight: 2000.6 }).exportSplitHeight).toBe(2001);
+		expect(sanitizeSettings({ exportSplitHeight: 200 }).exportSplitHeight).toBe(1000);
+		expect(sanitizeSettings({ exportSplitHeight: 90_000 }).exportSplitHeight).toBe(16_000);
+		// What is no number is the usual height.
+		for (const wrong of ['3000', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+			expect(sanitizeSettings({ exportSplitHeight: wrong }).exportSplitHeight, String(wrong)).toBe(8000);
+		}
+
+		const { tab, settings, shown, row } = exportSection();
+		// No row for it beside a format that has nothing to cut, or while a note is kept whole.
+		expect(shown()).not.toContain('Image height');
+		await tab.setControlValue('exportFormat', 'png');
+		expect(shown()).not.toContain('Image height');
+		await tab.setControlValue('exportSplitImages', true);
+		const names = shown();
+		expect(names[names.indexOf('Split long images') + 1]).toBe('Image height');
+		// A box for a whole number of pixels, which says what it takes where it is given anything else.
+		const height = row('Image height').control;
+		expect(height).toMatchObject({ type: 'number', key: 'exportSplitHeight', min: 1000, max: 16_000, step: 1, defaultValue: 8000 });
+		for (const right of [1000, 3000, 16_000]) expect(height?.validate?.(right), String(right)).toBeUndefined();
+		for (const wrong of [999, 16_001, 2000.5, Number.NaN]) {
+			expect(height?.validate?.(wrong), String(wrong)).toBe('Enter a whole number from 1000 to 16000.');
+		}
+		await tab.setControlValue('exportSplitHeight', 3000);
+		expect(settings.exportSplitHeight).toBe(3000);
+		// Nothing that is no height is kept in its place.
+		for (const wrong of [999, 16_001, 2000.5, '4000', null]) {
+			await tab.setControlValue('exportSplitHeight', wrong);
+			expect(settings.exportSplitHeight, String(wrong)).toBe(3000);
+		}
+		// The height is kept while its row is away, and comes back with it.
+		await tab.setControlValue('exportSplitImages', false);
+		expect(shown()).not.toContain('Image height');
+		await tab.setControlValue('exportFormat', 'pdf');
+		await tab.setControlValue('exportSplitImages', true);
+		expect(shown()).not.toContain('Image height');
+		expect(settings.exportSplitHeight).toBe(3000);
 	});
 
 	it('leaves the explorer uncovered until the plugin setting turns immersive mode on', () => {

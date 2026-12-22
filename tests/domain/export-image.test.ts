@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	IMAGE_LIMITS,
 	IMAGE_SCALE,
+	IMAGE_SPLIT_HEIGHT,
 	cutImageRows,
 	drawUnits,
 	graphemeSpans,
@@ -11,7 +12,9 @@ import {
 	imagePieceNames,
 	imageRoom,
 	imageRows,
+	imageSplitHeight,
 	isDrawnApart,
+	isImageSplitHeight,
 	isOpeningMark,
 	isPunctuation,
 	lineBands,
@@ -55,6 +58,44 @@ describe('how large a picture may be', () => {
 		expect(imageRoom(IMAGE_LIMITS.desktop, 2400, 40)).toBe(Math.floor(13333 / 2) - 80);
 		const room = imageRoom(IMAGE_LIMITS.mobile, 2400, 40);
 		expect((room + 80) * IMAGE_SCALE * 2400 * IMAGE_SCALE).toBeLessThanOrEqual(16_000_000);
+	});
+
+	it('holds a picture to the height asked for, in its own pixels, where a canvas holds more', () => {
+		// 3,000 pixels of picture are 1,500 of the page, less the border above and below.
+		expect(imageRoom(IMAGE_LIMITS.desktop, 780, 40, 3000)).toBe(1500 - 80);
+		expect(imageRoom(IMAGE_LIMITS.mobile, 780, 40, 3000)).toBe(1500 - 80);
+		// An odd height is counted down to the whole pixel of the page.
+		expect(imageRoom(IMAGE_LIMITS.desktop, 780, 40, 3001)).toBe(1500 - 80);
+		// Nothing asked for is what the canvas holds.
+		expect(imageRoom(IMAGE_LIMITS.desktop, 780, 40, null)).toBe(8000 - 80);
+	});
+
+	it('never makes a picture taller than its device holds, whatever was asked for', () => {
+		// A phone's canvas stops at 8,000 pixels a side.
+		expect(imageRoom(IMAGE_LIMITS.mobile, 780, 40, 12_000)).toBe(4000 - 80);
+		// And at sixteen million in all: 4,800 across leaves 3,333 rows.
+		expect(imageRoom(IMAGE_LIMITS.mobile, 2400, 40, 8000)).toBe(Math.floor(3333 / 2) - 80);
+		expect(imageRoom(IMAGE_LIMITS.desktop, 780, 40, 16_000)).toBe(8000 - 80);
+	});
+
+	it('takes a whole number of pixels from one thousand to sixteen thousand as a height', () => {
+		expect(IMAGE_SPLIT_HEIGHT).toEqual({ min: 1000, max: 16_000, fallback: 8000 });
+		expect(IMAGE_SPLIT_HEIGHT.max).toBe(IMAGE_LIMITS.desktop.side);
+		expect(isImageSplitHeight(IMAGE_SPLIT_HEIGHT.fallback)).toBe(true);
+		for (const height of [1000, 2400, 16_000]) expect(isImageSplitHeight(height)).toBe(true);
+		for (const height of [999, 16_001, 0, -3000, 2400.5, Number.NaN, '3000', null, undefined]) {
+			expect(isImageSplitHeight(height)).toBe(false);
+		}
+	});
+
+	it('keeps a height that was saved out of range as the nearest one in it', () => {
+		expect(imageSplitHeight(3000)).toBe(3000);
+		expect(imageSplitHeight(2400.6)).toBe(2401);
+		expect(imageSplitHeight(12)).toBe(1000);
+		expect(imageSplitHeight(90_000)).toBe(16_000);
+		for (const value of ['3000', null, undefined, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+			expect(imageSplitHeight(value)).toBe(8000);
+		}
 	});
 });
 

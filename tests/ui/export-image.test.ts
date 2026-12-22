@@ -9,6 +9,7 @@ import {
 	type ExportDocument,
 	type ExportLook,
 	type ExportRun,
+	type ImageDress,
 	type ImageLimits,
 	type PngSqueezer,
 } from '../../src/domain';
@@ -281,6 +282,9 @@ describe('drawing a document as pictures', () => {
 	/** What one picture's file may hold, and whether the author would have a long note cut. */
 	let file: ImageLimits;
 	let split: boolean;
+	/** The tallest a cut note's picture may be, in its own pixels. */
+	let tallest: number;
+	const dress = (): ImageDress => ({ height: split ? tallest : null });
 	/** Whether this device has anything to squeeze a picture with, and everything it opened to. */
 	let squeezes: boolean;
 	let squeezers: Squeezed[];
@@ -334,6 +338,8 @@ describe('drawing a document as pictures', () => {
 		limits = roomFor(10_000);
 		file = roomFor(1_000_000);
 		split = false;
+		// Taller than any canvas a test has, so a cut note is cut to its canvas unless a test says less.
+		tallest = Number.MAX_SAFE_INTEGER;
 		squeezes = true;
 		squeezers = [];
 		given = [];
@@ -364,8 +370,8 @@ describe('drawing a document as pictures', () => {
 			},
 		});
 		drawer = {
-			count: (note) => pictures.count(note, split),
-			draw: (note, index, count) => pictures.draw(note, index, count, split),
+			count: (note) => pictures.count(note, dress()),
+			draw: (note, index, count) => pictures.draw(note, index, count, dress()),
 		};
 
 		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
@@ -1014,6 +1020,49 @@ describe('drawing a document as pictures', () => {
 		const note = document([paragraph([run('a', { bold: true })])]);
 		await drawer.draw(note, 0, await drawer.count(note));
 		expect(made[0]?.pen.strokes.map((stroke) => stroke.font)).toEqual(['600 16px sans-serif']);
+	});
+
+	it('cuts a note at the height the author asks for, where a canvas would hold more', async () => {
+		// Three paragraphs of sixty, ten apart: a canvas here holds them all.
+		const note = document(paragraphs(3));
+		split = true;
+		expect(await drawer.count(note)).toBe(1);
+		// A picture of 420 pixels leaves its text 130 of room under and over the border: two paragraphs.
+		tallest = 420;
+		expect(await drawer.count(note)).toBe(2);
+		await drawer.draw(note, 0, 2);
+		await drawer.draw(note, 1, 2);
+		expect(made.map((picture) => picture.height)).toEqual([(130 + 80) * 2, (60 + 80) * 2]);
+		expect(made.every((picture) => picture.height <= 420)).toBe(true);
+		expect(strokes(made[1]).slice(0, 2)).toEqual(['一@40,54', '二@50,54']);
+		// A pixel under what two paragraphs take, each stands alone.
+		tallest = 419;
+		expect(await drawer.count(note)).toBe(3);
+		// A height past what a canvas holds is held to the canvas.
+		limits = roomFor(140);
+		tallest = 16_000;
+		expect(await drawer.count(note)).toBe(2);
+		// Kept whole, a note is held to no height, whatever height stands by.
+		split = false;
+		tallest = 420;
+		limits = roomFor(10_000);
+		expect(await drawer.count(note)).toBe(1);
+	});
+
+	it('lays a note out again where the height it is cut at has changed', async () => {
+		const note = document(paragraphs(3));
+		split = true;
+		tallest = 420;
+		expect(await drawer.count(note)).toBe(2);
+		await drawer.draw(note, 0, 2);
+		// Asked for at another height before its last picture, it is not drawn from what was held.
+		tallest = 280;
+		expect(await drawer.count(note)).toBe(3);
+		await drawer.draw(note, 0, 3);
+		expect(made.map((picture) => picture.height)).toEqual([(130 + 80) * 2, (60 + 80) * 2]);
+		await drawer.draw(note, 1, 3);
+		await drawer.draw(note, 2, 3);
+		expect(made).toHaveLength(4);
 	});
 
 	it('says so, and leaves nothing behind, where the page has no canvas or the canvas makes no file', async () => {

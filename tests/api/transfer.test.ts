@@ -138,12 +138,12 @@ describe('the manuscript written out to a file', () => {
 			word: file('word'),
 			pdf: prints ? file('pdf') : null,
 			images: {
-				count: async (document, split) => {
-					told.counting = split;
+				count: async (document, how) => {
+					told.counting = how.height !== null;
 					return cut[document.title] ?? 1;
 				},
-				draw: async (document, index, count, split) => {
-					told.drawing = split;
+				draw: async (document, index, count, how) => {
+					told.drawing = how.height !== null;
 					return bytes(`picture ${document.title} ${String(index + 1)} of ${String(count)}`);
 				},
 			},

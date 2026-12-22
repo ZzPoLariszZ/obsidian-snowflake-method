@@ -250,6 +250,7 @@ export const transferOperations: OperationGroup = {
 			paper: typeof body['paper'] === 'string' ? (body['paper'] as ExportPaper) : settings.paper,
 			numbered: typeof body['numbered'] === 'boolean' ? body['numbered'] : settings.numbered,
 			splitImages: typeof body['splitImages'] === 'boolean' ? body['splitImages'] : settings.splitImages,
+			splitHeight: settings.splitHeight,
 		};
 		const segments = await context.host.projects.manuscript.listSegmentsFromFiles(project);
 		const scope: ManuscriptExportScope =

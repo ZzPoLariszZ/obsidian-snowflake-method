@@ -32,6 +32,7 @@ import {
 	type ImageBand,
 	type ImageBlock,
 	type ImageBox,
+	type ImageDress,
 	type ImageLimits,
 	type PngSqueezer,
 	type StandsBefore,
@@ -77,11 +78,12 @@ import {
  * whole pixels, so no seam shows where two of them meet.
  *
  * Where the author would sooner have several pictures than one tall one,
- * and on a device with nothing to write such a file with, a note taller
- * than a canvas is cut between two paragraphs. So is one past what a
- * picture's file may hold at all. How many pictures a note makes is told
- * from the lines alone, which is quick, so the files can be named before
- * anything is drawn.
+ * a note is cut between two paragraphs into pictures no taller than the
+ * author asked for, and no taller than a canvas. A note taller than a
+ * canvas is cut so as well on a device with nothing to write a tall file
+ * with, and so is one past what a picture's file may hold at all. How many
+ * pictures a note makes is told from the lines alone, which is quick, so
+ * the files can be named before anything is drawn.
  */
 
 const ROOT = 'snowflake-method-export-image';
@@ -91,15 +93,15 @@ const PROPERTY = '--snowflake-method-image-';
 const FONT_WAIT_MS = 3000;
 
 /**
- * What draws a document as pictures. `split` says a note too tall for a
- * canvas is cut into several, and not kept as one tall picture. The two
- * calls for one document are told the same.
+ * What draws a document as pictures. The dress says whether a long note is
+ * cut into several and how tall each may be. The two calls for one
+ * document are told the same.
  */
 export interface ImageDrawer {
 	/** How many pictures the document takes. */
-	count(document: ExportDocument, split: boolean): Promise<number>;
+	count(document: ExportDocument, dress: ImageDress): Promise<number>;
 	/** One of them, by its place, of as many as `count` said. */
-	draw(document: ExportDocument, index: number, count: number, split: boolean): Promise<ArrayBuffer>;
+	draw(document: ExportDocument, index: number, count: number, dress: ImageDress): Promise<ArrayBuffer>;
 }
 
 export interface ImageDrawerDeps {
@@ -622,6 +624,7 @@ async function layOut(
 	document: ExportDocument,
 	look: ExportLook,
 	limits: ImageLimits,
+	tallest: number | null,
 	drawn: boolean,
 ): Promise<Layout> {
 	const root = standRoot(doc, document);
@@ -644,7 +647,7 @@ async function layOut(
 		const width = look.width + 2 * margin;
 		const largest = Math.max(look.fontSize, ...look.headings.map((level) => level.fontSize));
 		const reach = Math.ceil(largest * IMAGE_REACH_EM);
-		const starts = cutImageRows(rows, imageRoom(limits, width, margin));
+		const starts = cutImageRows(rows, imageRoom(limits, width, margin, tallest));
 		const pieces = starts.map((start, index): Piece => {
 			const last = (starts[index + 1] ?? rows.length) - 1;
 			return { ...pictureSpan(rows[start]?.top ?? 0, rows[last]?.bottom ?? 0), strokes: [] };
@@ -822,7 +825,7 @@ async function drawTall(
  * last picture is drawn, and a note is measured once however many it makes.
  */
 export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
-	let held: { source: ExportDocument; split: boolean; layout: Layout } | null = null;
+	let held: { source: ExportDocument; height: number | null; layout: Layout } | null = null;
 	// Whether this device can write a picture a strip at a time. Asked once,
 	// of the very thing that would do it, and what was opened to ask is
 	// given up unused.
@@ -836,21 +839,23 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 		return strips;
 	};
 	/** What one picture may hold: a file's worth where a note is kept whole, and a canvas's where it is cut. */
-	const room = (split: boolean): ImageLimits =>
-		split || !canStrip() ? deps.limits() : deps.file();
+	const room = (height: number | null): ImageLimits =>
+		height !== null || !canStrip() ? deps.limits() : deps.file();
 	return {
-		async count(document, split) {
-			const layout = await layOut(deps.doc(), document, deps.look(), room(split), false);
+		async count(document, dress) {
+			const { height } = dress;
+			const layout = await layOut(deps.doc(), document, deps.look(), room(height), height, false);
 			return layout.pieces.length;
 		},
-		async draw(document, index, count, split) {
+		async draw(document, index, count, dress) {
 			const doc = deps.doc();
-			if (held?.source !== document || held.split !== split) {
+			const { height } = dress;
+			if (held?.source !== document || held.height !== height) {
 				held = null;
 				held = {
 					source: document,
-					split,
-					layout: await layOut(doc, document, deps.look(), room(split), true),
+					height,
+					layout: await layOut(doc, document, deps.look(), room(height), height, true),
 				};
 			}
 			const { layout } = held;
@@ -866,7 +871,7 @@ export function imageDrawer(deps: ImageDrawerDeps): ImageDrawer {
 			// A picture cut to a canvas is drawn on one, and so is a whole
 			// note that fits one. Only a taller one is written in strips.
 			const size = pieceSize(layout, piece);
-			if (split || imageFits(deps.limits(), size.width, size.height)) {
+			if (height !== null || imageFits(deps.limits(), size.width, size.height)) {
 				return drawPiece(doc, document, layout, piece);
 			}
 			const squeezer = deps.squeezer();
