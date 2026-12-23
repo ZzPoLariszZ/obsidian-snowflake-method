@@ -121,6 +121,8 @@ describe('NoteToolbars', () => {
 		dressed: (path: string) => boolean,
 		speaks: (path: string | null) => string = () => '',
 		inProject: (path: string) => boolean = () => true,
+		// Whether the device has no status bar, so the bar carries the faces.
+		carriesFaces = false,
 	) {
 		const calls: string[] = [];
 		const faces: string[] = [];
@@ -176,6 +178,7 @@ describe('NoteToolbars', () => {
 				calls.push(`selection:${path}:${selection}`);
 			},
 			mountFaces: (host) => {
+				if (!carriesFaces) return null;
 				const slot = host.createDiv({ cls: 'snowflake-method-toolbar-faces' });
 				faces.push('mount');
 				return () => {
@@ -253,7 +256,11 @@ describe('NoteToolbars', () => {
 		const mounted = bar(one) as HTMLElement;
 		const selection = mounted.querySelector<HTMLButtonElement>('.snowflake-method-toolbar-selection');
 		expect(selection?.getAttribute('data-tooltip')).toBe('manuscript.toolbar.selection');
-		expect(selection?.previousElementSibling?.classList.contains('snowflake-method-toolbar-separator')).toBe(false);
+		// Among the marks where the status bar has the faces: after the last
+		// of them, closing their group, as on the stream's bar.
+		expect(selection?.previousElementSibling?.getAttribute('data-tooltip')).toBe('manuscript.toolbar.highlight');
+		expect(selection?.nextElementSibling?.classList.contains('snowflake-method-toolbar-separator')).toBe(true);
+		expect(mounted.querySelector('.snowflake-method-toolbar-faces')).toBeNull();
 		selection?.click();
 		expect(calls).toEqual(['selection:Novel/Chapter.md:word']);
 		one.mode = 'preview';
@@ -261,13 +268,22 @@ describe('NoteToolbars', () => {
 		expect(selection?.disabled).toBe(true);
 	});
 
-	it('carries the writing faces at its end where the device asks, and lets go with the bar', () => {
+	it('carries the writing faces at its head where the device asks, and lets go with the bar', () => {
 		let dressed = true;
 		const one = note('Novel/Chapter.md');
-		const { toolbars, faces } = harness([one], () => dressed);
+		const { toolbars, faces } = harness(
+			[one],
+			() => dressed,
+			() => '',
+			() => true,
+			true,
+		);
 		toolbars.apply();
 		const mounted = bar(one) as HTMLElement;
-		expect(mounted.lastElementChild?.classList.contains('snowflake-method-toolbar-faces')).toBe(true);
+		// The row is laid out as it is built, and it scrolls on a phone: the
+		// faces lead it, as they lead the stream's, or they are out of sight.
+		expect(mounted.firstElementChild?.classList.contains('snowflake-method-toolbar-faces')).toBe(true);
+		expect(mounted.lastElementChild?.classList.contains('snowflake-method-toolbar-focus')).toBe(true);
 		expect(faces).toEqual(['mount']);
 		toolbars.apply();
 		expect(faces).toEqual(['mount']);
@@ -275,6 +291,38 @@ describe('NoteToolbars', () => {
 		toolbars.apply();
 		expect(bar(one)).toBeNull();
 		expect(faces).toEqual(['mount', 'release']);
+	});
+
+	it('stands the selection button beside the faces at the head, the one door to the selected words', () => {
+		const one = note('Novel/Chapter.md');
+		const { toolbars, calls } = harness(
+			[one],
+			() => true,
+			() => '',
+			() => true,
+			true,
+		);
+		toolbars.apply();
+		const mounted = bar(one) as HTMLElement;
+		const selection = mounted.querySelector<HTMLButtonElement>('.snowflake-method-toolbar-selection');
+		const [faces, door, rule, undo] = [...mounted.children];
+		expect(faces?.classList.contains('snowflake-method-toolbar-faces')).toBe(true);
+		expect(door).toBe(selection);
+		expect(rule?.classList.contains('snowflake-method-toolbar-separator')).toBe(true);
+		expect(undo?.getAttribute('data-tooltip')).toBe('manuscript.toolbar.undo');
+		// Not a second one among the marks: highlight closes its group there.
+		expect(mounted.querySelectorAll('.snowflake-method-toolbar-selection')).toHaveLength(1);
+		const highlight = mounted.querySelector('[data-tooltip="manuscript.toolbar.highlight"]');
+		expect(highlight?.nextElementSibling?.classList.contains('snowflake-method-toolbar-separator')).toBe(true);
+		// The same sixteen buttons, moved and not added to.
+		expect(mounted.querySelectorAll('button')).toHaveLength(16);
+		// And the same button it is anywhere: it opens the entries, and goes
+		// grey with the buttons that edit while the note is read.
+		selection?.click();
+		expect(calls).toEqual(['selection:Novel/Chapter.md:word']);
+		one.mode = 'preview';
+		toolbars.apply();
+		expect(selection?.disabled).toBe(true);
 	});
 
 	it('greys the editing buttons while the note is read, and lights the modes', () => {

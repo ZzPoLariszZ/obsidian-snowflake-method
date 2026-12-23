@@ -100,8 +100,9 @@ export interface NoteToolbarDeps {
 	exportNote(path: string): Promise<void>;
 	/**
 	 * The writing count and session faces on a bar, where the device has no
-	 * status bar to carry them; null where it has one. The release takes
-	 * them down with the bar.
+	 * status bar to carry them; null where it has one. Asked of an empty
+	 * bar, so the faces stand at its head. The release takes them down with
+	 * the bar.
 	 */
 	mountFaces(bar: HTMLElement): (() => void) | null;
 	/** The selected words' entries under the bar's button: made into something, or written out. */
@@ -235,6 +236,29 @@ export class NoteToolbars {
 		const separator = (): void => {
 			el.createDiv({ cls: 'snowflake-method-toolbar-separator' });
 		};
+		// Where the device has no status bar the writing count and the session
+		// ride the bar, at its head as on the stream's, where a row that
+		// scrolls never loses them: mounted before any button, since the row
+		// is laid out in the order it is built. The door to the selected
+		// words' entries stands beside them there, within a thumb's reach of
+		// the session, and among the formatting where the status bar has the
+		// two. One order for both bars, so a hand that knows one knows the
+		// other.
+		const releaseFaces = this.deps.mountFaces(el);
+		const facesFirst = releaseFaces !== null;
+		// The selected words' entries for a hand without a right button: on a
+		// touch screen a long press in the text is the system's own selection.
+		const selection = (): void => {
+			const control = button('text-select', t('manuscript.toolbar.selection'), (event) => {
+				this.openSelectionMenu(note, event);
+			});
+			control.addClass('snowflake-method-toolbar-selection');
+			editing.push(control);
+		};
+		if (facesFirst) {
+			selection();
+			separator();
+		}
 		command('undo', 'undo-2', 'manuscript.toolbar.undo');
 		command('redo', 'redo-2', 'manuscript.toolbar.redo');
 		separator();
@@ -251,13 +275,7 @@ export class NoteToolbars {
 		command('strikethrough', 'strikethrough', 'manuscript.toolbar.strikethrough');
 		command('underline', 'underline', 'manuscript.toolbar.underline');
 		command('highlight', 'highlighter', 'manuscript.toolbar.highlight');
-		// The selected words' entries for a hand without a right button: on a
-		// touch screen a long press in the text is the system's own selection.
-		const selection = button('text-select', t('manuscript.toolbar.selection'), (event) => {
-			this.openSelectionMenu(note, event);
-		});
-		selection.addClass('snowflake-method-toolbar-selection');
-		editing.push(selection);
+		if (!facesFirst) selection();
 		separator();
 		// The dress, live while reading too: it is how the page is read.
 		const dress = button(
@@ -313,7 +331,7 @@ export class NoteToolbars {
 			mentions,
 			typewriter,
 			focus,
-			releaseFaces: this.deps.mountFaces(el),
+			releaseFaces,
 			face: null,
 			tongue: t(TONGUE_KEY),
 		};
