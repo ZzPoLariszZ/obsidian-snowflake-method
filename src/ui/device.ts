@@ -40,6 +40,27 @@ export function isPhoneBody(doc: Document): boolean {
 	return doc.body.classList.contains('is-phone');
 }
 
+/**
+ * Whether a document is drawn with no ribbon and no button that opens one:
+ * a phone under Obsidian's native interface (1.16, on by default), read
+ * from the body as the stylesheet reads it. A phone never draws the ribbon
+ * itself; its bottom bar ends in a button that lists the ribbon's actions,
+ * and the native bar that replaces that bar holds commands alone. A tablet
+ * keeps its ribbon either way.
+ */
+export function ribbonMissing(doc: Document): boolean {
+	return isPhoneBody(doc) && doc.body.classList.contains('has-native-chrome');
+}
+
+/**
+ * A phone that folds. Obsidian draws its bottom bar there from a fixed
+ * list and puts the page that arranges the bar away, so the bar is not the
+ * author's to set. The flag is the app's own and not in its public typings.
+ */
+export function isFoldableDevice(): boolean {
+	return (Platform as { isFoldable?: boolean }).isFoldable === true;
+}
+
 /** A touch screen in front, whatever the app says of itself. */
 export function coarsePointer(win: MediaWindow): boolean {
 	return win.matchMedia('(pointer: coarse)').matches;

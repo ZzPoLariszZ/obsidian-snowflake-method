@@ -540,6 +540,9 @@ export const de = (): Readonly<Record<TranslationKey, string>> => ({
 	'explorer.resetReadingOrder': 'Lesereihenfolge wiederherstellen',
 	'explorer.arrangeHint': 'Ziehe einen Eintrag an seinen Platz oder verschiebe ihn per Rechtsklick.',
 	'explorer.outsideScope': 'Nur Projekte und ihr Inhalt lassen sich anordnen.',
+	'explorer.shortcutsAddToBar': 'Zur unteren Leiste hinzufügen',
+	'explorer.shortcutsAdded':
+		'Zur unteren Leiste hinzugefügt.\nOrdne sie in Obsidians Einstellungen unter Oberfläche > Navigation.',
 	'actions.move': 'Verschieben',
 	'fields.oneSentenceSummary': 'Ein-Satz-Zusammenfassung',
 	'fields.oneSentenceSummaryPlaceholder': 'Schreibe die Ein-Satz-Zusammenfassung deiner Geschichte.',

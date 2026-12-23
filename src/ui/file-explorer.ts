@@ -18,6 +18,10 @@
  * the shapes module and patched on their prototypes once per session; a
  * member a later Obsidian has moved takes that one feature away, and every
  * patched call falls back to Obsidian's own answer if this code throws.
+ *
+ * One more button stands with them on a phone that draws no ribbon: the
+ * shortcuts button, which lists the ribbon's actions in a menu. It asks
+ * nothing of the explorer but a place in its row.
  */
 
 import {
@@ -58,6 +62,7 @@ import {
 	type ExplorerRules,
 	type ExplorerScope,
 } from '../services';
+import { isMobileDevice, ribbonMissing } from './device';
 import { ArrangeController, type ArrangeDeps } from './file-explorer-arrange';
 import {
 	deepestOwnerOf,
@@ -80,7 +85,7 @@ export const EXPLORER_MENU_SECTION = 'snowflake-method';
 export const EXPLORER_MENU_SOURCE = 'file-explorer-context-menu';
 const BADGE_CLASS = 'snowflake-method-explorer-count';
 const BUTTON_CLASS = 'snowflake-method-explorer-button';
-/** The box the four buttons stand in, kept together at the end of the explorer's row. */
+/** The box the buttons stand in, kept together at the end of the explorer's row. */
 const BUTTON_GROUP_CLASS = 'snowflake-method-explorer-buttons';
 /** On the explorer's header while its row holds that box, for the rules that size the row on mobile. */
 const WITH_BUTTONS_CLASS = 'snowflake-method-explorer-with-buttons';
@@ -105,6 +110,13 @@ export const IMMERSIVE_ICON_SVG = [
 	'<path d="M20 50 H80" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="11"/>',
 	'<path d="M22 72 H78" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="7" opacity="0.35"/>',
 ].join('');
+/**
+ * The shortcuts button's icon: the plugin's own mark, as its first ribbon
+ * action wears it, since the button stands where the ribbon is not drawn.
+ */
+export const SHORTCUTS_ICON = 'snowflake';
+/** The row under the shortcuts that puts them on a phone's bottom bar: a page with its bottom strip. */
+const ADD_TO_BAR_ICON = 'panel-bottom';
 /** On every row outside the current project while it alone is shown. */
 const COVERED_CLASS = 'snowflake-method-explorer-covered';
 /** How far a covered row stands from the project, 0.1 to 1, which the bar's strength follows. */
@@ -131,6 +143,23 @@ export interface ExplorerSettingsView {
 	explorerImmersive: boolean;
 	/** The folders that stood open when the cover went up, to open again when it comes down. */
 	explorerImmersiveFolds: readonly string[];
+}
+
+/** One row of the shortcuts menu: a ribbon action, under the ribbon's icon and words. */
+export interface ExplorerShortcut {
+	icon: string;
+	title: string;
+	run: () => void;
+}
+
+/**
+ * What the shortcuts button offers at one press: the ribbon's actions that
+ * are offered on this device, and a way to put them on a phone's bottom
+ * bar, null while the bar holds them all or is not the author's to set.
+ */
+export interface ExplorerShortcuts {
+	actions: readonly ExplorerShortcut[];
+	addToBar: (() => void) | null;
 }
 
 export interface ExplorerDeps {
@@ -161,12 +190,15 @@ export interface ExplorerDeps {
 	/** The locale the numbers are grouped by. */
 	locale(): string;
 	notice(text: string): void;
+	/** What the shortcuts button offers, asked at each press: it moves with the device and with the bar. */
+	shortcuts(): ExplorerShortcuts;
 }
 
 interface Attachment {
 	view: ExplorerViewShape;
 	container: HTMLElement | null;
 	buttons: {
+		shortcuts: HTMLElement | null;
 		tidy: HTMLElement | null;
 		arrange: HTMLElement | null;
 		counts: HTMLElement | null;
@@ -638,7 +670,7 @@ export class ExplorerEnhancer {
 		const attachment: Attachment = {
 			view,
 			container,
-			buttons: { tidy: null, arrange: null, counts: null, immersive: null },
+			buttons: { shortcuts: null, tidy: null, arrange: null, counts: null, immersive: null },
 			group: null,
 			arrange: null,
 			paintFrame: null,
@@ -729,10 +761,30 @@ export class ExplorerEnhancer {
 	 * before its rows existed could not be probed for the row features, so
 	 * the two buttons that need them are made when the rows arrive, and the
 	 * four are put back in their one order whichever came late, together.
+	 *
+	 * The shortcuts button leads them and needs none of the explorer's
+	 * internals. It is made on mobile alone, and the stylesheet shows it
+	 * where no ribbon is drawn, following the body as the native interface
+	 * is switched. With no tool beside it, it is made only where it shows,
+	 * so a row is never laid out to hold nothing.
 	 */
 	private addButtons(view: ExplorerViewShape, attachment: Attachment): void {
 		const { buttons, container } = attachment;
 		let added = false;
+		if (
+			buttons.shortcuts === null &&
+			isMobileDevice() &&
+			(this.capabilities.hiding ||
+				this.capabilities.titles ||
+				ribbonMissing(this.deps.app.workspace.containerEl.doc))
+		) {
+			buttons.shortcuts = this.makeButton(view, 'shortcuts', SHORTCUTS_ICON, () => {
+				if (buttons.shortcuts !== null) this.openShortcuts(buttons.shortcuts);
+			});
+			// It opens a menu and holds no state of its own.
+			buttons.shortcuts?.setAttribute('aria-haspopup', 'menu');
+			added = true;
+		}
 		if (buttons.tidy === null && (this.capabilities.hiding || this.capabilities.titles)) {
 			buttons.tidy = this.makeButton(view, 'tidy', TIDY_ICON, () => {
 				this.setTidy(!this.deps.settings().explorerTidy);
@@ -759,7 +811,7 @@ export class ExplorerEnhancer {
 		}
 		if (!added) return;
 		const group = this.buttonGroup(view, attachment);
-		for (const button of [buttons.tidy, buttons.immersive, buttons.arrange, buttons.counts]) {
+		for (const button of [buttons.shortcuts, buttons.tidy, buttons.immersive, buttons.arrange, buttons.counts]) {
 			if (button !== null) (group ?? button.parentElement)?.insertBefore(button, null);
 		}
 	}
@@ -787,7 +839,7 @@ export class ExplorerEnhancer {
 
 	private makeButton(
 		view: ExplorerViewShape,
-		kind: 'tidy' | 'arrange' | 'counts' | 'immersive',
+		kind: 'shortcuts' | 'tidy' | 'arrange' | 'counts' | 'immersive',
 		icon: string,
 		onClick: () => void,
 	): HTMLElement | null {
@@ -809,6 +861,13 @@ export class ExplorerEnhancer {
 	private paintView(attachment: Attachment): void {
 		const settings = this.deps.settings();
 		const { t } = this.deps;
+		// The shortcuts button says whose it is, in the language now spoken.
+		const { shortcuts } = attachment.buttons;
+		const name = t('plugin.name');
+		if (shortcuts !== null && shortcuts.getAttribute('aria-label') !== name) {
+			shortcuts.setAttribute('aria-label', name);
+			setTooltip(shortcuts, name);
+		}
 		const tidy = settings.explorerTidy;
 		this.paintButton(
 			attachment.buttons.tidy,
@@ -1478,6 +1537,37 @@ export class ExplorerEnhancer {
 		// Under the grip itself, whether a pointer or a key asked for it.
 		const box = anchor.getBoundingClientRect();
 		menu.showAtPosition({ x: box.left, y: box.bottom });
+	}
+
+	/**
+	 * The ribbon's actions as a menu, over the button that stands in for the
+	 * ribbon. The last row puts them on the phone's bottom bar, and is left
+	 * out once the bar holds them all.
+	 */
+	private openShortcuts(anchor: HTMLElement): void {
+		const { actions, addToBar } = this.deps.shortcuts();
+		const menu = new Menu();
+		menu.addItem((entry) => entry.setIsLabel(true).setTitle(this.deps.t('plugin.name')));
+		for (const action of actions) {
+			menu.addItem((entry) =>
+				entry
+					.setTitle(action.title)
+					.setIcon(action.icon)
+					.onClick(() => action.run()),
+			);
+		}
+		if (addToBar !== null) {
+			menu.addSeparator();
+			menu.addItem((entry) =>
+				entry
+					.setTitle(this.deps.t('explorer.shortcutsAddToBar'))
+					.setIcon(ADD_TO_BAR_ICON)
+					.onClick(() => addToBar()),
+			);
+		}
+		// Over the button, which stands at the foot of a phone's drawer.
+		const box = anchor.getBoundingClientRect();
+		menu.showAtPosition({ x: box.left, y: box.top });
 	}
 
 	// -- Failure ----------------------------------------------------------------

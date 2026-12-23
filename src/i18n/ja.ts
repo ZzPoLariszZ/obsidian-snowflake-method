@@ -540,6 +540,9 @@ export const ja = (): Readonly<Record<TranslationKey, string>> => ({
 	'explorer.resetReadingOrder': '読む順番に戻す',
 	'explorer.arrangeHint': '項目をドラッグして並べ替えます。右クリックで移動メニューも開けます。',
 	'explorer.outsideScope': '並べ替えられるのは、スノーフレークのプロジェクトとその中の項目だけです。',
+	'explorer.shortcutsAddToBar': '下部のナビゲーションバーに追加',
+	'explorer.shortcutsAdded':
+		'下部のナビゲーションバーに追加しました。\nObsidianの設定の「インターフェース > ナビゲーション」で並べ替えられます。',
 	'actions.move': '移動',
 	'fields.oneSentenceSummary': '一文要約',
 	'fields.oneSentenceSummaryPlaceholder': '物語全体の一文要約を書きましょう。',

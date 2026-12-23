@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+interface OpenedRow {
+	title: string;
+	icon: string;
+	label: boolean;
+	click: (() => void) | null;
+}
+
+/** The menus the tools opened by themselves, each with its rows and where it was shown. */
+const opened = vi.hoisted(() => ({ menus: [] as { rows: OpenedRow[]; at: unknown }[] }));
+
 // The explorer's menu reaches the move dialogs, which extend classes the
-// runtime stub leaves out; nothing here ever opens one.
+// runtime stub leaves out; nothing here ever opens one. A menu the tools
+// open themselves keeps its rows, so a test can read them and press one.
 vi.mock('obsidian', async (importOriginal) => {
 	const runtime = await importOriginal<typeof import('../helpers/obsidian-runtime')>();
 	return {
@@ -10,10 +21,43 @@ vi.mock('obsidian', async (importOriginal) => {
 		ItemView: class {},
 		FuzzySuggestModal: class extends runtime.Modal {},
 		SuggestModal: class extends runtime.Modal {},
+		Menu: class extends runtime.Menu {
+			readonly rows: OpenedRow[] = [];
+			at: unknown = null;
+			override addItem(build: (item: never) => void): this {
+				const row: OpenedRow = { title: '', icon: '', label: false, click: null };
+				const item: object = new Proxy(
+					{},
+					{
+						get:
+							(_target, name) =>
+							(...values: unknown[]): object => {
+								if (name === 'setTitle') row.title = String(values[0]);
+								if (name === 'setIcon') row.icon = String(values[0]);
+								if (name === 'setIsLabel') row.label = values[0] === true;
+								if (name === 'onClick') row.click = values[0] as () => void;
+								return item;
+							},
+					},
+				);
+				build(item as never);
+				this.rows.push(row);
+				return this;
+			}
+			override addSeparator(): this {
+				this.rows.push({ title: '-', icon: '', label: false, click: null });
+				return this;
+			}
+			override showAtPosition(...values: unknown[]): this {
+				this.at = values[0];
+				opened.menus.push(this);
+				return this;
+			}
+		},
 	};
 });
 
-import type { App, Component } from 'obsidian';
+import { Platform, type App, type Component } from 'obsidian';
 
 import type { ExplorerOrders } from '../../src/domain';
 import { projectRootContaining } from '../../src/project-root';
@@ -111,6 +155,9 @@ function harness(options: HarnessOptions) {
 	const notices: string[] = [];
 	const roots = options.roots ?? ['Novel'];
 	const totals = options.totals ?? {};
+	// What the shortcuts ran, in order, and whether the bar's offer stands.
+	const ran: string[] = [];
+	const bar = { offered: true };
 	const enhancer = new ExplorerEnhancer({
 		app: app as unknown as App,
 		plugin: plugin as unknown as Component,
@@ -135,6 +182,14 @@ function harness(options: HarnessOptions) {
 		breathe: async () => undefined,
 		locale: () => 'en-US',
 		notice: (text) => notices.push(text),
+		shortcuts: () => ({
+			actions: [
+				{ icon: 'snowflake', title: 'commands.openDashboard', run: () => ran.push('dashboard') },
+				{ icon: 'scroll-text', title: 'commands.openManuscriptStream', run: () => ran.push('stream') },
+				{ icon: 'sticker', title: 'commands.newStickyNote', run: () => ran.push('sticky') },
+			],
+			addToBar: bar.offered ? () => ran.push('bar') : null,
+		}),
 	});
 	cleanups.push(() => enhancer.dispose());
 	const badgeOf = (path: string): string | null =>
@@ -143,7 +198,7 @@ function harness(options: HarnessOptions) {
 	const shown = () => view.buttonsEl.querySelector(LINE)?.children ?? [];
 	const buttons = (): string[] =>
 		shown().map((button) => [...button.classes].find((cls) => cls.startsWith('snowflake-method-explorer-button-')) ?? '');
-	return { dom, files, app, view, settings, plugin, saved, toggles, notices, totals, enhancer, badgeOf, buttons, shown, current };
+	return { dom, files, app, view, settings, plugin, saved, toggles, notices, totals, enhancer, badgeOf, buttons, shown, current, ran, bar };
 }
 
 const cleanups: (() => void)[] = [];
@@ -852,6 +907,7 @@ describe('the explorer tools', () => {
 				breathe: async () => undefined,
 				locale: () => 'en-US',
 				notice: () => undefined,
+				shortcuts: () => ({ actions: [], addToBar: null }),
 			});
 			cleanups.push(() => enhancer.dispose());
 			expect(() => enhancer.start()).not.toThrow();
@@ -859,6 +915,121 @@ describe('the explorer tools', () => {
 			expect(errors).toHaveBeenCalledTimes(1);
 			enhancer.refresh();
 			expect(errors).toHaveBeenCalledTimes(1);
+		} finally {
+			errors.mockRestore();
+		}
+	});
+});
+
+/**
+ * A phone under Obsidian's native interface draws no ribbon and no button
+ * that opens one. The plugin's ribbon actions stand in the explorer's row
+ * there instead, behind one button.
+ */
+describe('the shortcuts button', () => {
+	const SHORTCUTS = 'snowflake-method-explorer-button-shortcuts';
+	const DRAFT = { files: ['Novel/50_Manuscript/Draft.md'] };
+
+	afterEach(() => {
+		Platform.isMobile = false;
+		opened.menus.length = 0;
+	});
+
+	it('is not made on a desktop, whose ribbon holds the same actions', () => {
+		const { enhancer, buttons } = harness(DRAFT);
+		enhancer.start();
+		expect(buttons()).toEqual(BUTTONS);
+	});
+
+	it('leads the four on mobile under the plugin’s name, and leaves with them', () => {
+		Platform.isMobile = true;
+		const { enhancer, buttons, shown, app } = harness(DRAFT);
+		enhancer.start();
+		expect(buttons()).toEqual([SHORTCUTS, ...BUTTONS]);
+		const button = shown()[0];
+		expect(button?.getAttribute('data-nav-icon')).toBe('snowflake');
+		expect(button?.getAttribute('aria-label')).toBe('plugin.name');
+		// It opens a menu and holds no state, so nothing says it is pressed.
+		expect(button?.getAttribute('aria-haspopup')).toBe('menu');
+		expect(button?.getAttribute('aria-pressed')).toBeNull();
+		expect(button?.classes.has('is-active')).toBe(false);
+		app.leaves.length = 0;
+		app.workspace.trigger('layout-change');
+		expect(buttons()).toEqual([]);
+	});
+
+	it('lists the ribbon’s actions in a menu over itself, with the bar’s offer last', () => {
+		Platform.isMobile = true;
+		const { enhancer, shown, ran } = harness(DRAFT);
+		enhancer.start();
+		shown()[0]?.dispatch('click');
+		expect(opened.menus).toHaveLength(1);
+		const rows = opened.menus[0]?.rows ?? [];
+		expect(rows.map((row) => [row.title, row.icon])).toEqual([
+			['plugin.name', ''],
+			['commands.openDashboard', 'snowflake'],
+			['commands.openManuscriptStream', 'scroll-text'],
+			['commands.newStickyNote', 'sticker'],
+			['-', ''],
+			['explorer.shortcutsAddToBar', 'panel-bottom'],
+		]);
+		expect(rows.map((row) => row.label)).toEqual([true, false, false, false, false, false]);
+		for (const row of rows) row.click?.();
+		expect(ran).toEqual(['dashboard', 'stream', 'sticky', 'bar']);
+	});
+
+	it('asks what to offer at every press, and drops the bar’s row once the bar holds them all', () => {
+		Platform.isMobile = true;
+		const { enhancer, shown, bar, ran } = harness(DRAFT);
+		enhancer.start();
+		shown()[0]?.dispatch('click');
+		bar.offered = false;
+		shown()[0]?.dispatch('click');
+		expect(opened.menus).toHaveLength(2);
+		expect(opened.menus[0]?.rows).toHaveLength(6);
+		// No separator is left to close an empty group.
+		expect(opened.menus[1]?.rows.map((row) => row.title)).toEqual([
+			'plugin.name',
+			'commands.openDashboard',
+			'commands.openManuscriptStream',
+			'commands.newStickyNote',
+		]);
+		expect(ran).toEqual([]);
+	});
+
+	it('stands alone where the tools cannot be made, but only where it shows', () => {
+		Platform.isMobile = true;
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		try {
+			// A view this build of the tools cannot dress: a row, and none of the internals.
+			const bare = (dom: CorkboardDom) => {
+				const containerEl = dom.container.createDiv({ cls: 'workspace-leaf-content' });
+				const row = containerEl.createDiv({ cls: 'nav-header' }).createDiv({ cls: 'nav-buttons-container' });
+				return { view: { fileItems: {}, containerEl, register: () => undefined }, row };
+			};
+			// The ribbon's actions are within reach: no button, and no row laid out for nothing.
+			const reached = harness({ files: [] });
+			const plain = bare(reached.dom);
+			reached.app.leaves.length = 0;
+			reached.app.leaves.push(new FakeLeaf(plain.view as unknown as FakeExplorerView));
+			reached.enhancer.start();
+			expect(plain.row.children).toHaveLength(0);
+			expect(plain.row.parentElement?.classes.has('snowflake-method-explorer-with-buttons')).toBe(false);
+
+			// No ribbon is drawn: the button is the way in, tools or no tools.
+			const missing = harness({ files: [] });
+			missing.dom.container.addClass('is-phone');
+			missing.dom.container.addClass('has-native-chrome');
+			const native = bare(missing.dom);
+			missing.app.leaves.length = 0;
+			missing.app.leaves.push(new FakeLeaf(native.view as unknown as FakeExplorerView));
+			missing.enhancer.start();
+			const line = native.row.children[0];
+			expect(line?.classes.has('snowflake-method-explorer-buttons')).toBe(true);
+			expect(line?.children.map((button) => button.classes.has(SHORTCUTS))).toEqual([true]);
+			expect(native.row.parentElement?.classes.has('snowflake-method-explorer-with-buttons')).toBe(true);
+			line?.children[0]?.dispatch('click');
+			expect(opened.menus).toHaveLength(1);
 		} finally {
 			errors.mockRestore();
 		}

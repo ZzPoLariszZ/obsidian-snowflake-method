@@ -339,6 +339,7 @@ import {
 	IMMERSIVE_ICON,
 	IMMERSIVE_ICON_SVG,
 	TIDY_ICON,
+	type ExplorerShortcuts,
 } from './ui/file-explorer';
 import {
 	explorerOrder,
@@ -586,11 +587,18 @@ import { ManuscriptSaveConflict, kindEntities, nextFocusLevel } from './ui/view-
 import {
 	desktopSystem,
 	deviceClass,
+	isFoldableDevice,
 	isMobileDevice,
 	isPhoneBody,
+	ribbonMissing,
 	statusBarShown,
 	watchDeviceClass,
 } from './ui/device';
+import {
+	addToNavigationBar,
+	missingFromNavigationBar,
+	navigationBarCommands,
+} from './ui/navigation-bar';
 import { TOOLBAR_FACES_CLASS, WritingFaces } from './ui/writing-faces';
 import type { LocalApiSettingsBridge } from './ui/local-api-bridge';
 import type { RecordingSettingsBridge } from './ui/recording-bridge';
@@ -759,6 +767,18 @@ const SESSION_TYPE_ICONS: Record<WritingSessionType, string> = {
 	countdown: 'timer',
 	pomodoro: POMODORO_ICON,
 };
+
+/** One action on the ribbon, and the command that does the same. */
+interface RibbonAction {
+	icon: string;
+	/** The key of its words, which name its command too. */
+	key: string;
+	/** Its command's id, without the plugin's own in front. */
+	command: string;
+	/** Whether a phone keeps it: the workspace is not offered there. */
+	onPhone: boolean;
+	run: () => void;
+}
 
 /**
  * How often a field being counted is looked at again. A field can stop
@@ -1811,25 +1831,14 @@ export default class SnowflakeMethodPlugin
 			display: this.globalT('stickyNotes.viewTitle'),
 			defaultMod: true,
 		});
-		this.addLabelledRibbonIcon('snowflake', 'commands.openDashboard', () => {
-			void this.openDashboard();
-		});
-		this.addLabelledRibbonIcon('scroll-text', 'commands.openManuscriptStream', () => {
-			void this.openCurrentManuscript();
-		});
-		// The workspace is not offered on a phone (workspaceOffered): the
-		// stylesheet puts its ribbon action away there, following the body's
-		// class as an iPad splits and widens.
-		this.addLabelledRibbonIcon('orbit', 'commands.openStoryStructure', () => {
-			void this.openStoryStructure().catch((error: unknown) => {
-				this.showError(error);
-			});
-		}).addClass('snowflake-method-workspace-ribbon');
-		this.stickyRibbon = this.addLabelledRibbonIcon('sticker', 'commands.newStickyNote', () => {
-			void this.createStickyNoteAndFloat().catch((error: unknown) => {
-				this.showError(error);
-			});
-		});
+		for (const action of this.ribbonActions()) {
+			const el = this.addLabelledRibbonIcon(action.icon, action.key, action.run);
+			// The workspace is not offered on a phone (workspaceOffered): the
+			// stylesheet puts its ribbon action away there, following the body's
+			// class as an iPad splits and widens.
+			if (!action.onPhone) el.addClass('snowflake-method-workspace-ribbon');
+			if (action.command === 'new-sticky-note') this.stickyRibbon = el;
+		}
 		this.registerCommands();
 		this.registerFileMenu();
 		this.registerWritingCount();
@@ -13385,6 +13394,7 @@ export default class SnowflakeMethodPlugin
 			notice: (text) => {
 				new Notice(text);
 			},
+			shortcuts: () => this.explorerShortcuts(),
 		});
 		this.explorer = explorer;
 		this.explorerLife = life;
@@ -14862,6 +14872,101 @@ export default class SnowflakeMethodPlugin
 	 */
 	private statisticsFingerprint(): string {
 		return `${this.currentLocale()}|${this.settings.recentProjectPath ?? ''}`;
+	}
+
+	/**
+	 * What the ribbon holds, in its order. One list, because three things
+	 * read it: the ribbon, the menu that stands in for it where a phone draws
+	 * none, and the row of that menu that puts the same actions on the
+	 * phone's bottom bar, each as the command of the same name.
+	 */
+	private ribbonActions(): RibbonAction[] {
+		return [
+			{
+				icon: 'snowflake',
+				key: 'commands.openDashboard',
+				command: 'open-dashboard',
+				onPhone: true,
+				run: () => {
+					void this.openDashboard();
+				},
+			},
+			{
+				icon: 'scroll-text',
+				key: 'commands.openManuscriptStream',
+				command: 'open-manuscript-stream',
+				onPhone: true,
+				run: () => {
+					void this.openCurrentManuscript();
+				},
+			},
+			{
+				icon: 'orbit',
+				key: 'commands.openStoryStructure',
+				command: 'open-story-structure',
+				onPhone: false,
+				run: () => {
+					void this.openStoryStructure().catch((error: unknown) => {
+						this.showError(error);
+					});
+				},
+			},
+			{
+				icon: 'sticker',
+				key: 'commands.newStickyNote',
+				command: 'new-sticky-note',
+				onPhone: true,
+				run: () => {
+					void this.createStickyNoteAndFloat().catch((error: unknown) => {
+						this.showError(error);
+					});
+				},
+			},
+		];
+	}
+
+	/**
+	 * What the explorer's shortcuts button offers at one press. A phone
+	 * under Obsidian's native interface (1.16) draws no ribbon and no button
+	 * that opens one, so the ribbon's actions are listed there instead, and
+	 * the last row offers to put them on the bottom bar that replaced the
+	 * ribbon's button. That offer is made only while the bar is the author's
+	 * to set and lacks at least one of them.
+	 */
+	private explorerShortcuts(): ExplorerShortcuts {
+		const doc = this.app.workspace.containerEl.doc;
+		const actions = this.ribbonActions().filter((action) => action.onPhone || !isPhoneBody(doc));
+		const commands = actions.map((action) => `${this.manifest.id}:${action.command}`);
+		const bar =
+			ribbonMissing(doc) && !isFoldableDevice() ? navigationBarCommands(this.app.vault) : null;
+		const offered = bar !== null && missingFromNavigationBar(bar, commands).length > 0;
+		return {
+			actions: actions.map((action) => ({
+				icon: action.icon,
+				title: this.globalT(action.key),
+				run: action.run,
+			})),
+			addToBar: offered
+				? () => {
+						this.addShortcutsToBar(commands);
+					}
+				: null,
+		};
+	}
+
+	/**
+	 * Puts the ribbon's actions on the phone's bottom bar, at the author's
+	 * word alone: the ones it lacks go to its end, and what it holds stays
+	 * as it is. The drawer is put away so the bar is seen with them on it,
+	 * and the notice says where Obsidian arranges the bar.
+	 */
+	private addShortcutsToBar(commands: readonly string[]): void {
+		if (addToNavigationBar(this.app.vault, commands).length === 0) return;
+		if (isMobileDevice()) {
+			this.app.workspace.leftSplit.collapse();
+			this.app.workspace.rightSplit.collapse();
+		}
+		new Notice(this.globalT('explorer.shortcutsAdded'));
 	}
 
 	/**

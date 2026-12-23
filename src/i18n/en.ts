@@ -610,6 +610,9 @@ export const en = {
 	'explorer.resetReadingOrder': 'Use reading order again',
 	'explorer.arrangeHint': 'Drag an entry to arrange it, or right-click it for the move actions.',
 	'explorer.outsideScope': 'Only the projects and what is inside them can be arranged.',
+	'explorer.shortcutsAddToBar': 'Add these to the bottom bar',
+	'explorer.shortcutsAdded':
+		'Added to the bottom bar.\nArrange its buttons on the navigation page of Obsidian’s interface settings.',
 	'actions.move': 'Move',
 	'fields.oneSentenceSummary': 'One-sentence summary',
 	'fields.oneSentenceSummaryPlaceholder': 'Write the story’s one-sentence summary.',

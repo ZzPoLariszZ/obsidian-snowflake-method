@@ -540,6 +540,9 @@ export const zhTW = (): Readonly<Record<TranslationKey, string>> => ({
 	'explorer.resetReadingOrder': '恢復閱讀順序',
 	'explorer.arrangeHint': '拖曳項目即可排列，也可以按右鍵開啟移動選單。',
 	'explorer.outsideScope': '只能排列雪花專案和專案內的項目。',
+	'explorer.shortcutsAddToBar': '新增到底部導覽列',
+	'explorer.shortcutsAdded':
+		'已新增到底部導覽列。\n可在 Obsidian 設定的「介面 > 導覽」中調整。',
 	'actions.move': '移動',
 	'fields.oneSentenceSummary': '一句話概述',
 	'fields.oneSentenceSummaryPlaceholder': '寫下整個故事的一句話概述。',

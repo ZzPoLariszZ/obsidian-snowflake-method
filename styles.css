@@ -20666,6 +20666,12 @@ body.is-mobile .snowflake-method-corkboard-picture > .clickable-icon {
 	gap: inherit;
 }
 
+/* The shortcuts button stands in for the ribbon, so it shows only where none is drawn: a phone under the app's native interface, which the body says. Everywhere else the ribbon holds the same actions, or the button on a phone's own bar that opens it. */
+body:not(.is-phone) .nav-buttons-container .snowflake-method-explorer-button-shortcuts,
+body:not(.has-native-chrome) .nav-buttons-container .snowflake-method-explorer-button-shortcuts {
+	display: none;
+}
+
 /* The drawer on mobile keeps its row to one line, which nine buttons overran at both ends, and a sidebar there never holds all nine: the four always take a line of their own, which the rules below size for. From Obsidian 1.16 the drawer keeps the app's own buttons in its menu and says so on the header, and the four are the only line. */
 .workspace-drawer .nav-header.snowflake-method-explorer-with-buttons > .nav-buttons-container {
 	flex-wrap: wrap;

@@ -6,8 +6,10 @@ import {
 	TABLET_QUERY,
 	coarsePointer,
 	deviceClass,
+	isFoldableDevice,
 	isMobileDevice,
 	isPhoneBody,
+	ribbonMissing,
 	statusBarShown,
 	watchDeviceClass,
 } from '../../src/ui/device';
@@ -78,6 +80,30 @@ describe('device class', () => {
 		document.body.classList.remove('is-phone');
 		expect(coarsePointer(mediaWindow({ '(pointer: coarse)': true }).win)).toBe(true);
 		expect(coarsePointer(mediaWindow({}).win)).toBe(false);
+	});
+
+	it('finds the ribbon missing on a phone under the native interface, and nowhere else', () => {
+		document.body.className = 'is-phone has-native-chrome';
+		expect(ribbonMissing(document)).toBe(true);
+		// A phone's own bar ends in the button that lists the ribbon's actions.
+		document.body.className = 'is-phone';
+		expect(ribbonMissing(document)).toBe(false);
+		// A tablet draws its ribbon whatever draws its bars.
+		document.body.className = 'is-tablet has-native-chrome';
+		expect(ribbonMissing(document)).toBe(false);
+		document.body.className = '';
+		expect(ribbonMissing(document)).toBe(false);
+	});
+
+	it("reads a folding phone from the app's own flag, and takes a build without the flag as none", () => {
+		expect(isFoldableDevice()).toBe(false);
+		const platform = Platform as { isFoldable?: boolean };
+		platform.isFoldable = true;
+		try {
+			expect(isFoldableDevice()).toBe(true);
+		} finally {
+			delete platform.isFoldable;
+		}
 	});
 
 	it('watches the body for the flip between tablet and phone and releases its watch', async () => {

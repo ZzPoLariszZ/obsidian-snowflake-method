@@ -561,6 +561,9 @@ export const zhCN: Readonly<Record<TranslationKey, string>> = {
 	'explorer.resetReadingOrder': '恢复阅读顺序',
 	'explorer.arrangeHint': '拖动条目即可排列，也可以右键打开移动菜单。',
 	'explorer.outsideScope': '只能排列雪花项目和项目内的条目。',
+	'explorer.shortcutsAddToBar': '添加到底部导航栏',
+	'explorer.shortcutsAdded':
+		'已添加到底部导航栏。\n可在 Obsidian 设置的“界面 > 导航”中调整。',
 	'actions.move': '移动',
 	'fields.oneSentenceSummary': '一句话概述',
 	'fields.oneSentenceSummaryPlaceholder': '写下整个故事的一句话概述。',

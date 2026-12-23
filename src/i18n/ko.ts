@@ -540,6 +540,9 @@ export const ko = (): Readonly<Record<TranslationKey, string>> => ({
 	'explorer.resetReadingOrder': '읽는 순서로 되돌리기',
 	'explorer.arrangeHint': '항목을 드래그해 순서를 바꾸거나, 우클릭해 이동 메뉴를 여세요.',
 	'explorer.outsideScope': '스노우플레이크 프로젝트와 그 안의 항목만 순서를 바꿀 수 있습니다.',
+	'explorer.shortcutsAddToBar': '하단 내비게이션 바에 추가',
+	'explorer.shortcutsAdded':
+		'하단 내비게이션 바에 추가했습니다.\nObsidian 설정의 인터페이스 > 탐색에서 정리할 수 있습니다.',
 	'actions.move': '이동',
 	'fields.oneSentenceSummary': '한 문장 요약',
 	'fields.oneSentenceSummaryPlaceholder': '이야기 전체의 한 문장 요약을 작성하세요.',

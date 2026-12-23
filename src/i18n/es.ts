@@ -540,6 +540,9 @@ export const es = (): Readonly<Record<TranslationKey, string>> => ({
 	'explorer.resetReadingOrder': 'Volver a usar el orden de lectura',
 	'explorer.arrangeHint': 'Arrastra un elemento para reordenarlo o haz clic derecho en él y elige cómo moverlo.',
 	'explorer.outsideScope': 'Solo se pueden reordenar los proyectos y lo que contienen.',
+	'explorer.shortcutsAddToBar': 'Añadir a la barra inferior',
+	'explorer.shortcutsAdded':
+		'Añadido a la barra inferior.\nOrdénala en los ajustes de Obsidian, en Interfaz > Navegación.',
 	'actions.move': 'Mover',
 	'fields.oneSentenceSummary': 'Resumen en una frase',
 	'fields.oneSentenceSummaryPlaceholder': 'Escribe el resumen de la historia en una frase.',
