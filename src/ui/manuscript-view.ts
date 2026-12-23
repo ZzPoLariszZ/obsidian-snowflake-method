@@ -110,6 +110,7 @@ import {
 } from './margin-room';
 import { addMentionMenuItems, openMentionMenu } from './mention-menu';
 import { openMentionModeMenu } from './mention-mode-menu';
+import { leadMenuWith, MENU_TITLE_SECTION } from './menu-sections';
 import {
 	renderRevisionRail,
 	type RevisionDraft,
@@ -6414,6 +6415,13 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 		const menu = new Menu();
 
 		const section = 'snowflake-method';
+		const copySection = 'snowflake-method-selection';
+		// The copy leads this menu and the plugin's group follows it, under
+		// the note's name where a phone heads the menu with it. Obsidian 1.16
+		// names its own sections on every file menu: it would send a group
+		// it was not told of to the foot, under Delete, and an entry in no
+		// group to the row above Delete.
+		leadMenuWith(menu, [MENU_TITLE_SECTION, copySection, section]);
 
 		const selection = this.contentEl.win.getSelection()?.toString() ?? '';
 		if (selection.length > 0) {
@@ -6421,6 +6429,7 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 				item
 					.setTitle(this.t('manuscript.copySelection'))
 					.setIcon('copy')
+					.setSection(copySection)
 					.onClick(() => {
 						void navigator.clipboard.writeText(selection);
 					}),
