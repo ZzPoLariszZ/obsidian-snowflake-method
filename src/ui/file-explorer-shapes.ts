@@ -1,9 +1,15 @@
 /**
  * The shapes of the core file explorer's internals that the explorer tools
- * read: the view, its rows and its header, as Obsidian 1.14 builds them.
- * None of this is in the public API. Every member is probed before it is
- * used, and a member a later Obsidian has moved takes its one feature away
- * rather than the explorer, so this is the only module that names them.
+ * read: the view, its rows and its header, as Obsidian 1.14 builds them and
+ * as 1.16 rebuilt them. None of this is in the public API. Every member is
+ * probed before it is used, and a member a later Obsidian has moved takes
+ * its one feature away rather than the explorer, so this is the only module
+ * that names them.
+ *
+ * The two builds differ in who renames a row. Up to 1.15 the row opens and
+ * closes its own rename box (`startRename`, `stopRename`). From 1.16 the
+ * explorer is a view like any other and its `rename` helper does both for
+ * the row it is handed.
  */
 
 import type { TAbstractFile, TFolder, View } from 'obsidian';
@@ -20,6 +26,7 @@ export interface ExplorerItemShape {
 	view?: ExplorerViewShape;
 	getTitle(): string;
 	updateTitle(): void;
+	/** Up to Obsidian 1.15 only: the row opens and closes its own rename box. */
 	startRename?(): void;
 	stopRename?(): void;
 	/** A folder item folds; `collapsed` says how it stands and `setCollapsed` turns it. */
@@ -39,11 +46,21 @@ export interface ExplorerHeaderShape {
 	navButtonsEl?: HTMLElement;
 }
 
+/**
+ * The view's rename helper, from Obsidian 1.16. `start` writes the name it
+ * is given into the row's title before the box opens, and on the way out
+ * the view writes the title again once the box has closed.
+ */
+export interface ExplorerRenameShape {
+	start?: unknown;
+}
+
 export interface ExplorerViewShape extends View {
 	fileItems: Record<string, ExplorerItemShape>;
 	navFileContainerEl?: HTMLElement;
 	headerDom?: ExplorerHeaderShape;
 	fileBeingRenamed?: TAbstractFile | null;
+	rename?: ExplorerRenameShape | null;
 	/** False until the workspace layout is ready; `sort()` declines before then. */
 	ready?: boolean;
 	requestSort?: () => void;
@@ -89,6 +106,32 @@ export function ownerOf(start: object | null, name: string): object | null {
 		current = Object.getPrototypeOf(current) as object | null;
 	}
 	return null;
+}
+
+/**
+ * The last object along the prototype chain from `start` that owns a method
+ * of that name, or null: the class a method is first defined on, past every
+ * override of it nearer the instance.
+ */
+export function deepestOwnerOf(start: object | null, name: string): object | null {
+	let found: object | null = null;
+	let current: object | null = start;
+	while (current !== null && current !== Object.prototype) {
+		if (
+			Object.prototype.hasOwnProperty.call(current, name) &&
+			typeof (current as Record<string, unknown>)[name] === 'function'
+		) {
+			found = current;
+		}
+		current = Object.getPrototypeOf(current) as object | null;
+	}
+	return found;
+}
+
+/** Whether the view renames its rows itself, as Obsidian does from 1.16. */
+export function viewRenamesRows(view: ExplorerViewShape | null | undefined): boolean {
+	const rename = view?.rename;
+	return typeof rename === 'object' && rename !== null && typeof rename.start === 'function';
 }
 
 /** Any row of the view, from which the rows' shared prototype is found. */

@@ -27,7 +27,10 @@ import {
 	FakeFolderItem,
 	FakeLeaf,
 	FakePlugin,
+	FakeTitledItem,
+	FakeTreeItem,
 	settle,
+	type FakeRenameBy,
 } from '../helpers/explorer-fake';
 
 const BADGE = '.snowflake-method-explorer-count';
@@ -68,6 +71,8 @@ interface HarnessOptions {
 	deferred?: boolean;
 	/** The project the author is working in, as the host would answer it. */
 	current?: string | null;
+	/** Who opens the rename box: the rows (Obsidian up to 1.15, the default) or the view (from 1.16). */
+	renameBy?: FakeRenameBy;
 }
 
 function harness(options: HarnessOptions) {
@@ -79,7 +84,7 @@ function harness(options: HarnessOptions) {
 		else files.file(path);
 	}
 	const app = new FakeApp(dom, files);
-	const view = new FakeExplorerView(dom, files);
+	const view = new FakeExplorerView(dom, files, options.renameBy);
 	view.ready = options.ready ?? true;
 	app.leaves.push(new FakeLeaf(view, options.deferred ?? false));
 	const settings: ExplorerSettingsView = {
@@ -284,6 +289,122 @@ describe('the explorer tools', () => {
 		view.exitRename();
 		expect(item.innerEl.textContent).toBe('Manuscript');
 		expect(item.selfEl.getAttribute('data-path')).toBe('Novel/51_Manuscript');
+	});
+
+	it('dresses an explorer whose view renames its rows, as Obsidian builds it from 1.16', async () => {
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		try {
+			const { enhancer, view, dom, buttons, badgeOf } = harness({
+				files: ['Novel/50_Manuscript/Draft.md', 'Novel/00_System/001_Project_Metadata.md'],
+				totals: { 'Novel/50_Manuscript/Draft.md': 7 },
+				renameBy: 'view',
+			});
+			enhancer.start();
+			await settle(dom);
+			// All four buttons: the two that need the rows' titles are there too.
+			expect(buttons()).toEqual(BUTTONS);
+			expect(view.fileItems['Novel/50_Manuscript']?.innerEl.textContent).toBe('Manuscript');
+			expect(view.fileItems['Novel/50_Manuscript/Draft.md']?.innerEl.textContent).toBe('Draft');
+			expect(badgeOf('Novel/50_Manuscript/Draft.md')).toBe('7');
+			expect(view.renderedPaths()).not.toContain('Novel/00_System');
+			expect(errors).not.toHaveBeenCalled();
+		} finally {
+			errors.mockRestore();
+		}
+	});
+
+	it('gives the rename box the real name where the view opens it, on Enter and on Escape alike', () => {
+		const { enhancer, view, files, app } = harness({
+			files: ['Novel/50_Manuscript/Draft.md', 'Inbox/01_Notes/a.md'],
+			renameBy: 'view',
+		});
+		enhancer.start();
+		const folder = files.get('Novel/50_Manuscript');
+		if (folder === null) throw new Error('no folder');
+		const item = view.fileItems['Novel/50_Manuscript'];
+		if (item === undefined) throw new Error('no item');
+		expect(item.innerEl.textContent).toBe('Manuscript');
+		expect(view.fileItems['Inbox/01_Notes']?.innerEl.textContent).toBe('01_Notes');
+
+		// Escape: the view wrote the real name before the box opened, and the dress came back after it closed.
+		view.startRenameFile(folder);
+		expect(item.selectedText).toBe('50_Manuscript');
+		expect(item.innerEl.textContent).toBe('50_Manuscript');
+		expect(item.selfEl.classes.has('is-being-renamed')).toBe(true);
+		item.updateTitle();
+		expect(item.innerEl.textContent).toBe('50_Manuscript');
+		view.exitRename();
+		expect(item.selfEl.classes.has('is-being-renamed')).toBe(false);
+		expect(item.innerEl.textContent).toBe('Manuscript');
+
+		// A refresh while the box is open leaves what was typed alone.
+		view.startRenameFile(folder);
+		item.innerEl.setText(['50', 'Draft'].join('_'));
+		enhancer.settingsChanged('explorerOrders');
+		expect(item.innerEl.textContent).toBe('50_Draft');
+		view.exitRename();
+		expect(item.innerEl.textContent).toBe('Manuscript');
+
+		// Enter: the typed name is what the vault is told, and the dress follows the new name.
+		view.startRenameFile(folder);
+		item.innerEl.setText(['51', 'Manuscript'].join('_'));
+		const typed = item.innerEl.textContent;
+		const oldPath = files.rename(folder, `Novel/${typed}`);
+		app.vault.trigger('rename', folder, oldPath);
+		view.onRename(folder, oldPath);
+		expect(item.innerEl.textContent).toBe('51_Manuscript');
+		view.exitRename();
+		expect(item.innerEl.textContent).toBe('Manuscript');
+		expect(item.selfEl.getAttribute('data-path')).toBe('Novel/51_Manuscript');
+	});
+
+	it('patches the rows of such an explorer alone, never the tree item under them, and hands them back', async () => {
+		const title: unknown = Reflect.get(FakeTitledItem.prototype, 'updateTitle');
+		const open: unknown = Reflect.get(FakeTreeItem.prototype, 'startEditingTitle');
+		const close: unknown = Reflect.get(FakeTreeItem.prototype, 'stopEditingTitle');
+		const { enhancer, view, dom, buttons } = harness({
+			files: ['Novel/50_Manuscript/Draft.md'],
+			totals: { 'Novel/50_Manuscript/Draft.md': 7 },
+			renameBy: 'view',
+		});
+		enhancer.start();
+		await settle(dom);
+		expect(Reflect.get(FakeTitledItem.prototype, 'updateTitle')).not.toBe(title);
+		// Every tree in the app is built from the tree item, so it is left as it was found.
+		expect(Reflect.get(FakeTreeItem.prototype, 'startEditingTitle')).toBe(open);
+		expect(Reflect.get(FakeTreeItem.prototype, 'stopEditingTitle')).toBe(close);
+		expect(Object.prototype.hasOwnProperty.call(FakeTreeItem.prototype, 'updateTitle')).toBe(false);
+		enhancer.dispose();
+		expect(Reflect.get(FakeTitledItem.prototype, 'updateTitle')).toBe(title);
+		expect(buttons()).toEqual([]);
+		expect(view.fileItems['Novel/50_Manuscript']?.innerEl.textContent).toBe('50_Manuscript');
+		expect(view.fileItems['Novel/50_Manuscript/Draft.md']?.selfEl.querySelector(BADGE)).toBeNull();
+	});
+
+	it('leaves the names as they are where nothing is known to open the rename box', async () => {
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		try {
+			const title: unknown = Reflect.get(FakeTitledItem.prototype, 'updateTitle');
+			const { enhancer, view, dom, buttons } = harness({
+				files: ['Novel/50_Manuscript/Draft.md', 'Novel/00_System/001_Project_Metadata.md'],
+				renameBy: 'view',
+			});
+			// Rows that do not rename themselves, in a view with no helper to do it for them.
+			delete view.rename;
+			enhancer.start();
+			await settle(dom);
+			// A tidy name in a rename box would be written to disk, so the names stay whole...
+			expect(view.fileItems['Novel/50_Manuscript']?.innerEl.textContent).toBe('50_Manuscript');
+			expect(Reflect.get(FakeTitledItem.prototype, 'updateTitle')).toBe(title);
+			expect(buttons()).toEqual([BUTTONS[0], BUTTONS[2]]);
+			// ...while the tree is still tidied, and the fault is said once.
+			expect(view.renderedPaths()).not.toContain('Novel/00_System');
+			expect(errors).toHaveBeenCalledTimes(1);
+			enhancer.refresh();
+			expect(errors).toHaveBeenCalledTimes(1);
+		} finally {
+			errors.mockRestore();
+		}
 	});
 
 	it("lists a folder in the author's order, files and folders mixed, with the rest after in Obsidian's", () => {

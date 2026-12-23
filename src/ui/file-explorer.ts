@@ -8,7 +8,9 @@
  * All of it is a veneer over the explorer's own rows. The names on disk
  * never change, and the rename box always shows them: the row's title is
  * written back to the real name the moment a rename begins, and dressed
- * again once it ends. Hidden entries are simply left out of the lists the
+ * again once it ends. Up to Obsidian 1.15 the rows are patched to do that.
+ * From 1.16 the explorer does both itself, and the dress alone is this
+ * code's. Hidden entries are simply left out of the lists the
  * explorer asks for, so nothing is hidden by stylesheet, and the explorer's
  * own search, folds and keyboard travel see the same tree the author does.
  *
@@ -58,10 +60,12 @@ import {
 } from '../services';
 import { ArrangeController, type ArrangeDeps } from './file-explorer-arrange';
 import {
+	deepestOwnerOf,
 	firstItemOf,
 	isExplorerItem,
 	isExplorerView,
 	ownerOf,
+	viewRenamesRows,
 	type ExplorerItemShape,
 	type ExplorerViewShape,
 } from './file-explorer-shapes';
@@ -888,7 +892,13 @@ export class ExplorerEnhancer {
 	private ensureItemPatches(sample: ExplorerItemShape | null): void {
 		if (this.itemsPatched || sample === null) return;
 		this.itemsPatched = true;
-		const base = ownerOf(Object.getPrototypeOf(sample) as object | null, 'startRename');
+		const chain = Object.getPrototypeOf(sample) as object | null;
+		// The class both kinds of row share. Up to Obsidian 1.15 it is the one
+		// that opens the rename box. From 1.16 the view renames its rows and
+		// the rows hold no such method, so the class is found by the title it
+		// writes: the first to define it, past a file row's own override.
+		const renaming = ownerOf(chain, 'startRename');
+		const base = renaming ?? deepestOwnerOf(chain, 'updateTitle');
 		const decorate = (item: ExplorerItemShape): void => this.decorate(item);
 		const failed = (error: unknown): void => this.reportFailure('titles', error);
 		const updateTitle =
@@ -905,44 +915,56 @@ export class ExplorerEnhancer {
 							return result;
 						},
 					);
-		// The rename box edits whatever the title row shows, so the real
-		// name is written back the moment a rename begins...
-		const startRename =
-			base === null
-				? null
-				: patchMethod(base, 'startRename', (original) =>
-						function (this: unknown, ...args: unknown[]): unknown {
-							try {
-								if (isExplorerItem(this)) this.innerEl.setText(this.getTitle());
-							} catch (error: unknown) {
-								failed(error);
-							}
-							return original.apply(this, args);
-						},
-					);
-		// ...and the dress put on again once it ends: Obsidian writes the
-		// title before it takes the box away, while the row still says it is
-		// being renamed, so that write is left alone and this one follows.
-		const stopRename =
-			base === null
-				? null
-				: patchMethod(base, 'stopRename', (original) =>
-						function (this: unknown, ...args: unknown[]): unknown {
-							const result = original.apply(this, args);
-							try {
-								if (isExplorerItem(this)) this.updateTitle();
-							} catch (error: unknown) {
-								failed(error);
-							}
-							return result;
-						},
-					);
-		if (updateTitle === null || startRename === null || stopRename === null) {
-			for (const patch of [updateTitle, startRename, stopRename]) patch?.restore();
+		if (updateTitle === null) {
 			this.reportMissing('titles');
 			return;
 		}
-		this.patches.push(updateTitle, startRename, stopRename);
+		const patches = [updateTitle];
+		if (renaming !== null) {
+			// The rename box edits whatever the title row shows, so the real
+			// name is written back the moment a rename begins...
+			const startRename = patchMethod(renaming, 'startRename', (original) =>
+				function (this: unknown, ...args: unknown[]): unknown {
+					try {
+						if (isExplorerItem(this)) this.innerEl.setText(this.getTitle());
+					} catch (error: unknown) {
+						failed(error);
+					}
+					return original.apply(this, args);
+				},
+			);
+			// ...and the dress put on again once it ends: Obsidian writes the
+			// title before it takes the box away, while the row still says it is
+			// being renamed, so that write is left alone and this one follows.
+			const stopRename = patchMethod(renaming, 'stopRename', (original) =>
+				function (this: unknown, ...args: unknown[]): unknown {
+					const result = original.apply(this, args);
+					try {
+						if (isExplorerItem(this)) this.updateTitle();
+					} catch (error: unknown) {
+						failed(error);
+					}
+					return result;
+				},
+			);
+			if (startRename !== null) patches.push(startRename);
+			if (stopRename !== null) patches.push(stopRename);
+			if (startRename === null || stopRename === null) {
+				for (const patch of patches) patch.restore();
+				this.reportMissing('titles');
+				return;
+			}
+		} else if (!viewRenamesRows(sample.view)) {
+			// Neither way of renaming is here. A box that opened on a tidy name
+			// would write that name to disk, so the names are left as they are.
+			updateTitle.restore();
+			this.reportMissing('titles');
+			return;
+		}
+		// From 1.16 nothing more is needed: the view's rename helper writes the
+		// real name into the title before the box opens, and writes the title
+		// again after the box has closed, which is the patch above.
+		this.patches.push(...patches);
 		this.capabilities.titles = true;
 	}
 

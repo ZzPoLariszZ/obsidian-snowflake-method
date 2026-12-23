@@ -4,6 +4,10 @@
  * base, a view that sorts folders first and files after by name, a header
  * that makes nav buttons, and an app whose workspace and vault can be told
  * to fire their events. Everything is built on the corkboard DOM fake.
+ *
+ * The rows come in two builds, as Obsidian's do. Up to 1.15 a row opens and
+ * closes its own rename box. From 1.16 the view's rename helper does it,
+ * through the tree item every tree is built from.
  */
 
 import { TFile, TFolder } from 'obsidian';
@@ -106,8 +110,35 @@ export class FakeFiles {
 	}
 }
 
-/** The base row class: what `updateTitle`, `startRename` and `stopRename` do in Obsidian, stripped to their effect. */
-export class FakeBaseItem {
+/** What a row is to the fake view, whichever build it is shaped after. */
+export interface FakeRow {
+	readonly el: CorkboardElement;
+	readonly selfEl: CorkboardElement;
+	readonly innerEl: CorkboardElement;
+	readonly view: FakeExplorerView;
+	readonly file: TFile | TFolder;
+	selectedText: string | null;
+	rendered: boolean;
+	getTitle(): string;
+	updateTitle(): void;
+}
+
+/** A folder's row: it folds, and holds the rows listed under it. */
+export interface FakeFolderRow extends FakeRow {
+	vChildren: { children: FakeRow[] };
+	collapsed: boolean;
+	sort(): void;
+}
+
+function isFolderRow(row: FakeRow): row is FakeFolderRow {
+	return 'vChildren' in row;
+}
+
+/** Who opens the rename box: the row itself (Obsidian up to 1.15) or the view's rename helper (from 1.16). */
+export type FakeRenameBy = 'row' | 'view';
+
+/** The base row class: what `updateTitle`, `startRename` and `stopRename` do in Obsidian up to 1.15, stripped to their effect. */
+export class FakeBaseItem implements FakeRow {
 	readonly el: CorkboardElement;
 	readonly selfEl: CorkboardElement;
 	readonly innerEl: CorkboardElement;
@@ -152,8 +183,8 @@ export class FakeFileItem extends FakeBaseItem {
 	}
 }
 
-export class FakeFolderItem extends FakeBaseItem {
-	vChildren: { children: FakeBaseItem[] } = { children: [] };
+export class FakeFolderItem extends FakeBaseItem implements FakeFolderRow {
+	vChildren: { children: FakeRow[] } = { children: [] };
 	readonly collapsible = true;
 	collapsed = false;
 
@@ -170,12 +201,114 @@ export class FakeFolderItem extends FakeBaseItem {
 	}
 }
 
+/**
+ * The tree item every tree in Obsidian is built from since 1.16. It opens
+ * and closes the box a title is edited in for whoever asks, and knows
+ * nothing of files or of what a title should say.
+ */
+export class FakeTreeItem {
+	readonly el: CorkboardElement;
+	readonly selfEl: CorkboardElement;
+	readonly innerEl: CorkboardElement;
+
+	constructor(dom: CorkboardDom) {
+		this.el = new CorkboardElement(dom, 'div');
+		this.el.addClass('tree-item');
+		this.selfEl = this.el.createDiv({ cls: 'tree-item-self' });
+		this.innerEl = this.selfEl.createDiv({ cls: 'tree-item-inner' });
+	}
+
+	startEditingTitle(): void {
+		this.selfEl.addClass('is-being-renamed');
+	}
+
+	stopEditingTitle(): void {
+		this.selfEl.removeClass('is-being-renamed');
+	}
+}
+
+/** The explorer's base row class from 1.16: the title, and nothing of renaming. */
+export class FakeTitledItem extends FakeTreeItem implements FakeRow {
+	selectedText: string | null = null;
+	rendered = false;
+
+	constructor(readonly view: FakeExplorerView, readonly file: TFile | TFolder) {
+		super(view.dom);
+	}
+
+	getTitle(): string {
+		return this.file.name;
+	}
+
+	updateTitle(): void {
+		this.innerEl.setText(this.getTitle());
+		this.selfEl.setAttribute('data-path', this.file.path);
+	}
+}
+
+export class FakeTitledFileItem extends FakeTitledItem {
+	getTitle(): string {
+		return this.file instanceof TFile ? this.file.basename : this.file.name;
+	}
+
+	updateTitle(): void {
+		super.updateTitle();
+	}
+}
+
+export class FakeTitledFolderItem extends FakeTitledItem implements FakeFolderRow {
+	vChildren: { children: FakeRow[] } = { children: [] };
+	readonly collapsible = true;
+	collapsed = false;
+
+	setCollapsed(collapsed: boolean): void {
+		if (this.collapsed === collapsed) return;
+		this.collapsed = collapsed;
+		this.view.requestSort();
+	}
+
+	sort(): void {
+		if (this.file instanceof TFolder) {
+			this.vChildren.children = this.view.getSortedFolderItems(this.file);
+		}
+	}
+}
+
+/**
+ * The view's rename helper from 1.16, stripped to its effect: the name it
+ * is given goes into the title before the row opens its box, and on the way
+ * out the box closes before the view is told.
+ */
+export class FakeRenameHelper {
+	private item: FakeTitledItem | null = null;
+
+	constructor(private readonly onExit: (item: FakeTitledItem) => void) {}
+
+	start(item: FakeTitledItem, name: string): void {
+		this.cancel();
+		this.item = item;
+		item.innerEl.setText(name);
+		item.selectedText = item.innerEl.textContent;
+		item.startEditingTitle();
+	}
+
+	cancel(): void {
+		const item = this.item;
+		if (item === null) return;
+		this.item = null;
+		item.stopEditingTitle();
+		this.onExit(item);
+	}
+}
+
 export class FakeExplorerView {
-	fileItems: Record<string, FakeBaseItem> = {};
+	fileItems: Record<string, FakeRow> = {};
 	fileBeingRenamed: TFile | TFolder | null = null;
 	ready = true;
 	sorts = 0;
-	rootChildren: FakeBaseItem[] = [];
+	rootChildren: FakeRow[] = [];
+	/** The rename helper, on a view that renames its own rows; a view whose rows do it has none. */
+	rename?: FakeRenameHelper;
 	readonly containerEl: CorkboardElement;
 	readonly navFileContainerEl: CorkboardElement;
 	readonly buttonsEl: CorkboardElement;
@@ -184,7 +317,18 @@ export class FakeExplorerView {
 	};
 	readonly registered: (() => void)[] = [];
 
-	constructor(readonly dom: CorkboardDom, readonly files: FakeFiles) {
+	constructor(
+		readonly dom: CorkboardDom,
+		readonly files: FakeFiles,
+		readonly renameBy: FakeRenameBy = 'row',
+	) {
+		if (renameBy === 'view') {
+			// As the explorer wires its helper: the file is let go of, then the title written.
+			this.rename = new FakeRenameHelper((item) => {
+				this.fileBeingRenamed = null;
+				item.updateTitle();
+			});
+		}
 		this.containerEl = dom.container.createDiv({ cls: 'workspace-leaf-content' });
 		const header = this.containerEl.createDiv({ cls: 'nav-header' });
 		this.buttonsEl = header.createDiv({ cls: 'nav-buttons-container' });
@@ -206,12 +350,19 @@ export class FakeExplorerView {
 	}
 
 	/** The item for a file, made the way the explorer makes one on a create. */
-	onCreate(file: TFile | TFolder): FakeBaseItem {
+	onCreate(file: TFile | TFolder): FakeRow {
 		const existing = this.fileItems[file.path];
 		if (existing !== undefined) return existing;
-		const item = file instanceof TFolder ? new FakeFolderItem(this, file) : new FakeFileItem(this, file);
+		const item = this.makeItem(file);
 		this.fileItems[file.path] = item;
 		return item;
+	}
+
+	private makeItem(file: TFile | TFolder): FakeRow {
+		if (this.renameBy === 'view') {
+			return file instanceof TFolder ? new FakeTitledFolderItem(this, file) : new FakeTitledFileItem(this, file);
+		}
+		return file instanceof TFolder ? new FakeFolderItem(this, file) : new FakeFileItem(this, file);
 	}
 
 	onRename(file: TFile | TFolder, oldPath: string): void {
@@ -237,20 +388,20 @@ export class FakeExplorerView {
 	sort(): void {
 		if (!this.ready) return;
 		for (const item of Object.values(this.fileItems)) {
-			if (item instanceof FakeFolderItem) item.sort();
+			if (isFolderRow(item)) item.sort();
 		}
 		this.rootChildren = this.getSortedFolderItems(this.files.root);
 		this.render();
 	}
 
-	getSortedFolderItems(folder: TFolder): FakeBaseItem[] {
+	getSortedFolderItems(folder: TFolder): FakeRow[] {
 		const children = [...folder.children].sort((left, right) => {
 			const leftFolder = left instanceof TFolder;
 			const rightFolder = right instanceof TFolder;
 			if (leftFolder !== rightFolder) return leftFolder ? -1 : 1;
 			return left.name.localeCompare(right.name, 'en', { numeric: true });
 		});
-		const items: FakeBaseItem[] = [];
+		const items: FakeRow[] = [];
 		for (const child of children) {
 			const item = this.fileItems[child.path];
 			if (item !== undefined) items.push(item);
@@ -261,7 +412,7 @@ export class FakeExplorerView {
 	/** Attaches every row of every open folder to the scroller, as the virtual list shows them. */
 	render(): void {
 		this.navFileContainerEl.empty();
-		const place = (items: FakeBaseItem[]): void => {
+		const place = (items: FakeRow[]): void => {
 			for (const item of items) {
 				this.navFileContainerEl.insertBefore(item.el, null);
 				// As Obsidian's onRender does: the title is written on the first
@@ -270,7 +421,7 @@ export class FakeExplorerView {
 					item.rendered = true;
 					item.updateTitle();
 				}
-				if (item instanceof FakeFolderItem && !item.collapsed) place(item.vChildren.children);
+				if (isFolderRow(item) && !item.collapsed) place(item.vChildren.children);
 			}
 		};
 		place(this.rootChildren);
@@ -281,22 +432,32 @@ export class FakeExplorerView {
 		return this.navFileContainerEl.children.map((el) => el.children[0]?.getAttribute('data-path') ?? '');
 	}
 
-	startRenameFile(file: TFile | TFolder): FakeBaseItem {
-		this.fileBeingRenamed = file;
+	startRenameFile(file: TFile | TFolder): FakeRow {
 		const item = this.fileItems[file.path];
 		if (item === undefined) throw new Error(`no row for ${file.path}`);
-		item.startRename();
+		if (item instanceof FakeTitledItem) {
+			// The helper is handed the real name, and the file is noted after.
+			this.rename?.start(item, item.getTitle());
+			this.fileBeingRenamed = file;
+			return item;
+		}
+		this.fileBeingRenamed = file;
+		if (item instanceof FakeBaseItem) item.startRename();
 		return item;
 	}
 
 	exitRename(): void {
 		const file = this.fileBeingRenamed;
 		if (file === null) return;
+		if (this.rename !== undefined) {
+			this.rename.cancel();
+			return;
+		}
 		this.fileBeingRenamed = null;
 		const item = this.fileItems[file.path];
 		if (item === undefined) return;
 		item.updateTitle();
-		item.stopRename();
+		if (item instanceof FakeBaseItem) item.stopRename();
 	}
 }
 
