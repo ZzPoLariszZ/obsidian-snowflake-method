@@ -321,7 +321,8 @@ export function railMenuTitle(row: Pick<RailRowSpec, 'leading' | 'label'>): stri
 	return 'text' in row.leading ? `${row.leading.text} · ${row.label}` : row.label;
 }
 
-const DEFINITION_ICONS: Record<DefinitionFileChoice, string> = {
+/** The symbol each definition file wears: on its rail row, and on the command that adds to it. */
+export const DEFINITION_ICONS: Record<DefinitionFileChoice, string> = {
 	category: 'tags',
 	'world-status': 'activity',
 	relationship: 'heart-handshake',

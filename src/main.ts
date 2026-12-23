@@ -338,6 +338,7 @@ import {
 	ExplorerEnhancer,
 	IMMERSIVE_ICON,
 	IMMERSIVE_ICON_SVG,
+	TIDY_ICON,
 } from './ui/file-explorer';
 import {
 	explorerOrder,
@@ -366,6 +367,7 @@ import {
 } from './templates';
 import {
 	DASHBOARD_VIEW_TYPE,
+	DEFINITION_ICONS,
 	SnowflakeDashboardView,
 } from './ui/dashboard-view';
 import { entityGroupLabel, entityGroupsOf } from './ui/entity-form';
@@ -751,6 +753,12 @@ const POMODORO_SVG = [
 	'<path d="M50 30 C 57 22 67 19 75 23 c -6 8 -16 10 -25 7 Z"/>',
 	'</g>',
 ].join('');
+/** The symbol each kind of writing session wears: in the session menu, on the running session's face, and on its command. */
+const SESSION_TYPE_ICONS: Record<WritingSessionType, string> = {
+	stopwatch: 'clock',
+	countdown: 'timer',
+	pomodoro: POMODORO_ICON,
+};
 
 /**
  * How often a field being counted is looked at again. A field can stop
@@ -5479,12 +5487,7 @@ export default class SnowflakeMethodPlugin
 		if (this.unloading || !this.writingFaces.anyShown('session')) return null;
 		if (this.app.workspace.containerEl.doc.hidden) return null;
 		const live = this.sessions.live();
-		const iconName =
-			live === null || live.type === 'stopwatch'
-				? 'clock'
-				: live.type === 'countdown'
-					? 'timer'
-					: POMODORO_ICON;
+		const iconName = SESSION_TYPE_ICONS[live?.type ?? 'stopwatch'];
 		const line =
 			live === null
 				? ''
@@ -5579,16 +5582,11 @@ export default class SnowflakeMethodPlugin
 		const menu = new Menu();
 		const live = this.sessions.live();
 		if (live === null) {
-			const icons: Record<WritingSessionType, string> = {
-				stopwatch: 'clock',
-				countdown: 'timer',
-				pomodoro: POMODORO_ICON,
-			};
 			for (const type of WRITING_SESSION_TYPES) {
 				menu.addItem((entry) =>
 					entry
 						.setTitle(this.projectT(`sessionMenu.start.${type}`))
-						.setIcon(icons[type])
+						.setIcon(SESSION_TYPE_ICONS[type])
 						.onClick(() => {
 							void this.startQuickSession(type).catch((error: unknown) => {
 								this.showError(error);
@@ -12059,10 +12057,19 @@ export default class SnowflakeMethodPlugin
 		return true;
 	}
 
+	/**
+	 * Every command carries an icon. A phone's navigation bar and its editing
+	 * toolbar draw a command by the icon alone, and the app puts a question
+	 * mark on one that has none. Under the native interface a phone draws no
+	 * ribbon, so those bars are the quick way to the dashboard and the rest.
+	 * A command wears the icon its action already has in the plugin, where
+	 * it has one: the ribbon's, a view's, a menu row's, a toolbar button's.
+	 */
 	private registerCommands(): void {
 		this.addCommand({
 			id: 'toggle-custom-highlights',
 			name: this.globalT('commands.toggleCustomHighlights'),
+			icon: 'highlighter',
 			callback: () => {
 				this.settings.customHighlightsEnabled =
 					!this.settings.customHighlightsEnabled;
@@ -12076,6 +12083,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'start-writing-session',
 			name: this.globalT('commands.startWritingSession'),
+			icon: 'sliders-horizontal',
 			callback: () => {
 				this.openStartSessionModal();
 			},
@@ -12083,6 +12091,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-session-scope',
 			name: this.globalT('commands.toggleSessionScope'),
+			icon: 'arrow-left-right',
 			callback: () => {
 				this.toggleSessionScope();
 			},
@@ -12091,6 +12100,7 @@ export default class SnowflakeMethodPlugin
 			this.addCommand({
 				id: `start-writing-session-${type}`,
 				name: this.globalT(`commands.startSession.${type}`),
+				icon: SESSION_TYPE_ICONS[type],
 				callback: () => {
 					void this.startQuickSession(type).catch((error: unknown) => {
 						this.showError(error);
@@ -12101,6 +12111,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'pause-resume-writing-session',
 			name: this.globalT('commands.pauseResumeWritingSession'),
+			icon: 'pause',
 			checkCallback: (checking) => {
 				const live = this.sessions.live();
 				if (live === null || live.pomodoro?.phase === 'break') return false;
@@ -12113,6 +12124,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'stop-writing-session',
 			name: this.globalT('commands.stopWritingSession'),
+			icon: 'square',
 			checkCallback: (checking) => {
 				if (!this.sessions.isRunning()) return false;
 				if (checking) return true;
@@ -12125,6 +12137,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-statistics',
 			name: this.globalT('commands.openStatistics'),
+			icon: 'chart-line',
 			callback: () => {
 				void this.openStatisticsView().catch((error: unknown) => {
 					this.showError(error);
@@ -12134,6 +12147,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-history',
 			name: this.globalT('commands.openHistory'),
+			icon: 'history',
 			callback: () => {
 				void this.openModificationHistory().catch((error: unknown) => {
 					this.showError(error);
@@ -12146,6 +12160,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'start-screen-recording',
 			name: this.globalT('commands.startScreenRecording'),
+			icon: 'video',
 			checkCallback: (checking) => {
 				const service = this.recording;
 				if (service === null || isMobileDevice()) return false;
@@ -12161,6 +12176,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'stop-screen-recording',
 			name: this.globalT('commands.stopScreenRecording'),
+			icon: 'circle-stop',
 			checkCallback: (checking) => {
 				const service = this.recording;
 				if (service === null || isMobileDevice()) return false;
@@ -12177,6 +12193,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-screen-recording-settings',
 			name: this.globalT('commands.openScreenRecording'),
+			icon: 'settings',
 			checkCallback: (checking) => {
 				if (this.recording === null || isMobileDevice()) return false;
 				if (!checking) this.openScreenRecordingSettings();
@@ -12186,6 +12203,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-local-api-settings',
 			name: this.globalT('commands.openLocalApi'),
+			icon: 'plug',
 			checkCallback: (checking) => {
 				if (this.localApi === null || isMobileDevice()) return false;
 				if (!checking) this.openLocalApiSettings();
@@ -12195,6 +12213,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-managed-boundary-protection',
 			name: this.globalT('commands.toggleManagedBoundaries'),
+			icon: 'lock-keyhole',
 			callback: () => {
 				void this.toggleManagedBoundaryProtection().catch((error: unknown) => {
 					this.showError(error);
@@ -12204,6 +12223,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-reduced-animations',
 			name: this.globalT('commands.toggleReducedAnimations'),
+			icon: 'wind',
 			callback: () => {
 				void this.toggleReducedAnimations().catch((error: unknown) => {
 					this.showError(error);
@@ -12216,6 +12236,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-scrollbars',
 			name: this.globalT('commands.toggleScrollbars'),
+			icon: 'move-vertical',
 			checkCallback: (checking) => {
 				if (isMobileDevice()) return false;
 				if (!checking) {
@@ -12229,6 +12250,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-tooltips',
 			name: this.globalT('commands.toggleTooltips'),
+			icon: 'info',
 			checkCallback: (checking) => {
 				if (isMobileDevice()) return false;
 				if (!checking) {
@@ -12242,6 +12264,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-notes-beside-dashboard',
 			name: this.globalT('commands.toggleNotesBesideDashboard'),
+			icon: 'columns-2',
 			checkCallback: (checking) => {
 				if (isMobileDevice()) return false;
 				if (!checking) {
@@ -12255,6 +12278,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-dashboard-rail',
 			name: this.globalT('commands.toggleDashboardRail'),
+			icon: 'panel-left',
 			// The dashboard in front, else the recent project's: the rail's
 			// fold is the view's own, so the command offers itself only where
 			// a view can answer it.
@@ -12272,6 +12296,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'show-mobile-diagnostics',
 			name: this.globalT('commands.showMobileDiagnostics'),
+			icon: 'stethoscope',
 			checkCallback: (checking) => {
 				if (!isMobileDevice()) return false;
 				if (!checking) {
@@ -12286,6 +12311,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-table-progress-status',
 			name: this.globalT('commands.toggleTableProgressStatus'),
+			icon: 'list-checks',
 			callback: () => {
 				void this.toggleTableProgressStatus().catch((error: unknown) => {
 					this.showError(error);
@@ -12295,6 +12321,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-derived-tasks',
 			name: this.globalT('commands.toggleDerivedTasks'),
+			icon: 'list-tree',
 			callback: () => {
 				void this.toggleDerivedTasks().catch((error: unknown) => {
 					this.showError(error);
@@ -12304,6 +12331,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-table-actions-column',
 			name: this.globalT('commands.toggleTableActionsColumn'),
+			icon: 'table-properties',
 			callback: () => {
 				void this.toggleTableActionsColumn().catch((error: unknown) => {
 					this.showError(error);
@@ -12313,6 +12341,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-create-from-field',
 			name: this.globalT('commands.toggleCreateFromField'),
+			icon: 'text-cursor-input',
 			callback: () => {
 				void this.toggleCreateFromField().catch((error: unknown) => {
 					this.showError(error);
@@ -12322,6 +12351,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-freeform-mode',
 			name: this.globalT('commands.toggleFreeformMode'),
+			icon: 'list-x',
 			callback: () => {
 				void this.toggleFreeformMode().catch((error: unknown) => {
 					this.showError(error);
@@ -12333,6 +12363,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-explorer-tidy',
 			name: this.globalT('commands.toggleExplorerTidy'),
+			icon: TIDY_ICON,
 			checkCallback: (checking) => {
 				if (this.explorer === null) return false;
 				if (checking) return true;
@@ -12345,6 +12376,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-explorer-arrange',
 			name: this.globalT('commands.toggleExplorerArrange'),
+			icon: 'arrow-down-up',
 			checkCallback: (checking) => {
 				if (this.explorer === null) return false;
 				if (!checking) this.toggleExplorerArrange();
@@ -12354,6 +12386,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-explorer-counts',
 			name: this.globalT('commands.toggleExplorerCounts'),
+			icon: 'binary',
 			checkCallback: (checking) => {
 				if (this.explorer === null) return false;
 				if (checking) return true;
@@ -12366,6 +12399,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-explorer-immersive',
 			name: this.globalT('commands.toggleExplorerImmersive'),
+			icon: IMMERSIVE_ICON,
 			checkCallback: (checking) => {
 				if (this.explorer === null) return false;
 				if (!checking) this.toggleExplorerImmersive();
@@ -12375,6 +12409,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-untimed-word-tracking',
 			name: this.globalT('commands.toggleUntimedTracking'),
+			icon: 'timer-off',
 			callback: () => {
 				void this.toggleUntimedTracking().catch((error: unknown) => {
 					this.showError(error);
@@ -12384,6 +12419,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'count-project-words',
 			name: this.globalT('commands.countProjectWords'),
+			icon: 'calculator',
 			callback: () => {
 				void this.countProjectWords().catch((error: unknown) => {
 					this.showError(error);
@@ -12393,11 +12429,13 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'create-project',
 			name: this.globalT('commands.createProject'),
+			icon: 'circle-plus',
 			callback: () => void this.openCreateProjectModal(),
 		});
 		this.addCommand({
 			id: 'open-dashboard',
 			name: this.globalT('commands.openDashboard'),
+			icon: 'snowflake',
 			callback: () => {
 				void this.openDashboard();
 			},
@@ -12405,6 +12443,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-project-manager',
 			name: this.globalT('commands.openProjectManager'),
+			icon: 'library',
 			callback: () => {
 				void this.openProjectManager(null).catch((error: unknown) => {
 					this.showError(error);
@@ -12414,6 +12453,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'import-from-project',
 			name: this.globalT('commands.importFromProject'),
+			icon: 'import',
 			checkCallback: (checking) => {
 				const path = this.settings.recentProjectPath;
 				if (path === null) return false;
@@ -12428,6 +12468,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'update-from-series',
 			name: this.globalT('commands.updateFromSeries'),
+			icon: 'refresh-cw',
 			checkCallback: (checking) => {
 				const path = this.settings.recentProjectPath;
 				if (path === null) return false;
@@ -12442,6 +12483,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'add-character',
 			name: this.globalT('commands.addCharacter'),
+			icon: 'user',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) void this.openCreateCharacterModal();
@@ -12451,6 +12493,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'add-worldbuilding-note',
 			name: this.globalT('commands.addWorldbuildingNote'),
+			icon: 'globe',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {
@@ -12464,6 +12507,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'create-worldbuilding-kind',
 			name: this.globalT('commands.createWorldbuildingKind'),
+			icon: 'shapes',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {
@@ -12477,6 +12521,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-worldbuilding-base',
 			name: this.globalT('commands.openWorldbuildingBase'),
+			icon: 'layout-grid',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {
@@ -12491,6 +12536,7 @@ export default class SnowflakeMethodPlugin
 			this.addCommand({
 				id: `add-${definitionId}`,
 				name: this.globalT(`commands.add.${definitionId}`),
+				icon: DEFINITION_ICONS[definitionId],
 				checkCallback: (checking) => {
 					const available = this.settings.recentProjectPath !== null;
 					if (!checking && available) {
@@ -12507,6 +12553,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'add-scene',
 			name: this.globalT('commands.addScene'),
+			icon: 'clapperboard',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) void this.openCreateSceneModal();
@@ -12516,6 +12563,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'add-foreshadowing',
 			name: this.globalT('commands.addForeshadowing'),
+			icon: 'waypoints',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {
@@ -12527,6 +12575,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-sticky-notes',
 			name: this.globalT('commands.openStickyNotes'),
+			icon: 'sticker',
 			callback: () => {
 				void this.openStickyNotesView().catch((error: unknown) => {
 					this.showError(error);
@@ -12536,6 +12585,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-margin-cards',
 			name: this.globalT('commands.openMarginCards'),
+			icon: 'messages-square',
 			callback: () => {
 				void this.openMarginCards().catch((error: unknown) => {
 					this.showError(error);
@@ -12545,6 +12595,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-contents',
 			name: this.globalT('commands.openContents'),
+			icon: 'table-of-contents',
 			callback: () => {
 				void this.openContents().catch((error: unknown) => {
 					this.showError(error);
@@ -12554,6 +12605,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'new-task',
 			name: this.globalT('commands.newTask'),
+			icon: 'list-todo',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {
@@ -12565,6 +12617,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'new-sticky-note',
 			name: this.globalT('commands.newStickyNote'),
+			icon: 'sticker',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {
@@ -12583,6 +12636,7 @@ export default class SnowflakeMethodPlugin
 						? 'commands.openCharacterBase'
 						: 'commands.openSceneBase',
 				),
+				icon: 'layout-grid',
 				checkCallback: (checking) => {
 					const available = this.settings.recentProjectPath !== null;
 					if (!checking && available) {
@@ -12599,6 +12653,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-manuscript-stream',
 			name: this.globalT('commands.openManuscriptStream'),
+			icon: 'scroll-text',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) void this.openCurrentManuscript();
@@ -12608,6 +12663,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-story-structure',
 			name: this.globalT('commands.openStoryStructure'),
+			icon: 'orbit',
 			checkCallback: (checking) => {
 				const available = this.workspaceOffered();
 				if (!checking && available) {
@@ -12622,6 +12678,7 @@ export default class SnowflakeMethodPlugin
 			// Keep the ID stable for existing hotkeys; the display name follows the workspace tab.
 			id: 'open-ordered-corkboard',
 			name: this.globalT('commands.openCorkboard'),
+			icon: 'kanban',
 			checkCallback: (checking) => {
 				const available = this.workspaceOffered();
 				if (!checking && available) {
@@ -12637,6 +12694,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-freeform',
 			name: this.globalT('commands.openFreeform'),
+			icon: 'workflow',
 			checkCallback: (checking) => {
 				const available = this.workspaceOffered();
 				if (!checking && available) {
@@ -12651,6 +12709,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-timeline',
 			name: this.globalT('commands.openTimeline'),
+			icon: 'chart-gantt',
 			checkCallback: (checking) => {
 				const available = this.workspaceOffered();
 				if (!checking && available) {
@@ -12664,6 +12723,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-beat-sheet',
 			name: this.globalT('commands.openBeatSheet'),
+			icon: 'sheet',
 			checkCallback: (checking) => {
 				const available = this.workspaceOffered();
 				if (!checking && available) {
@@ -12677,6 +12737,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-relationship-graph',
 			name: this.globalT('commands.openRelationshipGraph'),
+			icon: 'network',
 			checkCallback: (checking) => {
 				const available = this.workspaceOffered();
 				if (!checking && available) {
@@ -12690,6 +12751,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'open-scene-manuscript-graph',
 			name: this.globalT('commands.openSceneManuscriptGraph'),
+			icon: 'git-fork',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {
@@ -12710,6 +12772,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'migrate-member-notes',
 			name: this.globalT('commands.migrateMemberNotes'),
+			icon: 'file-up',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {
@@ -12732,6 +12795,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'split-manuscript-segment',
 			name: this.globalT('commands.splitManuscriptSegment'),
+			icon: 'scissors',
 			checkCallback: (checking) => {
 				const view = this.activeManuscriptView();
 				// Only offered where there is a caret to split at.
@@ -12766,16 +12830,19 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'manuscript-next-segment',
 			name: this.globalT('commands.manuscriptNextSegment'),
+			icon: 'chevrons-down',
 			checkCallback: inStream((view) => view.goToSegment(1)),
 		});
 		this.addCommand({
 			id: 'manuscript-previous-segment',
 			name: this.globalT('commands.manuscriptPreviousSegment'),
+			icon: 'chevrons-up',
 			checkCallback: inStream((view) => view.goToSegment(-1)),
 		});
 		this.addCommand({
 			id: 'manuscript-back-to-anchor',
 			name: this.globalT('commands.manuscriptBackToAnchor'),
+			icon: 'corner-up-left',
 			checkCallback: inStream((view) => view.goToAnchor()),
 		});
 		// The manuscript exported in the format the settings name: the whole
@@ -12784,11 +12851,13 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'export-manuscript',
 			name: this.globalT('commands.exportManuscript'),
+			icon: 'book-down',
 			checkCallback: inStream((view) => view.exportWholeManuscript()),
 		});
 		this.addCommand({
 			id: 'export-manuscript-note',
 			name: this.globalT('commands.exportManuscriptNote'),
+			icon: 'file-down',
 			checkCallback: inStream(
 				(view) => view.exportActiveSegment(),
 				(view) => view.activeSegment() !== null,
@@ -12797,6 +12866,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'copy-manuscript-note',
 			name: this.globalT('commands.copyManuscriptNote'),
+			icon: 'copy',
 			checkCallback: inStream(
 				(view) => view.copyActiveSegment(),
 				(view) => view.activeSegment() !== null,
@@ -12807,6 +12877,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'search-manuscript',
 			name: this.globalT('commands.searchManuscript'),
+			icon: 'search',
 			checkCallback: inStream((view) => {
 				view.openSearch(false);
 				return Promise.resolve();
@@ -12815,6 +12886,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'search-replace-manuscript',
 			name: this.globalT('commands.searchReplaceManuscript'),
+			icon: 'replace',
 			checkCallback: inStream(
 				(view) => {
 					view.openSearch(true);
@@ -12826,16 +12898,19 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'manuscript-insert-note-after',
 			name: this.globalT('commands.manuscriptInsertAfter'),
+			icon: 'file-plus',
 			checkCallback: inStream((view) => view.insertBesideActive('after')),
 		});
 		this.addCommand({
 			id: 'manuscript-insert-note-before',
 			name: this.globalT('commands.manuscriptInsertBefore'),
+			icon: 'file-plus',
 			checkCallback: inStream((view) => view.insertBesideActive('before')),
 		});
 		this.addCommand({
 			id: 'manuscript-stop-editing',
 			name: this.globalT('commands.manuscriptStopEditing'),
+			icon: 'pencil-off',
 			checkCallback: inStream(
 				(view) => view.stopEditing(),
 				(view) => view.isEditing(),
@@ -12844,6 +12919,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-manuscript-note-paths',
 			name: this.globalT('commands.toggleManuscriptPath'),
+			icon: 'folder-tree',
 			callback: () => {
 				void this.toggleManuscriptHeader('showManuscriptPath').catch(
 					(error: unknown) => {
@@ -12855,6 +12931,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-manuscript-order-numbers',
 			name: this.globalT('commands.toggleManuscriptSequence'),
+			icon: 'hash',
 			callback: () => {
 				void this.toggleManuscriptHeader('showManuscriptSequence').catch(
 					(error: unknown) => {
@@ -12866,6 +12943,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-manuscript-contents',
 			name: this.globalT('commands.toggleManuscriptContents'),
+			icon: 'table-of-contents',
 			callback: () => {
 				void this.toggleManuscriptContents().catch((error: unknown) => {
 					this.showError(error);
@@ -12885,6 +12963,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'toggle-typewriter-scrolling',
 			name: this.globalT('commands.toggleManuscriptTypewriter'),
+			icon: 'align-vertical-space-around',
 			checkCallback: (checking) => {
 				if (typewriterInStream(checking)) return true;
 				const path = this.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path;
@@ -12901,6 +12980,7 @@ export default class SnowflakeMethodPlugin
 			this.addCommand({
 				id: `set-focus-mode-${level}`,
 				name: this.globalT(`commands.setFocusMode.${level}`),
+				icon: level === 'off' ? 'scan' : 'focus',
 				checkCallback: (checking) => {
 					// Solo is the desktop's: a phone or tablet goes no deeper than deep.
 					const available =
@@ -12918,6 +12998,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'close-manuscript-stream',
 			name: this.globalT('commands.closeManuscriptStream'),
+			icon: 'x',
 			checkCallback: inStream(
 				async (view) => {
 					view.leaf.detach();
@@ -12929,6 +13010,7 @@ export default class SnowflakeMethodPlugin
 		this.addCommand({
 			id: 'repair-project',
 			name: this.globalT('commands.openHealthChecker'),
+			icon: 'shield-check',
 			checkCallback: (checking) => {
 				const available = this.settings.recentProjectPath !== null;
 				if (!checking && available) {

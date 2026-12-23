@@ -93,7 +93,7 @@ const IMMERSIVE_CLASS = 'snowflake-method-explorer-immersive';
  * too much like the immersive cover, which is also about what is shown; the
  * lit state says whether it is on, as it does on the three buttons beside it.
  */
-const TIDY_ICON = 'wand-sparkles';
+export const TIDY_ICON = 'wand-sparkles';
 /**
  * The immersive button's icon, after the reference's: three bars, the middle
  * one full and the outer two faint, which is what the cover draws over a
