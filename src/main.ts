@@ -611,6 +611,7 @@ import {
 	recordingRibbonFace,
 } from './ui/recording-face';
 import { recordingErrorText, recordingFileName, recordingNoticeKey } from './ui/recording-rows';
+import { drawerSideOf, makeWayForDrawer } from './ui/side-drawer';
 import { floatPolicy } from './ui/sticky-note-layout';
 import { MobileDiagnosticsModal } from './ui/mobile-diagnostics';
 import { relabelsHeader } from './ui/leaf-header';
@@ -5845,18 +5846,33 @@ export default class SnowflakeMethodPlugin
 		}
 	}
 
-	async openStatisticsView(): Promise<void> {
-		const existing = this.app.workspace.getLeavesOfType(
-			STATISTICS_VIEW_TYPE,
-		)[0];
+	/**
+	 * A side view opened or brought forward: on mobile, its drawer. A view
+	 * not yet made is made in the right drawer. A phone shows one drawer at a
+	 * time, so the other is closed and its slide allowed to end first, which
+	 * Obsidian's native interface needs when the view is asked for from a
+	 * menu in that other drawer ({@link makeWayForDrawer}).
+	 */
+	private async openSideView(type: string): Promise<void> {
+		const { workspace } = this.app;
+		const standing = workspace.getLeavesOfType(type)[0];
+		// A view standing on the page has no drawer to make way for.
+		const side = standing === undefined ? 'right' : drawerSideOf(workspace, standing);
+		if (side !== null) await makeWayForDrawer(workspace, side);
+		// Read again: the wait is long enough for a second press to have made the view.
+		const existing = workspace.getLeavesOfType(type)[0];
 		if (existing !== undefined) {
-			await this.app.workspace.revealLeaf(existing);
+			await workspace.revealLeaf(existing);
 			return;
 		}
-		const leaf = this.app.workspace.getRightLeaf(false);
+		const leaf = workspace.getRightLeaf(false);
 		if (leaf === null) return;
-		await leaf.setViewState({ type: STATISTICS_VIEW_TYPE, active: true });
-		await this.app.workspace.revealLeaf(leaf);
+		await leaf.setViewState({ type, active: true });
+		await workspace.revealLeaf(leaf);
+	}
+
+	async openStatisticsView(): Promise<void> {
+		await this.openSideView(STATISTICS_VIEW_TYPE);
 	}
 
 	/** The dashboard brought forward on the modification history, the statistics pane's fourth tab. */
@@ -6782,45 +6798,17 @@ export default class SnowflakeMethodPlugin
 	}
 
 	async openStickyNotesView(): Promise<void> {
-		const existing = this.app.workspace.getLeavesOfType(
-			STICKY_NOTES_VIEW_TYPE,
-		)[0];
-		if (existing !== undefined) {
-			await this.app.workspace.revealLeaf(existing);
-			return;
-		}
-		const leaf = this.app.workspace.getRightLeaf(false);
-		if (leaf === null) return;
-		await leaf.setViewState({ type: STICKY_NOTES_VIEW_TYPE, active: true });
-		await this.app.workspace.revealLeaf(leaf);
+		await this.openSideView(STICKY_NOTES_VIEW_TYPE);
 	}
 
 	/** The margin card sidebar, opened or brought forward; on mobile, the drawer. */
 	async openMarginCards(): Promise<void> {
-		const existing = this.app.workspace.getLeavesOfType(
-			MARGIN_CARDS_VIEW_TYPE,
-		)[0];
-		if (existing !== undefined) {
-			await this.app.workspace.revealLeaf(existing);
-			return;
-		}
-		const leaf = this.app.workspace.getRightLeaf(false);
-		if (leaf === null) return;
-		await leaf.setViewState({ type: MARGIN_CARDS_VIEW_TYPE, active: true });
-		await this.app.workspace.revealLeaf(leaf);
+		await this.openSideView(MARGIN_CARDS_VIEW_TYPE);
 	}
 
 	/** The contents sidebar, opened or brought forward; on mobile, the drawer. */
 	async openContents(): Promise<void> {
-		const existing = this.app.workspace.getLeavesOfType(CONTENTS_VIEW_TYPE)[0];
-		if (existing !== undefined) {
-			await this.app.workspace.revealLeaf(existing);
-			return;
-		}
-		const leaf = this.app.workspace.getRightLeaf(false);
-		if (leaf === null) return;
-		await leaf.setViewState({ type: CONTENTS_VIEW_TYPE, active: true });
-		await this.app.workspace.revealLeaf(leaf);
+		await this.openSideView(CONTENTS_VIEW_TYPE);
 	}
 
 	/** The one bridge every session panel renders through. */

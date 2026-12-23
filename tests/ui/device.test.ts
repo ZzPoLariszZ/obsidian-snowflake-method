@@ -8,6 +8,7 @@ import {
 	deviceClass,
 	isFoldableDevice,
 	isMobileDevice,
+	isNativePhoneBody,
 	isPhoneBody,
 	ribbonMissing,
 	statusBarShown,
@@ -84,14 +85,18 @@ describe('device class', () => {
 
 	it('finds the ribbon missing on a phone under the native interface, and nowhere else', () => {
 		document.body.className = 'is-phone has-native-chrome';
+		expect(isNativePhoneBody(document)).toBe(true);
 		expect(ribbonMissing(document)).toBe(true);
 		// A phone's own bar ends in the button that lists the ribbon's actions.
 		document.body.className = 'is-phone';
+		expect(isNativePhoneBody(document)).toBe(false);
 		expect(ribbonMissing(document)).toBe(false);
 		// A tablet draws its ribbon whatever draws its bars.
 		document.body.className = 'is-tablet has-native-chrome';
+		expect(isNativePhoneBody(document)).toBe(false);
 		expect(ribbonMissing(document)).toBe(false);
 		document.body.className = '';
+		expect(isNativePhoneBody(document)).toBe(false);
 		expect(ribbonMissing(document)).toBe(false);
 	});
 

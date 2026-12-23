@@ -41,15 +41,24 @@ export function isPhoneBody(doc: Document): boolean {
 }
 
 /**
+ * Whether a document is a phone's under Obsidian's native interface (1.16,
+ * on by default), read from the body as the stylesheet reads it. There the
+ * bars and the menus are the system's own, and each of the two sidebars is
+ * a page of its own that the system slides.
+ */
+export function isNativePhoneBody(doc: Document): boolean {
+	return isPhoneBody(doc) && doc.body.classList.contains('has-native-chrome');
+}
+
+/**
  * Whether a document is drawn with no ribbon and no button that opens one:
- * a phone under Obsidian's native interface (1.16, on by default), read
- * from the body as the stylesheet reads it. A phone never draws the ribbon
+ * a phone under Obsidian's native interface. A phone never draws the ribbon
  * itself; its bottom bar ends in a button that lists the ribbon's actions,
  * and the native bar that replaces that bar holds commands alone. A tablet
  * keeps its ribbon either way.
  */
 export function ribbonMissing(doc: Document): boolean {
-	return isPhoneBody(doc) && doc.body.classList.contains('has-native-chrome');
+	return isNativePhoneBody(doc);
 }
 
 /**
