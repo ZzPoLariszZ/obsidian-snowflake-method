@@ -21278,11 +21278,12 @@ body.theme-dark.snowflake-method-tint-snowflake-dark
 
 /* Within a reach, what the app derives on the body is derived again, by
    the app's own aliases for the grounds, lines and text it paints with, so
-   a code block, a table, a slider, an icon or a tab keeps its place against
-   the tint as it does against the theme's page. Code in the stream and in a
-   dressed note keeps the shade off the page those two already give it. The
-   buttons, fields and dropdowns follow below, by mode and, on a Mac, from
-   the borders as the app has them there. */
+   a code block, a table, a slider, a switch, a footnote's mark, an icon or
+   a tab keeps its place against the tint as it does against the theme's
+   page. Code in the stream and in a dressed note keeps the shade off the
+   page those two already give it. The buttons, fields and dropdowns follow
+   below, by mode and, on a Mac, from the borders as the app has them there,
+   and the stepper after them. */
 body.theme-light.snowflake-method-tint-typography-light
 	:is(
 		.workspace-leaf-content[data-type='snowflake-method-manuscript'],
@@ -21332,11 +21333,13 @@ body.theme-dark.snowflake-method-tint-snowflake-dark
 	--file-header-background: var(--background-primary);
 	--file-header-background-focused: var(--background-primary);
 	--flair-background: var(--interactive-normal);
+	--footnote-ref-background: var(--background-primary-alt);
 	--modal-background: var(--background-primary);
 	--prompt-background: var(--background-primary);
 	--setting-items-background: var(--background-primary-alt);
 	--suggestion-background: var(--background-primary);
 	--tab-background-active: var(--background-primary);
+	--toggle-background: var(--background-modifier-border-hover);
 
 	/* Lines. */
 	--bases-embed-border-color: var(--background-modifier-border);
@@ -21346,6 +21349,7 @@ body.theme-dark.snowflake-method-tint-snowflake-dark
 	--divider-color: var(--background-modifier-border);
 	--embed-block-shadow-hover: 0 0 0 1px var(--background-modifier-border),
 		inset 0 0 0 1px var(--background-modifier-border);
+	--footnote-ref-border-color: var(--background-modifier-border);
 	--hr-color: var(--background-modifier-border);
 	--metadata-border-color: var(--background-modifier-border);
 	--metadata-divider-color: var(--background-modifier-border);
@@ -21377,6 +21381,7 @@ body.theme-dark.snowflake-method-tint-snowflake-dark
 	--code-comment: var(--text-faint);
 	--code-punctuation: var(--text-muted);
 	--collapse-icon-color: var(--text-faint);
+	--footnote-ref-color: var(--text-muted);
 	--heading-formatting: var(--text-faint);
 	--icon-color: var(--text-muted);
 	--icon-color-hover: var(--text-muted);
@@ -21522,6 +21527,41 @@ body.mod-macos.theme-dark.snowflake-method-tint-snowflake-dark
 	) {
 	--interactive-normal: var(--background-modifier-border);
 	--interactive-hover: var(--background-modifier-border);
+}
+
+/* A stepper stands on a button's ground, the reach's own. On an iPhone or
+   iPad the app gives it a grey that shows the page through, whatever the
+   page, and that one is left as the app has it. */
+body:not(.is-ios).theme-light.snowflake-method-tint-typography-light
+	:is(
+		.workspace-leaf-content[data-type='snowflake-method-manuscript'],
+		.workspace-tab-header[data-type='snowflake-method-manuscript'],
+		.snowflake-method-note-dressed,
+		.snowflake-method-note-dressed-tab
+	),
+body:not(.is-ios).theme-dark.snowflake-method-tint-typography-dark
+	:is(
+		.workspace-leaf-content[data-type='snowflake-method-manuscript'],
+		.workspace-tab-header[data-type='snowflake-method-manuscript'],
+		.snowflake-method-note-dressed,
+		.snowflake-method-note-dressed-tab
+	),
+body:not(.is-ios).theme-light.snowflake-method-tint-snowflake-light
+	:is(
+		.workspace-leaf-content[data-type^='snowflake-method-'],
+		.workspace-tab-header[data-type^='snowflake-method-'],
+		.snowflake-method-dialog,
+		.snowflake-method-suggestions
+	),
+body:not(.is-ios).theme-dark.snowflake-method-tint-snowflake-dark
+	:is(
+		.workspace-leaf-content[data-type^='snowflake-method-'],
+		.workspace-tab-header[data-type^='snowflake-method-'],
+		.snowflake-method-dialog,
+		.snowflake-method-suggestions
+	) {
+	--stepper-background: var(--interactive-normal);
+	--stepper-background-hover: var(--interactive-hover);
 }
 
 /* == Diagnostics =========================================================== */

@@ -1060,6 +1060,23 @@ describe('styles.css', () => {
 		expect(scope).toContain('--snowflake-method-list-heading-color: var(--text-muted);');
 		expect(scope).toContain('body.mod-macos.theme-light.snowflake-method-tint-snowflake-light');
 		expect(scope).toContain('--interactive-normal: var(--background-modifier-border);');
+		// What Obsidian 1.16 began to derive on the body, where it reads the
+		// app's own page: a switch's ground and a footnote's mark, and a
+		// stepper's ground everywhere but on an iPhone or iPad, whose grey
+		// shows any page through and is left alone.
+		expect(scope).toContain('--toggle-background: var(--background-modifier-border-hover);');
+		expect(scope).toContain('--footnote-ref-background: var(--background-primary-alt);');
+		expect(scope).toContain('--footnote-ref-border-color: var(--background-modifier-border);');
+		expect(scope).toContain('--footnote-ref-color: var(--text-muted);');
+		for (const mode of ['light', 'dark']) {
+			for (const reach of ['typography', 'snowflake']) {
+				expect(scope).toContain(`body:not(.is-ios).theme-${mode}.snowflake-method-tint-${reach}-${mode}\n`);
+			}
+		}
+		const stepper = scope.slice(scope.indexOf('body:not(.is-ios)'));
+		expect(stepper).toContain('--stepper-background: var(--interactive-normal);');
+		expect(stepper).toContain('--stepper-background-hover: var(--interactive-hover);');
+		expect(scope.split('--stepper-background:').length - 1).toBe(1);
 		for (const mode of ['light', 'dark']) {
 			// A view in a sidebar paints the sidebar's ground the app leaves
 			// outside it, but never over a translucent window's glass, which
