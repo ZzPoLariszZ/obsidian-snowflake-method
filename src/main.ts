@@ -1832,6 +1832,7 @@ export default class SnowflakeMethodPlugin
 			display: this.globalT('stickyNotes.viewTitle'),
 			defaultMod: true,
 		});
+		this.registerIcons();
 		for (const action of this.ribbonActions()) {
 			const el = this.addLabelledRibbonIcon(action.icon, action.key, action.run);
 			// The workspace is not offered on a phone (workspaceOffered): the
@@ -1843,7 +1844,6 @@ export default class SnowflakeMethodPlugin
 		this.registerCommands();
 		this.registerFileMenu();
 		this.registerWritingCount();
-		addIcon(POMODORO_ICON, POMODORO_SVG);
 		this.registerWritingSessions();
 		this.registerScreenRecording();
 		this.settingTab = new SnowflakeSettingTab(this.app, this);
@@ -12055,6 +12055,19 @@ export default class SnowflakeMethodPlugin
 	}
 
 	/**
+	 * The icons the plugin draws itself, registered at load, before anything
+	 * wears one. A command wears each of them too, and a command stands on a
+	 * phone's bars whether or not the tools that share its icon are running.
+	 * The explorer's tools start once the layout is ready, and not at all
+	 * while their scope is off: an icon registered with them would leave its
+	 * command a blank button.
+	 */
+	private registerIcons(): void {
+		addIcon(POMODORO_ICON, POMODORO_SVG);
+		addIcon(IMMERSIVE_ICON, IMMERSIVE_ICON_SVG);
+	}
+
+	/**
 	 * Every command carries an icon. A phone's navigation bar and its editing
 	 * toolbar draw a command by the icon alone, and the app puts a question
 	 * mark on one that has none. Under the native interface a phone draws no
@@ -13319,7 +13332,6 @@ export default class SnowflakeMethodPlugin
 	 */
 	private startExplorer(): void {
 		if (this.explorer !== null || this.settings.explorerScope === 'off') return;
-		addIcon(IMMERSIVE_ICON, IMMERSIVE_ICON_SVG);
 		const life = new Component();
 		const explorer = new ExplorerEnhancer({
 			app: this.app,

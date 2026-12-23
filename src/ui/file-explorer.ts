@@ -102,7 +102,8 @@ export const TIDY_ICON = 'wand-sparkles';
 /**
  * The immersive button's icon, after the reference's: three bars, the middle
  * one full and the outer two faint, which is what the cover draws over a
- * row. The host registers it with `addIcon` before any explorer is dressed.
+ * row. The host registers it with `addIcon` at load, whether or not an
+ * explorer is dressed: the command that toggles the cover wears it too.
  */
 export const IMMERSIVE_ICON = 'snowflake-method-immersive';
 export const IMMERSIVE_ICON_SVG = [

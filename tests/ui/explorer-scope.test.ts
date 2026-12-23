@@ -19,7 +19,6 @@ vi.mock('obsidian', async (importOriginal) => {
 	return {
 		...runtime,
 		Component,
-		addIcon: (): void => undefined,
 		Plugin: class {},
 		ItemView: class {},
 		FuzzySuggestModal: class extends runtime.Modal {},

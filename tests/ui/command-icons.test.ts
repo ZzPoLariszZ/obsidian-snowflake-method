@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
-// The real plugin registers its commands; nothing of Obsidian's is
-// reached beyond what the module needs to load.
+/** The icons the plugin registered as its own, by id, in order. */
+const own = vi.hoisted(() => ({ icons: [] as string[] }));
+
+// The real plugin registers its commands and its own icons; nothing of
+// Obsidian's is reached beyond what the module needs to load.
 vi.mock('obsidian', async (importOriginal) => {
 	const runtime = await importOriginal<typeof import('../helpers/obsidian-runtime')>();
 	return {
 		...runtime,
+		addIcon: (id: string): void => {
+			own.icons.push(id);
+		},
 		Plugin: class {},
 		ItemView: class {},
 		MarkdownView: class {},
@@ -35,6 +41,16 @@ function registeredCommands(): Map<string, Registered> {
 	});
 	plugin.registerCommands();
 	return commands;
+}
+
+/** The icons of its own that the plugin registers at load, with nothing else of it started. */
+function registeredIcons(): string[] {
+	own.icons.length = 0;
+	const plugin = Object.create(SnowflakeMethodPlugin.prototype) as {
+		registerIcons(): void;
+	};
+	plugin.registerIcons();
+	return [...own.icons];
 }
 
 /**
@@ -79,5 +95,18 @@ describe("the commands' icons", () => {
 		expect(commands.get('toggle-explorer-arrange')?.icon).toBe('arrow-down-up');
 		expect(commands.get('toggle-explorer-counts')?.icon).toBe('binary');
 		expect(commands.get('toggle-explorer-immersive')?.icon).toBe('snowflake-method-immersive');
+	});
+
+	it("registers at load every icon of the plugin's own that a command wears", () => {
+		// Nothing of the plugin is started here, the explorer's tools least of
+		// all. The immersive icon was once theirs to register: they start
+		// after the layout and not at all while their scope is off, and its
+		// command stood on a phone's bar as a blank button.
+		const registered = registeredIcons();
+		const worn = [...registeredCommands().values()]
+			.map((command) => command.icon ?? '')
+			.filter((icon) => icon.startsWith('snowflake-method-'));
+		expect([...new Set(worn)].sort()).toEqual(['snowflake-method-immersive', 'snowflake-method-pomodoro']);
+		for (const icon of worn) expect(registered).toContain(icon);
 	});
 });
