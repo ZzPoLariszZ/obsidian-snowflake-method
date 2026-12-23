@@ -1490,6 +1490,52 @@ describe('styles.css', () => {
 		expect(declarations('.nav-files-container .tree-item[data-snowflake-method-drop]::after')).toContain('pointer-events: none');
 	});
 
+	/**
+	 * A phone or a tablet draws the explorer's buttons in a drawer, which
+	 * sizes a fade and the list's room for one line of them. Up to Obsidian
+	 * 1.15 the app's own line stands there and the plugin's four take a
+	 * second, so each measure grows by a line. From 1.16 the app keeps its own
+	 * in a menu, marks the header for it and draws neither fade nor room, so
+	 * the four bring both for the one line they are: the room on the list
+	 * itself, which is what scrolls there, never on the box around it.
+	 */
+	it('sizes the drawer around the explorer’s tools for the lines of buttons it holds', () => {
+		const explorer = section('File explorer');
+		const head = '.nav-header.snowflake-method-explorer-with-buttons';
+		const bare = '.nav-header.mod-no-buttons.snowflake-method-explorer-with-buttons';
+		// Two lines, under the app's own.
+		expect(
+			declarations(`.is-mobile.is-floating-nav .workspace-drawer ${head}:not(.mod-no-buttons) > .nav-buttons-container::after`),
+		).toContain('height: calc(72px + var(--touch-size-m) + var(--size-4-2))');
+		expect(
+			declarations(`.is-mobile.is-floating-nav.is-phone .workspace-drawer ${head}:not(.mod-no-buttons) > .nav-buttons-container::after`),
+		).toContain('height: calc(120px + var(--touch-size-m) + var(--size-4-2))');
+		expect(
+			declarations(`.is-mobile.is-floating-nav.is-phone .workspace-drawer .workspace-leaf-content ${head}:not(.mod-no-buttons) ~ div:last-child`),
+		).toContain('padding-bottom: calc(96px + var(--touch-size-m) + var(--size-4-2))');
+		// No rule sizes for two lines without first asking whose line the other is.
+		expect(explorer).not.toMatch(/explorer-with-buttons\s*(?:>|~)[^{]*\{[^}]*var\(--touch-size-m\)/u);
+		// One line: the app's own fade, which it no longer draws for a header
+		// whose buttons are in the menu.
+		const fade = declarations(`.is-mobile.is-floating-nav .workspace-drawer ${bare} > .nav-buttons-container::after`);
+		expect(fade).toContain("content: ''");
+		expect(fade).toContain('position: absolute');
+		expect(fade).toContain('inset: 0');
+		expect(fade).toContain('width: calc(100% - var(--size-4-6))');
+		expect(fade).toContain('height: 72px');
+		expect(fade).toContain('background: linear-gradient(to bottom, var(--mobile-sidebar-background) 30%, transparent)');
+		expect(fade).toContain('pointer-events: none');
+		// The fade over the row on a phone, the app's own for one line.
+		const foot = declarations(`.is-mobile.is-floating-nav.is-phone .workspace-drawer ${bare} > .nav-buttons-container::after`);
+		expect(foot).toContain('top: auto');
+		expect(foot).toContain('height: 120px');
+		expect(foot).toContain('background: linear-gradient(to top, var(--mobile-sidebar-background) 30%, transparent)');
+		// The list's room, on the list.
+		const list = `${bare} ~ .view-content > .nav-files-container`;
+		expect(declarations(`.is-mobile.is-phone .workspace-drawer .workspace-leaf-content ${list}`)).toContain('padding-bottom: 96px');
+		expect(explorer).not.toMatch(/mod-no-buttons[^{}]*~\s*\.view-content\s*\{/u);
+	});
+
 	it('leaves the theme its say', () => {
 		expect(styles.includes('!important')).toBe(false);
 	});
