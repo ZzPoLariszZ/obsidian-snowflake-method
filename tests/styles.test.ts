@@ -1514,12 +1514,16 @@ describe('styles.css', () => {
 	 * second, so each measure grows by a line. From 1.16 the app keeps its own
 	 * in a menu, marks the header for it and draws neither fade nor room, so
 	 * the four bring both for the one line they are: the room on the list
-	 * itself, which is what scrolls there, never on the box around it.
+	 * itself, which is what scrolls there, never on the box around it. Under
+	 * the app's native toolbar the row stands clear of the strip the app keeps
+	 * for it, the fade reaches on to the drawer's foot, and the list keeps the
+	 * keyboard's room where that is the larger.
 	 */
 	it('sizes the drawer around the explorer’s tools for the lines of buttons it holds', () => {
 		const explorer = section('File explorer');
 		const head = '.nav-header.snowflake-method-explorer-with-buttons';
 		const bare = '.nav-header.mod-no-buttons.snowflake-method-explorer-with-buttons';
+		const flat = (css: string): string => css.replace(/\s+/gu, ' ');
 		// Two lines, under the app's own.
 		expect(
 			declarations(`.is-mobile.is-floating-nav .workspace-drawer ${head}:not(.mod-no-buttons) > .nav-buttons-container::after`),
@@ -1542,14 +1546,37 @@ describe('styles.css', () => {
 		expect(fade).toContain('height: 72px');
 		expect(fade).toContain('background: linear-gradient(to bottom, var(--mobile-sidebar-background) 30%, transparent)');
 		expect(fade).toContain('pointer-events: none');
-		// The fade over the row on a phone, the app's own for one line.
-		const foot = declarations(`.is-mobile.is-floating-nav.is-phone .workspace-drawer ${bare} > .nav-buttons-container::after`);
+		// The row's lift: nothing where the app draws its own bars, and the
+		// height of the strip under the native toolbar where it does not.
+		const lift = 'var(--snowflake-method-explorer-lift, 0px)';
+		const strip = '--snowflake-method-explorer-lift: calc(var(--native-toolbar-clearance, 76px) + var(--size-4-2))';
+		expect(declarations('body.is-sidebar-web-view.has-native-chrome.is-phone:not(.is-android) .workspace-drawer')).toContain(strip);
+		expect(declarations('body.has-native-chrome.is-phone .workspace-drawer.is-docking')).toContain(strip);
+		expect(
+			declarations('body.is-sidebar-web-view.has-native-chrome.is-phone.is-android .workspace-drawer.has-native-bottom-bar'),
+		).toContain('--snowflake-method-explorer-lift: calc(var(--safe-area-inset-bottom) + 72px + var(--size-4-2))');
+		expect(declarations(`.is-phone .workspace-drawer ${bare} > .nav-buttons-container`)).toContain(`bottom: ${lift}`);
+		const foot = flat(declarations(`.is-mobile.is-floating-nav.is-phone .workspace-drawer ${bare} > .nav-buttons-container::after`));
 		expect(foot).toContain('top: auto');
-		expect(foot).toContain('height: 120px');
-		expect(foot).toContain('background: linear-gradient(to top, var(--mobile-sidebar-background) 30%, transparent)');
+		expect(foot).toContain(`bottom: calc(0px - ${lift})`);
+		expect(foot).toContain(`height: calc(120px + ${lift})`);
+		// Thirty in a hundred of the app's 120 pixels, kept as a length so the
+		// lift can be added to it.
+		expect(foot).toContain(`linear-gradient( to top, var(--mobile-sidebar-background) calc(36px + ${lift}), transparent )`);
 		// The list's room, on the list.
 		const list = `${bare} ~ .view-content > .nav-files-container`;
-		expect(declarations(`.is-mobile.is-phone .workspace-drawer .workspace-leaf-content ${list}`)).toContain('padding-bottom: 96px');
+		expect(declarations(`.is-mobile.is-phone .workspace-drawer .workspace-leaf-content ${list}`)).toContain(
+			`padding-bottom: calc(96px + ${lift})`,
+		);
+		expect(
+			flat(
+				declarations(
+					`body.is-sidebar-web-view.has-native-chrome.is-phone:not(.is-android) .workspace-drawer .workspace-leaf-content ${list}`,
+				),
+			),
+		).toContain(
+			`padding-bottom: max( calc(96px + ${lift}), calc(var(--keyboard-height, 0px) + var(--mobile-toolbar-height, 0px) + var(--autoscroll-padding, 0px)) )`,
+		);
 		expect(explorer).not.toMatch(/mod-no-buttons[^{}]*~\s*\.view-content\s*\{/u);
 	});
 

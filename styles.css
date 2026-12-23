@@ -20716,14 +20716,36 @@ body.is-mobile .snowflake-method-corkboard-picture > .clickable-icon {
 	pointer-events: none;
 }
 
-/* The fade over the row on a phone, the app's own for one line. */
+/* On a phone the app's native toolbar, where it is on, lies over the drawer's foot, and the app fades away whatever stands under it. The row stands clear of it, as far up as the strip the app keeps under the toolbar, which it measures one way on an iPhone or a folded-out phone and another on an Android phone. */
+body.is-sidebar-web-view.has-native-chrome.is-phone:not(.is-android) .workspace-drawer,
+body.has-native-chrome.is-phone .workspace-drawer.is-docking {
+	--snowflake-method-explorer-lift: calc(var(--native-toolbar-clearance, 76px) + var(--size-4-2));
+}
+
+body.is-sidebar-web-view.has-native-chrome.is-phone.is-android .workspace-drawer.has-native-bottom-bar {
+	--snowflake-method-explorer-lift: calc(var(--safe-area-inset-bottom) + 72px + var(--size-4-2));
+}
+
+.is-phone
+	.workspace-drawer
+	.nav-header.mod-no-buttons.snowflake-method-explorer-with-buttons
+	> .nav-buttons-container {
+	bottom: var(--snowflake-method-explorer-lift, 0px);
+}
+
+/* The fade over the row on a phone, the app's own for one line. Under a lifted row it reaches on down to the drawer's foot, so the list does not come back into sight below the row. */
 .is-mobile.is-floating-nav.is-phone
 	.workspace-drawer
 	.nav-header.mod-no-buttons.snowflake-method-explorer-with-buttons
 	> .nav-buttons-container::after {
 	top: auto;
-	height: 120px;
-	background: linear-gradient(to top, var(--mobile-sidebar-background) 30%, transparent);
+	bottom: calc(0px - var(--snowflake-method-explorer-lift, 0px));
+	height: calc(120px + var(--snowflake-method-explorer-lift, 0px));
+	background: linear-gradient(
+		to top,
+		var(--mobile-sidebar-background) calc(36px + var(--snowflake-method-explorer-lift, 0px)),
+		transparent
+	);
 }
 
 /* The room goes to the list itself: from 1.16 the list stands inside the view's content, which does not scroll, and room given to that box would only cut the list short. */
@@ -20733,7 +20755,20 @@ body.is-mobile .snowflake-method-corkboard-picture > .clickable-icon {
 	.nav-header.mod-no-buttons.snowflake-method-explorer-with-buttons
 	~ .view-content
 	> .nav-files-container {
-	padding-bottom: 96px;
+	padding-bottom: calc(96px + var(--snowflake-method-explorer-lift, 0px));
+}
+
+/* Under the native toolbar an iPhone's drawer is a page of its own, which a keyboard does not shorten: the app gives the list the keyboard's height as room instead, so a name being typed stays in sight, and that room is kept where it is the larger. */
+body.is-sidebar-web-view.has-native-chrome.is-phone:not(.is-android)
+	.workspace-drawer
+	.workspace-leaf-content
+	.nav-header.mod-no-buttons.snowflake-method-explorer-with-buttons
+	~ .view-content
+	> .nav-files-container {
+	padding-bottom: max(
+		calc(96px + var(--snowflake-method-explorer-lift, 0px)),
+		calc(var(--keyboard-height, 0px) + var(--mobile-toolbar-height, 0px) + var(--autoscroll-padding, 0px))
+	);
 }
 
 /* The buttons show their state the way the explorer's own auto-reveal button does. Arrange mode and immersive mode take turns, and whichever is off while the other is on steps back, still clickable: a press says which mode is in the way. */
