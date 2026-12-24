@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-snowflake-method",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Plan and write a novel with the ten-step Snowflake Method, in any of eight languages. Build characters, scenes and worlds, lay out the story on boards and timelines, and draft it as one continuous manuscript.",
 	"main": "main.js",
 	"type": "module",
