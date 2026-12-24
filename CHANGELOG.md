@@ -8,6 +8,28 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1]
+
+### Added
+
+- **Shortcuts in a phone's file explorer.** With **Native interface** on, Obsidian 1.16 shows no ribbon on a phone. The plugin's buttons in the file explorer now start with a snowflake there. Tap it for **Open dashboard**, **Open manuscript stream** or **New sticky note**. **Add these to the bottom bar** adds the three to the bar at the bottom of the screen, after the buttons already there. Those that don't fit are listed under the bar's last button. The entry goes away once the bar holds all three. On a folding iPhone, Obsidian doesn't let you change that bar, so the entry isn't offered. The snowflake is hidden while **Enhancement scope** is **Off**.
+
+### Changed
+
+- Every command now has an icon. Nearly all had none, so on a phone they showed as question marks on the bottom bar and on the toolbar above the keyboard.
+- With words selected in the manuscript stream, **Copy** now comes first in the right-click menu. It used to come at the end.
+
+### Fixed
+
+- On Obsidian 1.16, the file explorer enhancement works in full again. Obsidian changed its file explorer in that version, and the plugin could no longer find the rows. The immersive mode and word count buttons were missing, no word counts showed, and numbering prefixes weren't hidden.
+- On Obsidian 1.16, the manuscript stream's right-click menu starts with the plugin's entries again. That version adds Obsidian's own entries to the menu, from **Open in new tab** to **Delete file**. They came first and pushed the plugin's to the end. Now they come after.
+- On a phone with Obsidian 1.16, the file explorer's list now runs down to the plugin's buttons at its foot and fades out there. Before, it stopped short of them with a hard edge.
+- With Obsidian 1.16's **Native interface** on, the plugin's buttons in a phone's file explorer now stand above Obsidian's toolbar at the foot of the sidebar. Before, they were drawn behind it, where a tap couldn't reach them.
+- On Obsidian 1.16, an off switch and a footnote mark now take a shade of your background color while **Background scope** is **Typography scope** or **Snowflake interface**. Before, they kept the theme's own gray.
+- On a phone or a tablet, the toolbar of a project note now starts with the writing count and the writing session, as the manuscript stream's does. Before, they stood at its far end, off the screen on a phone until you swiped along the bar. **Selection actions** now stands beside them.
+- On a folding iPhone with Obsidian 1.16, **New sticky note** made the note and showed nothing while the phone was unfolded. The plugin took the wide screen for a tablet's and floated the note, and a phone hides floating notes. The note now opens in the sticky notes sidebar, as on any phone.
+- Pressing Escape in the dashboard, the manuscript stream or the visualization workspace no longer jumps to the last note you edited. It did right after the view opened, and when the key closed the stream's **Typography** panel. In full screen, that Escape now leaves full screen instead.
+
 ## [1.0.0]
 
 ### Added
@@ -877,6 +899,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 本文件记录本项目的所有重要变更。
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/spec/v2.0.0.html)。
+
+## [1.0.1]
+
+### 新增
+
+- **手机文件列表里的快捷入口。** 开启**原生界面**后，Obsidian 1.16 在手机上不显示功能区。这时，插件在文件列表里的那排按钮以一个雪花按钮开头。点它可以选择**打开工作台**、**打开正文流**或**新建便签**。**添加到底部导航栏**会把这三项加到屏幕底部的导航栏上，排在已有的按钮后面。放不下的会列在导航栏最后一个按钮里。三项都在导航栏上之后，这一项就不再出现。折叠屏 iPhone 上的导航栏不能自行调整，所以那里不提供这一项。**增强范围**为**关闭**时，雪花按钮不显示。
+
+### 变更
+
+- 每条命令现在都有图标。以前绝大多数命令没有图标，在手机上放到底部导航栏或键盘上方的工具栏里，就只显示一个问号。
+- 在正文流里选中文字后，**复制**现在排在右键菜单的第一项。以前它排在最后。
+
+### 修复
+
+- 在 Obsidian 1.16 上，文件列表增强恢复正常。Obsidian 在这一版改动了文件列表，插件因此找不到列表里的各行。沉浸模式和字数两个按钮不见了，字数不显示，编号前缀也没有隐藏。
+- 在 Obsidian 1.16 上，正文流的右键菜单重新以插件的选项开头。这一版把 Obsidian 自己的选项也加进了这个菜单，从**在新标签页中打开**到**删除文件**。以前它们排在最前面，把插件的选项挤到了末尾。现在它们排在后面。
+- 在装有 Obsidian 1.16 的手机上，文件列表现在一直排到底部插件的按钮处，并在那里渐渐隐去。以前它还没到按钮就被齐齐截断了。
+- 开启 Obsidian 1.16 的**原生界面**后，手机文件列表里插件的按钮现在位于侧边栏底部 Obsidian 工具栏的上方。以前它们被挡在工具栏后面，点不到。
+- 在 Obsidian 1.16 上，**背景范围**为**排版范围**或**雪花界面**时，关闭状态的开关和脚注标记现在会换成与背景颜色相配的深浅。以前它们仍是主题自己的灰色。
+- 在手机和平板上，项目笔记的工具栏现在和正文流的一样，以字数和写作时段开头。以前它们排在工具栏末尾，在手机上要把工具栏划到头才看得到。**选中文字操作**现在也在它们旁边。
+- 在装有 Obsidian 1.16 的折叠屏 iPhone 上，屏幕展开时，**新建便签**会建好便签，却什么都不显示。插件把展开后的宽屏当成了平板，让便签浮动，而手机上不显示浮动便签。现在和其他手机一样，便签会在便签侧边栏中打开。
+- 在工作台、正文流或可视化工作区里按 Escape，不再跳到最近编辑的笔记。以前，刚打开视图时，或者这一下 Escape 关掉了正文流的**排版**面板时，就会跳走。全屏时，这样的 Escape 现在会退出全屏。
 
 ## [1.0.0]
 
