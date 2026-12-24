@@ -68,6 +68,7 @@ function workspaceView() {
 		layoutReady: true,
 		requestSaveLayout: vi.fn(),
 		onLayoutReady: vi.fn((_callback: () => unknown) => undefined),
+		containerEl: { doc: {} },
 	};
 	const loadDashboardModel = vi.fn((path: string) => Promise.resolve({
 		path, projectId: path, title: path, locale: 'en',

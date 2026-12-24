@@ -52,7 +52,7 @@ const sidebar = (): {
 	const contentEl = document.body.createDiv();
 	const view = Object.create(SnowflakeContentsView.prototype) as SnowflakeContentsView;
 	Object.assign(view, {
-		app: {},
+		app: { workspace: { containerEl: { doc: document } } },
 		leaf: {},
 		containerEl: contentEl,
 		contentEl,
@@ -235,6 +235,7 @@ describe('the contents sidebar', () => {
 			fingerprint: () => 'en|Demo',
 		});
 		Object.assign(view, {
+			app: { workspace: { containerEl: { doc: document } } },
 			leaf: {},
 			containerEl: contentEl,
 			contentEl,
@@ -321,7 +322,7 @@ const inLeaf = (): {
 	const view = Object.create(SnowflakeContentsView.prototype) as SnowflakeContentsView;
 	const tab = { title: 'en:contents.viewTitle', updates: 0 };
 	Object.assign(view, {
-		app: {},
+		app: { workspace: { containerEl: { doc: document } } },
 		leaf: {
 			updateHeader: () => {
 				tab.updates += 1;

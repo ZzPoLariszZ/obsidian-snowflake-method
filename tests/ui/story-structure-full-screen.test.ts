@@ -61,9 +61,15 @@ function mount(sides: { left: boolean; right: boolean } = { left: false, right: 
 		return handle;
 	});
 	const listeners = new Map<string, Set<() => void>>();
+	const page = new EventTarget();
+	let inFront = false;
 	const workspace = {
 		layoutReady: true,
 		requestSaveLayout: vi.fn(),
+		// The page the view hears an Escape struck outside it on: one a
+		// fixture, so that none hears another's.
+		containerEl: { doc: page },
+		getActiveViewOfType: () => (inFront ? view : null),
 		leftSplit: sidebar(sides.left),
 		rightSplit: sidebar(sides.right),
 		on: vi.fn((name: string, listener: () => void) => {
@@ -113,7 +119,11 @@ function mount(sides: { left: boolean; right: boolean } = { left: false, right: 
 	const root = container.createDiv({ cls: 'view-content' });
 	Object.assign(view, { contentEl: root, containerEl: container, updateHeader: vi.fn() });
 	return {
-		view, root, container, group, handle, workspace,
+		view, root, container, group, handle, workspace, page,
+		/** Puts the view in front of the workspace, or another one. */
+		front: (on: boolean): void => {
+			inFront = on;
+		},
 		controls: (): CorkboardControls => {
 			if (controls === null) throw new Error('No board was drawn.');
 			return controls;
@@ -191,6 +201,34 @@ describe('full screen in the visualization workspace', () => {
 		const later = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
 		fixture.root.dispatchEvent(later);
 		expect(later.defaultPrevented).toBe(false);
+	});
+
+	// A press on a board's bare ground leaves the focus on the page, and
+	// the view's root hears nothing of the key struck next.
+	it('leaves full screen on an Escape struck with nothing in the view holding the focus, while the view is the one in front', async () => {
+		const fixture = mount();
+		await open(fixture);
+		const control = fixture.controls().fullScreen!;
+		control.toggle();
+		const strike = (): KeyboardEvent => {
+			const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+			fixture.page.dispatchEvent(event);
+			return event;
+		};
+		// Another view in front: the page's Escape is not this view's.
+		expect(strike().defaultPrevented).toBe(false);
+		expect(control.active()).toBe(true);
+		fixture.front(true);
+		// One something answered already is left alone.
+		const answered = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+		answered.preventDefault();
+		fixture.page.dispatchEvent(answered);
+		expect(control.active()).toBe(true);
+		const plain = strike();
+		expect(control.active()).toBe(false);
+		expect(plain.defaultPrevented).toBe(true);
+		// Outside full screen the key is left alone.
+		expect(strike().defaultPrevented).toBe(false);
 	});
 
 	it('hands the window back when the tab leaves the screen, and marks the group the tab moved to while it stays shown', async () => {

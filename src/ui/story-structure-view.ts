@@ -28,7 +28,7 @@ import type {
 	CorkboardHandle,
 	RenderCorkboard,
 } from './corkboard-bridge';
-import { keepEscapeInView } from './escape-key';
+import { keepEscapeInView, pageEscapeIsViews } from './escape-key';
 import { FilterPanel } from './filter-panel';
 import type {
 	FreeformBridge,
@@ -375,14 +375,20 @@ export class SnowflakeStoryStructureView extends ItemView implements RelabelsHea
 		this.opened = true;
 		this.contentEl.addClass('snowflake-method-story-structure');
 		keepEscapeInView(this);
-		// Escape leaves full screen, unless something inside the view answered
-		// it first or a box of words holds the keys, whose Escape is its own.
-		this.registerDomEvent(this.containerEl, 'keydown', (event) => {
+		// Escape leaves full screen, unless something answered it first or a
+		// box of words holds the keys, whose Escape is its own.
+		const leaveFullScreen = (event: KeyboardEvent): void => {
 			if (event.key !== 'Escape' || !this.fullScreen || event.defaultPrevented || event.isComposing) return;
 			const target = event.target as { isContentEditable?: boolean; matches?: (selector: string) => boolean } | null;
 			if (target !== null && (target.isContentEditable === true || target.matches?.('input, textarea, select') === true)) return;
 			event.preventDefault();
 			this.setFullScreen(false);
+		};
+		this.registerDomEvent(this.containerEl, 'keydown', leaveFullScreen);
+		// One struck with nothing in the view holding the focus, as after a
+		// press on the board's bare ground, is heard on the page and not here.
+		this.registerDomEvent(this.app.workspace.containerEl.doc, 'keydown', (event) => {
+			if (pageEscapeIsViews(this, event)) leaveFullScreen(event);
 		});
 		this.registerDomEvent(this.contentEl, 'pointerdown', () => this.activateProjectContext());
 		this.registerDomEvent(this.contentEl, 'focusin', () => this.activateProjectContext());

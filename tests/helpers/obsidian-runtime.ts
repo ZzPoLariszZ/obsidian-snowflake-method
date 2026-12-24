@@ -62,6 +62,21 @@ export const Platform = {
 	isMobileApp: false,
 	isDesktopApp: true,
 };
+/**
+ * The version the fake app answers as, the newest the plugin is checked on.
+ * A test of an older app's own behaviour sets it and puts it back.
+ */
+export const fakeAppVersion = { is: '1.16.2' };
+/** As the app's own: whether the app is at least the version asked for. */
+export function requireApiVersion(version: string): boolean {
+	const asked = version.split('.').map(Number);
+	const held = fakeAppVersion.is.split('.').map(Number);
+	for (let i = 0; i < Math.max(asked.length, held.length); i += 1) {
+		const gap = (held[i] ?? 0) - (asked[i] ?? 0);
+		if (gap !== 0) return gap > 0;
+	}
+	return true;
+}
 /** The app's reading of the modifier: Ctrl here, as off a Mac. */
 export const Keymap = {
 	isModEvent: (event?: { ctrlKey?: boolean; metaKey?: boolean } | null): 'tab' | false =>

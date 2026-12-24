@@ -59,7 +59,7 @@ const sidebar = (): {
 	const contentEl = document.body.createDiv();
 	const view = Object.create(SnowflakeMarginCardsView.prototype) as SnowflakeMarginCardsView;
 	Object.assign(view, {
-		app: {},
+		app: { workspace: { containerEl: { doc: document } } },
 		leaf: {},
 		containerEl: contentEl,
 		contentEl,

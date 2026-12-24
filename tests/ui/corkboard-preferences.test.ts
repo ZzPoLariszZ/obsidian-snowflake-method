@@ -54,7 +54,7 @@ function preferenceStore(initial: Record<string, unknown> = {}) {
 }
 
 function workspaceView(store: ReturnType<typeof preferenceStore>) {
-	const workspace = { layoutReady: true, requestSaveLayout: vi.fn() };
+	const workspace = { layoutReady: true, requestSaveLayout: vi.fn(), containerEl: { doc: {} } };
 	const loadDashboardModel = vi.fn((path: string) => Promise.resolve({
 		path, projectId: path === firstProject ? firstProjectId : secondProjectId, title: path, locale: 'en',
 	} as ProjectDashboardModel));

@@ -15,7 +15,7 @@
  */
 import type { Workspace, WorkspaceLeaf } from 'obsidian';
 
-import { isNativePhoneBody } from './device';
+import { isMobileDevice, isNativePhoneBody } from './device';
 
 /** The two drawers a phone slides over its page. */
 export type DrawerSide = 'left' | 'right';
@@ -32,6 +32,24 @@ export function drawerSideOf(workspace: Workspace, leaf: WorkspaceLeaf): DrawerS
 	if (root === workspace.leftSplit) return 'left';
 	if (root === workspace.rightSplit) return 'right';
 	return null;
+}
+
+/**
+ * Whether a drawer stands open over the page, neither pinned nor docked
+ * beside it. That is the drawer Obsidian's own Escape closes (1.16) before
+ * the key does anything else. A sidebar that stands beside the page is no
+ * such drawer, on a tablet that pins one or on a folding phone that docks
+ * it, and a desktop has none at all.
+ */
+export function drawerStandsOver(workspace: Workspace): boolean {
+	if (!isMobileDevice()) return false;
+	return [workspace.leftSplit, workspace.rightSplit].some((split) => {
+		if (split.collapsed) return false;
+		// The drawer's element is the app's own and not in its public typings.
+		const el = (split as { containerEl?: HTMLElement }).containerEl;
+		if (el === undefined) return false;
+		return !el.classList.contains('is-pinned') && !el.classList.contains('is-docking');
+	});
 }
 
 /**

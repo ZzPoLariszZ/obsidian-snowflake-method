@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Workspace, WorkspaceLeaf } from 'obsidian';
+import { Platform, type Workspace, type WorkspaceLeaf } from 'obsidian';
 
-import { DRAWER_CLOSE_LIMIT_MS, drawerSideOf, makeWayForDrawer } from '../../src/ui/side-drawer';
+import { DRAWER_CLOSE_LIMIT_MS, drawerSideOf, drawerStandsOver, makeWayForDrawer } from '../../src/ui/side-drawer';
 import { installObsidianDom } from '../helpers/obsidian-dom';
 
 installObsidianDom(window);
@@ -152,5 +152,43 @@ describe('the drawer a leaf stands in', () => {
 		expect(drawerSideOf(workspace, leafIn(left))).toBe('left');
 		expect(drawerSideOf(workspace, leafIn(right))).toBe('right');
 		expect(drawerSideOf(workspace, leafIn({}))).toBeNull();
+	});
+});
+
+describe('a drawer standing over the page', () => {
+	afterEach(() => {
+		Platform.isMobile = false;
+		document.body.empty();
+	});
+
+	/** A drawer dressed as the app dresses one that stands beside the page. */
+	const dressed = (...classes: string[]): FakeDrawer => {
+		const made = drawer({ open: true });
+		made.containerEl?.addClass(...classes);
+		return made;
+	};
+	const shut = (): FakeDrawer => drawer({ open: false });
+
+	it('is an open drawer on a phone or tablet, on either side', () => {
+		Platform.isMobile = true;
+		expect(drawerStandsOver(workspaceWith(drawer({ open: true }), shut()))).toBe(true);
+		expect(drawerStandsOver(workspaceWith(shut(), drawer({ open: true })))).toBe(true);
+		expect(drawerStandsOver(workspaceWith(shut(), shut()))).toBe(false);
+	});
+
+	it('is not a sidebar that stands beside the page, pinned on a tablet or docked on a folding phone', () => {
+		Platform.isMobile = true;
+		for (const classes of [['is-pinned'], ['is-docking'], ['is-docking', 'is-pinned']]) {
+			expect(drawerStandsOver(workspaceWith(dressed(...classes), shut())), classes.join(' ')).toBe(false);
+			expect(drawerStandsOver(workspaceWith(shut(), dressed(...classes))), classes.join(' ')).toBe(false);
+		}
+		// One beside the page and one over it: the one over it counts.
+		expect(drawerStandsOver(workspaceWith(dressed('is-pinned'), drawer({ open: true })))).toBe(true);
+	});
+
+	it("is never a desktop's sidebar, and never a drawer that shows no element to read", () => {
+		expect(drawerStandsOver(workspaceWith(drawer({ open: true }), drawer({ open: true })))).toBe(false);
+		Platform.isMobile = true;
+		expect(drawerStandsOver(workspaceWith(drawer({ open: true, bare: true }), shut()))).toBe(false);
 	});
 });

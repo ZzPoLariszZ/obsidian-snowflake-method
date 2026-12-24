@@ -44,7 +44,9 @@ function mount(phone: () => boolean) {
 	const corkboard = vi.fn(() => handle);
 	const selectProject = vi.fn(() => Promise.resolve());
 	const view = new SnowflakeStoryStructureView(
-		{ app: { scope: {}, workspace: { layoutReady: true, requestSaveLayout: vi.fn() } } } as unknown as WorkspaceLeaf,
+		{
+			app: { scope: {}, workspace: { layoutReady: true, requestSaveLayout: vi.fn(), containerEl: { doc: document } } },
+		} as unknown as WorkspaceLeaf,
 		{
 			host: {
 				translateForProject: (_locale: unknown, key: string) => key,

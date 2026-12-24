@@ -52,7 +52,7 @@ function workspaceView() {
 	};
 	Object.assign(dom.win, { activeDocument: dom.doc, innerWidth: 1000, innerHeight: 800 });
 	const removedListener = vi.spyOn(dom.win, 'removeEventListener');
-	const workspace = { layoutReady: true, requestSaveLayout: vi.fn() };
+	const workspace = { layoutReady: true, requestSaveLayout: vi.fn(), containerEl: { doc: dom.doc } };
 	const loadDashboardModel = vi.fn<DashboardHost['loadDashboardModel']>(async () => dashboardModel);
 	const host = {
 		loadDashboardModel,
