@@ -2908,18 +2908,18 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 					// not asked. The choice made for the other formats is kept.
 					// It is said as the height has long notes go out: one
 					// picture each where none is asked for, or several for a
-					// long one.
+					// long one. One row says either, read as the rows are
+					// drawn again when a height is asked for or let go: the
+					// app tells a row with no control from its neighbours by
+					// its name, and two rows of one name were one row to it.
 					{
 						name: this.t('settings.exportManuscriptLayout.name'),
-						desc: this.t('settings.exportManuscriptLayout.images'),
-						visible: () =>
-							!this.exportLayoutIsChosen() && this.owner.settings.exportImageHeight === null,
-					},
-					{
-						name: this.t('settings.exportManuscriptLayout.name'),
-						desc: this.t('settings.exportManuscriptLayout.imagesSplit'),
-						visible: () =>
-							!this.exportLayoutIsChosen() && this.owner.settings.exportImageHeight !== null,
+						desc: this.t(
+							this.owner.settings.exportImageHeight === null
+								? 'settings.exportManuscriptLayout.images'
+								: 'settings.exportManuscriptLayout.imagesSplit',
+						),
+						visible: () => !this.exportLayoutIsChosen(),
 					},
 					// Only files that stand side by side in a folder are told
 					// apart by a number, so the row stands only where each note

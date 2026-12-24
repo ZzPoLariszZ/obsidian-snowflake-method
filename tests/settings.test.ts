@@ -24,6 +24,7 @@ import {
 	type SnowflakeSettings,
 } from '../src/settings';
 import type SnowflakeMethodPlugin from '../src/main';
+import { SUPPORTED_LOCALES } from '../src/i18n';
 import {
 	DEFAULT_LOCAL_API_PREFERENCES,
 	IDLE_RECORDING_STATE,
@@ -92,6 +93,48 @@ function settingRows(
 
 function settingNames(tab: SnowflakeSettingTab): string[] {
 	return settingRows(tab).map((row) => row.name);
+}
+
+/**
+ * The keys the app would find twice on the page, by its own rule (1.15 and
+ * 1.16 read alike): a group is told from its neighbours by its heading, and
+ * a row by its control's key or, where it has no control, by its name. The
+ * app draws a page again by those keys, and says so in the console when one
+ * stands twice in a list.
+ */
+function repeatedKeys(tab: SnowflakeSettingTab): string[] {
+	type Row = { name?: string; control?: { key: string }; render?: unknown; action?: unknown };
+	type Group = { type?: string; heading?: string; items?: Row[] };
+	const repeated: string[] = [];
+	const check = (keys: string[]): void => {
+		const seen = new Set<string>();
+		for (const key of keys) {
+			if (seen.has(key)) repeated.push(key);
+			seen.add(key);
+		}
+	};
+	const groups = tab.getSettingDefinitions() as Group[];
+	// Every item this page declares at the top is a group, which is what the
+	// rule below is written for.
+	expect(groups.every((group) => group.type === 'group')).toBe(true);
+	check(
+		groups.map((group, index) =>
+			group.heading ? `group:${group.heading}` : `group#${index}`,
+		),
+	);
+	for (const group of groups) {
+		// The app counts only what it draws: a row with nothing to it is passed over.
+		const rows = (group.items ?? []).filter((row) =>
+			Boolean(row.name || row.render || row.control || row.action),
+		);
+		check(
+			rows.map((row, index) => {
+				if (row.control) return `ctrl:${row.control.key}`;
+				return row.name ? `name:${row.name}` : `item#${index}`;
+			}),
+		);
+	}
+	return repeated;
 }
 
 /** A tab whose plugin records saves, so a control's effect can be observed. */
@@ -1090,6 +1133,15 @@ describe('export settings', () => {
 		]);
 	});
 
+	// Two rows that said the layout of a picture export stood under one
+	// name with no control between them, so the app took them for one row
+	// and said so in the console each time the page was drawn.
+	it('leaves no two rows of a section under one key, in any language', () => {
+		for (const locale of SUPPORTED_LOCALES) {
+			expect(repeatedKeys(settingTabFor(locale)), locale).toEqual([]);
+		}
+	});
+
 	it('shows each format the rows it reads, and offers a new page only where there are pages', async () => {
 		type Row = {
 			name: string;
@@ -1339,9 +1391,8 @@ describe('export settings', () => {
 			'Preserve extra paragraph spacing',
 			'Whole manuscript',
 			'Layout',
-			// Said, where a picture has nothing to choose: once for a note
-			// kept whole, and once for a long note cut.
-			'Layout',
+			// Said, where a picture has nothing to choose: one row, whose
+			// words follow whether a long note is kept whole or cut.
 			'Layout',
 			'Add numbering prefixes',
 			'Between notes',
@@ -1875,6 +1926,12 @@ describe('the screen recording’s section of the settings', () => {
 		return { tab, held, rows, names, row, updates: () => updates };
 	}
 
+	it('leaves no two of its rows under one key', () => {
+		for (const system of ['mac', 'win', 'linux'] as const) {
+			expect(repeatedKeys(recordingTab(system).tab), system).toEqual([]);
+		}
+	});
+
 	it('stands last on the page, and not at all where nothing records', () => {
 		const headings = (tab: SnowflakeSettingTab): (string | undefined)[] =>
 			tab.getSettingDefinitions().map((group) => (group as { heading?: string }).heading);
@@ -2205,6 +2262,11 @@ describe('the local API’s section of the settings', () => {
 		};
 		return { tab, held, rows, row, updates: () => updates };
 	}
+
+	it('leaves no two of its rows under one key', () => {
+		expect(repeatedKeys(localApiTab().tab)).toEqual([]);
+		expect(repeatedKeys(localApiTab({ http: true, cli: true }).tab)).toEqual([]);
+	});
 
 	it('stands last on the page, and not at all where nothing can listen', () => {
 		const headings = (tab: SnowflakeSettingTab): (string | undefined)[] =>
