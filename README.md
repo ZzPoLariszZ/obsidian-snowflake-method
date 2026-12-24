@@ -240,6 +240,8 @@ The interface and each project choose their language separately, from English, S
 
 The plugin runs on Obsidian for iOS and Android. Tablets get the desktop layout with bigger controls, and phones a layout of their own. The visualization workspace needs a tablet, and screen recording and the local API a computer.
 
+With Obsidian's **Native interface** on, a phone shows no ribbon. A snowflake button in the file explorer opens the dashboard, the manuscript stream or a new sticky note instead. It can also put all three on the bottom bar.
+
 <a id="installation"></a>
 
 ## Installation
@@ -1001,6 +1003,8 @@ Randy Ingermanson 讲雪花写作法的书有中文版[《雪花写作法：10�
 界面语言和每个项目的语言可以分别选择，有英文、简体中文、繁体中文、日文、韩文、法文、德文和西班牙文。项目的语言还决定了它的文件夹名。
 
 插件可以在 iOS 和 Android 版的 Obsidian 上使用。平板沿用桌面版面，控件更大，手机有专门的版面，凡是要拖动的地方都有菜单可用。可视化工作区需要平板或电脑，屏幕录制和本地接口只在电脑上提供。
+
+开启 Obsidian 的**原生界面**后，手机上不显示功能区。这时，文件列表里的雪花按钮可以打开工作台或正文流，也可以新建便签，还能把这三项添加到底部导航栏。
 
 ## 安装
 
