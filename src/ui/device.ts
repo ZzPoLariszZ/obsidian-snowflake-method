@@ -6,7 +6,10 @@ export type DeviceClass = 'desktop' | 'tablet' | 'phone';
 /**
  * Obsidian's own rule for a phone against a tablet: under 600 px in either
  * dimension is a phone, read again at every resize, so an iPad in split view
- * can flip while the app runs.
+ * can flip while the app runs. The rule speaks of the screen and not of the
+ * device: a folding phone passes it once opened and stays a phone (1.16), so
+ * the device is read from the body, in `deviceClass`, and this is kept for
+ * the diagnostics.
  */
 export const TABLET_QUERY = '(min-width: 600px) and (min-height: 600px)';
 
@@ -29,15 +32,22 @@ export function isWebKitApp(): boolean {
 
 type MediaWindow = Pick<Window, 'matchMedia'>;
 
-/** The device class a window is drawn for: a desktop unless the app is the mobile one. */
-export function deviceClass(win: MediaWindow): DeviceClass {
-	if (!isMobileDevice()) return 'desktop';
-	return win.matchMedia(TABLET_QUERY).matches ? 'tablet' : 'phone';
-}
-
 /** Whether a document wears Obsidian's phone body, for code that mirrors the stylesheet. */
 export function isPhoneBody(doc: Document): boolean {
 	return doc.body.classList.contains('is-phone');
+}
+
+/**
+ * The device class a window is drawn for: a desktop unless the app is the
+ * mobile one, and there the body Obsidian has dressed, as the stylesheet
+ * reads it. Not the screen's size, which parts from the body on a folding
+ * phone: opened, its screen is a tablet's by the query while Obsidian and
+ * every `is-phone` rule still take it for a phone, and a note floated by the
+ * screen's word went into a layer those rules keep away.
+ */
+export function deviceClass(win: Pick<Window, 'document'>): DeviceClass {
+	if (!isMobileDevice()) return 'desktop';
+	return isPhoneBody(win.document) ? 'phone' : 'tablet';
 }
 
 /**
@@ -108,7 +118,7 @@ export function watchDeviceClass(
 ): () => void {
 	if (!isMobileDevice()) return () => {};
 	const body = win.document.body;
-	const read = (): DeviceClass => (body.classList.contains('is-phone') ? 'phone' : 'tablet');
+	const read = (): DeviceClass => deviceClass(win);
 	let previous = read();
 	const observer = new MutationObserver(() => {
 		const next = read();

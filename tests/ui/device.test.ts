@@ -59,18 +59,32 @@ afterEach(() => {
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('device class', () => {
-	it('is a desktop whatever the window says while the app is not the mobile one', () => {
-		const { win } = mediaWindow({ [TABLET_QUERY]: false });
+	it('is a desktop whatever the body says while the app is not the mobile one', () => {
+		document.body.classList.add('is-phone');
 		expect(isMobileDevice()).toBe(false);
-		expect(deviceClass(win)).toBe('desktop');
+		expect(deviceClass(window)).toBe('desktop');
 		expect(statusBarShown()).toBe(true);
 	});
 
-	it('reads Obsidian\'s tablet query on the mobile app', () => {
+	it('reads the body Obsidian dressed on the mobile app', () => {
 		Platform.isMobile = true;
-		expect(deviceClass(mediaWindow({ [TABLET_QUERY]: true }).win)).toBe('tablet');
-		expect(deviceClass(mediaWindow({ [TABLET_QUERY]: false }).win)).toBe('phone');
+		document.body.className = 'is-mobile is-tablet';
+		expect(deviceClass(window)).toBe('tablet');
+		document.body.className = 'is-mobile is-phone';
+		expect(deviceClass(window)).toBe('phone');
 		expect(statusBarShown()).toBe(false);
+	});
+
+	// Obsidian 1.16 keeps a folding phone a phone when it opens, and every
+	// `is-phone` rule of the stylesheet with it, while the opened screen is
+	// large enough for the tablet query. Read from the query, the device
+	// was a tablet there and a new sticky note floated into a hidden layer.
+	it('keeps an opened folding phone a phone though its screen passes the tablet query', () => {
+		Platform.isMobile = true;
+		document.body.className = 'is-mobile is-phone is-fold-open';
+		const opened = { document, matchMedia: mediaWindow({ [TABLET_QUERY]: true }).win.matchMedia };
+		expect(opened.matchMedia(TABLET_QUERY).matches).toBe(true);
+		expect(deviceClass(opened)).toBe('phone');
 	});
 
 	it('names the phone body and the coarse pointer from the document and window', () => {

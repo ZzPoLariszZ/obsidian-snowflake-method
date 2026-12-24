@@ -10408,6 +10408,8 @@ export default class SnowflakeMethodPlugin
 	): Promise<void> {
 		// A phone has one leaf and no room beside it: a panel would cover
 		// the page and the navbar both, so the board stands in for it there.
+		// The phone is the body's, as the stylesheet that keeps the layer
+		// away reads it, so a folding phone opened wide is one still.
 		if (floatPolicy(deviceClass(win)) === 'board') {
 			await this.openStickyNotesView();
 			return;
