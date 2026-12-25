@@ -38,8 +38,20 @@ const pointerOver = (target: HTMLElement, pointerType = 'mouse'): void => {
 	target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType }));
 };
 
-const pointerLeaves = (page: HTMLElement): void => {
-	page.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+const pointerLeaves = (page: HTMLElement, pointerType = 'mouse'): void => {
+	page.dispatchEvent(new PointerEvent('pointerleave', { pointerType }));
+};
+
+/** A press as the page hears one: down on the thing, then up and away where a finger made it. */
+const presses = (target: HTMLElement, pointerType = 'touch'): void => {
+	if (pointerType !== 'mouse') target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType }));
+	target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType }));
+	target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType }));
+	if (pointerType !== 'mouse') {
+		target.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType }));
+		const page = target.closest('.snowflake-method-manuscript-view');
+		page?.dispatchEvent(new PointerEvent('pointerleave', { pointerType }));
+	}
 };
 
 const keysArrive = (target: HTMLElement): void => {
@@ -105,6 +117,70 @@ describe('the margin of a page that is in use', () => {
 		release();
 	});
 
+	it('holds the margin a finger pressed in until the finger presses elsewhere on the page', () => {
+		const { page, wheelRow, words, card, otherCard } = build();
+		const release = watchMarginUse(page);
+		// A card's own box takes no keys, and a finger has no rest over it:
+		// the press is all that says the margin is in use.
+		presses(card);
+		expect(lit(page)).toBe('right');
+		presses(otherCard);
+		expect(lit(page)).toBe('right');
+		presses(wheelRow);
+		expect(lit(page)).toBe('left');
+		// A press on the words, or on bare margin, lets it go.
+		presses(words);
+		expect(lit(page)).toBe('');
+		presses(wheelRow);
+		presses(page);
+		expect(lit(page)).toBe('');
+		release();
+	});
+
+	it('hears a press that what it lands on keeps to itself', () => {
+		const { page, card } = build();
+		const release = watchMarginUse(page);
+		card.addEventListener('pointerdown', (event) => {
+			event.stopPropagation();
+		});
+		presses(card);
+		expect(lit(page)).toBe('right');
+		release();
+	});
+
+	it('reads a pen as a finger, and never holds a margin for a mouse button', () => {
+		const { page, wheelRow, words, card } = build();
+		const release = watchMarginUse(page);
+		presses(card, 'pen');
+		expect(lit(page)).toBe('right');
+		presses(words, 'pen');
+		expect(lit(page)).toBe('');
+		// The mouse says where it is by resting, and a click away from where
+		// it rests changes nothing.
+		pointerOver(wheelRow);
+		presses(wheelRow, 'mouse');
+		pointerOver(words);
+		expect(lit(page)).toBe('');
+		release();
+	});
+
+	it('keeps the pointer’s margin and the finger’s apart', () => {
+		const { page, wheelRow, words, card } = build();
+		const release = watchMarginUse(page);
+		// The mouse rests in the wheel while a finger presses a card...
+		pointerOver(wheelRow);
+		presses(card);
+		expect(lit(page)).toBe('left right');
+		// ...and the finger lifting, or pressing the words, takes nothing from the mouse.
+		pointerLeaves(page, 'touch');
+		expect(lit(page)).toBe('left right');
+		presses(words);
+		expect(lit(page)).toBe('left');
+		pointerLeaves(page);
+		expect(lit(page)).toBe('');
+		release();
+	});
+
 	it('follows the keys into a margin and out of it', () => {
 		const { page, wheelRow, words, cardButton } = build();
 		const release = watchMarginUse(page);
@@ -146,7 +222,7 @@ describe('the margin of a page that is in use', () => {
 	});
 
 	it('tells the page nothing more once the watch is let go', () => {
-		const { page, wheelRow, cardButton } = build();
+		const { page, wheelRow, card, cardButton } = build();
 		const release = watchMarginUse(page);
 		pointerOver(wheelRow);
 		keysArrive(cardButton);
@@ -155,6 +231,14 @@ describe('the margin of a page that is in use', () => {
 		expect(lit(page)).toBe('');
 		pointerOver(wheelRow);
 		keysArrive(cardButton);
+		expect(lit(page)).toBe('');
+		// A margin a finger held is let go with the rest.
+		const again = watchMarginUse(page);
+		presses(card);
+		expect(lit(page)).toBe('right');
+		again();
+		expect(lit(page)).toBe('');
+		presses(card);
 		expect(lit(page)).toBe('');
 	});
 });

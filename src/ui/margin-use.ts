@@ -2,9 +2,10 @@
  * Which margin of the page is in use. Focus mode steps the margins back
  * with everything standing in them, and gives a margin back whole, as it
  * gives a sidebar back, while the pointer or the keys are in what stands
- * there: the wheel of chapters in the one, the cards in the other. A
- * stylesheet cannot ask a page whether one of its cards is under the
- * pointer without `:has()`, so the page is told, by a class for each side.
+ * there, or a finger last pressed there: the wheel of chapters in the one,
+ * the cards in the other. A stylesheet cannot ask a page whether one of its
+ * cards is under the pointer without `:has()`, so the page is told, by a
+ * class for each side.
  */
 
 /** The page's two margins, by the side each stands on. */
@@ -38,15 +39,28 @@ export function marginSideOf(target: EventTarget | null): MarginSide | null {
 /**
  * Keeps a page told which of its margins is in use, and hands back what
  * stops the telling. The pointer says where it is as it comes over each
- * thing, and is gone when it leaves the page. A finger's press is not a
- * rest, so a finger lights a margin only by what it gives the keys to.
+ * thing, and is gone when it leaves the page.
+ *
+ * A finger has no such rest: it comes over a thing as it presses and is
+ * gone as it lifts, so a margin lit by that would be out again before it
+ * was read, and on a touch screen nothing brought a faded margin back at
+ * all. A finger is where it last pressed, until it presses somewhere else
+ * on the page: a press in the wheel or on a card holds that margin, and a
+ * press on the words, the bar or bare margin lets it go. A pen is read the
+ * same way, since one that cannot hover lifts as a finger does. The press
+ * is heard on its way down to what it lands on, before anything there can
+ * keep it to itself.
  */
 export function watchMarginUse(page: HTMLElement): () => void {
 	let pointer: MarginSide | null = null;
+	let finger: MarginSide | null = null;
 	let keys: MarginSide | null = null;
 	const show = (): void => {
 		for (const side of MARGIN_SIDES) {
-			page.toggleClass(MARGIN_USE_CLASSES[side], pointer === side || keys === side);
+			page.toggleClass(
+				MARGIN_USE_CLASSES[side],
+				pointer === side || finger === side || keys === side,
+			);
 		}
 	};
 	const over = (event: PointerEvent): void => {
@@ -54,8 +68,15 @@ export function watchMarginUse(page: HTMLElement): () => void {
 		pointer = marginSideOf(event.target);
 		show();
 	};
-	const left = (): void => {
+	// A finger lifting off the page says nothing of where the pointer rests.
+	const left = (event: PointerEvent): void => {
+		if (event.pointerType === 'touch') return;
 		pointer = null;
+		show();
+	};
+	const pressed = (event: PointerEvent): void => {
+		if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+		finger = marginSideOf(event.target);
 		show();
 	};
 	const focused = (event: FocusEvent): void => {
@@ -71,14 +92,17 @@ export function watchMarginUse(page: HTMLElement): () => void {
 	};
 	page.addEventListener('pointerover', over);
 	page.addEventListener('pointerleave', left);
+	page.addEventListener('pointerdown', pressed, true);
 	page.addEventListener('focusin', focused);
 	page.addEventListener('focusout', blurred);
 	return () => {
 		page.removeEventListener('pointerover', over);
 		page.removeEventListener('pointerleave', left);
+		page.removeEventListener('pointerdown', pressed, true);
 		page.removeEventListener('focusin', focused);
 		page.removeEventListener('focusout', blurred);
 		pointer = null;
+		finger = null;
 		keys = null;
 		show();
 	};

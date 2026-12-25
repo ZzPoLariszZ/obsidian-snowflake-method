@@ -10800,10 +10800,12 @@ body.snowflake-method-focus-app
 /* A margin comes back whole, as a sidebar does, and not only the one thing
    in it that the pointer is on. The view says which side is in use: the
    wheel's while the pointer or the keys are in the wheel, the cards' while
-   they are in a card. That half of the black is lifted, the find bar's
-   share of it too, and everything standing on that side comes back with
-   it. A card being written, or just jumped to, comes back by itself
-   wherever the pointer is. */
+   they are in a card, and either from a finger's press there until the
+   finger presses somewhere else on the page, which is the one way a touch
+   screen has to bring a margin back. That half of the black is lifted, the
+   find bar's share of it too, and everything standing on that side comes
+   back with it. A card being written, or just jumped to, comes back by
+   itself wherever the pointer is. */
 body.snowflake-method-focus-app.snowflake-method-focus-dim
 	.workspace-leaf.snowflake-method-holds-page
 	.snowflake-method-manuscript-view.is-left-lit
@@ -23547,7 +23549,9 @@ body.is-mobile.snowflake-method-focus-app .workspace-split.mod-right-split {
 	opacity: 1;
 }
 
-/* The page's own header and bar are as far from a hover: they stay too. */
+/* The page's own header and bar are as far from a hover: they stay too.
+   What stands in the margins does step back here, and a press on the wheel
+   or on a card brings its margin back, which the view sees to. */
 body.is-mobile.snowflake-method-focus-app
 	.workspace-leaf.snowflake-method-holds-page
 	.view-header,
