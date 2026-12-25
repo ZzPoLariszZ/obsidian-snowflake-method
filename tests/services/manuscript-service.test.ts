@@ -2545,6 +2545,30 @@ describe("setting down a run that holds notes lying in the manuscript folder", (
       expect(bodyOf(`${folder}/Vol 1/Ch [1].md`)).toBe("# Ch [1]\n\nMarked words.");
     });
 
+    it("takes its heading along with a new number, however the file's name is spelt", async () => {
+      // A full-width space between the number and the title, in the name and in the heading alike.
+      const wide = `${folder}/第一章\u3000风起.md`;
+      const spaced = `${folder}/Chapter  1 Rain.md`;
+      await file(wide, 6144, "# 第一章\u3000风起\n\nWide words.\n");
+      await file(spaced, 7168, "# Chapter  1 Rain\n\nSpaced words.\n");
+      // The forms read such a heading as the note's name too.
+      expect(await service.manuscript.segmentNaming(wide)).toEqual({
+        name: "第一章\u3000风起",
+        heading: "第一章 风起",
+        matches: true,
+      });
+      expect((await service.manuscript.splitNaming(wide, 12)).on).toBe(true);
+
+      // One follows a run as a note outside it, the other is moved with it.
+      await setDown([{ draft: { title: "Opening", body: "Words.\n" } }, { move: spaced }], { atStart: true }, () => [
+        { path: wide, title: "第二章\u3000风起" },
+        { path: spaced, title: "Chapter  2 Rain" },
+      ]);
+
+      expect(bodyOf(`${folder}/第二章 风起.md`)).toBe("# 第二章 风起\n\nWide words.");
+      expect(bodyOf(`${folder}/Chapter 2 Rain.md`)).toBe("# Chapter 2 Rain\n\nSpaced words.");
+    });
+
     it("is not refused over a name it never asked for, where another note has the name the plugin would have spelt", async () => {
       const spaced = `${folder}/Chapter  One.md`;
       const plain = `${folder}/Chapter One.md`;
@@ -3068,6 +3092,34 @@ describe("a draft under the name a renumbering gives it", () => {
     expect(retitledDraft(own, "Chapter 3 Echo")).toEqual({ title: "Chapter 3 Echo", body: own.body });
     const bare = { title: "Rain", body: "All night.\n\n## Later\n" };
     expect(retitledDraft(bare, "Chapter 4 Rain")).toEqual({ title: "Chapter 4 Rain", body: bare.body });
+  });
+
+  it("takes the heading along for a file name the plugin would have spelt another way", () => {
+    // Names a file may have and the plugin would never spell, each with a
+    // heading spelt the same: a full-width space, two spaces, brackets.
+    expect(
+      retitledDraft(
+        { title: "第一章\u3000风起", body: "# 第一章\u3000风起\n\nThe wind rose.\n" },
+        "第三章\u3000风起",
+      ),
+    ).toEqual({ title: "第三章 风起", body: "# 第三章 风起\n\nThe wind rose.\n" });
+    expect(
+      retitledDraft({ title: "Chapter 9  Echo", body: "# Chapter 9  Echo\n" }, "Chapter 3  Echo").body,
+    ).toBe("# Chapter 3 Echo\n");
+    expect(retitledDraft({ title: "Ch 9 [draft]", body: "# Ch 9 [draft]\n" }, "Ch 3 [draft]").body).toBe(
+      "# Ch 3 [draft]\n",
+    );
+    // A name the vault numbered apart from another is read past its number.
+    expect(
+      retitledDraft({ title: "第一章\u3000风起 (2)", body: "# 第一章\u3000风起\n" }, "第三章\u3000风起").body,
+    ).toBe("# 第三章 风起\n");
+  });
+
+  it("leaves the heading as the author spelt it where the name only closes up its spaces", () => {
+    // The count left the number alone, so the name is the same name: the
+    // line under it says it already, and is not written again.
+    const draft = { title: "第三章\u3000风起", body: "# 第三章\u3000风起\n\nThe wind rose.\n" };
+    expect(retitledDraft(draft, "第三章\u3000风起")).toEqual({ title: "第三章 风起", body: draft.body });
   });
 
   it("hands back the draft itself where the name does not change", () => {

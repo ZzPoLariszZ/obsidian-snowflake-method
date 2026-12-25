@@ -92,7 +92,10 @@ export interface SegmentDraft {
 export function retitledDraft(draft: SegmentDraft, title: string): SegmentDraft {
   const name = title.replace(/\s+/gu, " ").trim();
   if (name.length === 0 || name === draft.title) return draft;
-  if (!headingNamesStem(firstHeading(draft.body), draft.title)) return { ...draft, title: name };
+  const heading = firstHeading(draft.body);
+  // A heading that reads as the new name has nothing to follow: the name
+  // only closed up its spaces, and the line stays as the author spelt it.
+  if (heading === name || !headingNamesStem(heading, draft.title)) return { ...draft, title: name };
   // A function, so a name holding a dollar sign is written as it stands.
   return { title: name, body: draft.body.replace(/^#(?:[ \t]+).*$/mu, () => `# ${name}`) };
 }
@@ -2046,6 +2049,12 @@ function underHeading(
  * The heading holds the title as it was typed; the stem is what
  * `safeFileName` made of it, and a clash may have added " (2)", so the
  * heading is read the same way before the two are compared.
+ *
+ * The stem is read that way as well. A file named by hand may be spelt as
+ * the plugin never would, with a full-width space, two spaces or a
+ * bracket, and a heading spelt the same still says its name: compared
+ * with the stem as it stands, such a heading was never the note's own,
+ * and kept the old number when the note took a new one.
  */
 function headingNamesStem(heading: string | null, stem: string): boolean {
   if (heading === null) return false;
@@ -2055,9 +2064,19 @@ function headingNamesStem(heading: string | null, stem: string): boolean {
   } catch {
     return false;
   }
-  if (safe === stem) return true;
-  const clashed = /^(.*) \(\d+\)$/u.exec(stem);
+  const name = asFileName(stem);
+  if (safe === name) return true;
+  const clashed = /^(.*) \(\d+\)$/u.exec(name);
   return clashed !== null && clashed[1] === safe;
+}
+
+/** A file's stem as `safeFileName` spells it, or as it stands where no file name can be made of it. */
+function asFileName(stem: string): string {
+  try {
+    return safeFileName(stem);
+  } catch {
+    return stem;
+  }
 }
 
 /** The folder a path stands in, or the empty string for the Vault root. */
