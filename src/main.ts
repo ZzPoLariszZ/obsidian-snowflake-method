@@ -4881,11 +4881,18 @@ export default class SnowflakeMethodPlugin
 	/**
 	 * Marks the containers the focus levels select by: the leaf holding the
 	 * page being written — the note of a project in front, or else every
-	 * manuscript stream — and, for solo, the tab group and splits above it,
-	 * and the leaf holding each dashboard. The stylesheet reads these classes
-	 * where it once asked `:has()` what a container held, a question whose
-	 * broad invalidation the plugin review flags. Swept and re-laid whole,
-	 * because containers keep their elements as leaves move between them.
+	 * manuscript stream in the main area — and, for solo, the tab group and
+	 * splits above it, and the leaf holding each dashboard. The stylesheet
+	 * reads these classes where it once asked `:has()` what a container held,
+	 * a question whose broad invalidation the plugin review flags. Swept and
+	 * re-laid whole, because containers keep their elements as leaves move
+	 * between them.
+	 *
+	 * A stream in a sidebar is left unmarked, as a note there is: its sidebar
+	 * steps back whole and comes back whole, and a page marked inside it had
+	 * its header, its bar and its margins faded a second time within what was
+	 * faded already, and stayed so with the pointer on the sidebar. A stream
+	 * in a window of its own is no part of this window either.
 	 */
 	private markModeContainers(note: MarkdownView | null): void {
 		const root = this.app.workspace.containerEl.doc.body;
@@ -4911,9 +4918,10 @@ export default class SnowflakeMethodPlugin
 			}
 		};
 		if (note !== null) holdsPage(note);
+		const main = this.app.workspace.rootSplit;
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			if (leaf.view instanceof SnowflakeManuscriptView) {
-				if (note === null) holdsPage(leaf.view);
+				if (note === null && leaf.getRoot() === main) holdsPage(leaf.view);
 			} else if (leaf.view instanceof SnowflakeDashboardView) {
 				leaf.view.containerEl
 					.closest('.workspace-leaf')

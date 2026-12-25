@@ -250,6 +250,16 @@ describe('focus mode’s fades on a window’s body', () => {
 		expect(drawn()).toBe(false);
 	});
 
+	it('never tell a stream in a sidebar that a sheet is drawn under it', () => {
+		const dresser = plugin({ areaBrightness: 50 });
+		const { told } = streams(dresser, 'deep');
+		dresser.applyBodyPreferences();
+		dresser.applyManuscriptModePresence();
+		expect(told.main[told.main.length - 1]).toBe(true);
+		expect(told.side.length).toBeGreaterThan(0);
+		expect(told.side).not.toContain(true);
+	});
+
 	it('are read by the stylesheet under the same names', () => {
 		// A value broken over lines reads the same as one that is not.
 		const flat = styles.replace(/\s+/gu, ' ').replace(/\( /gu, '(');
