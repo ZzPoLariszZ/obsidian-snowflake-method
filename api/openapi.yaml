@@ -11863,7 +11863,7 @@ components:
               description: As so many times the size of the type, from 1.4 to 3.
             contentWidth:
               type: number
-              description: How wide the column of text is, in pixels, from 320 to 2000.
+              description: How wide the column of text is, in pixels, from 120 to 2000.
             paragraphSpacing:
               type: number
               description: The gap between two paragraphs, in lines, from 0.25 to 3.
@@ -11947,7 +11947,7 @@ components:
               oneOf:
                 - const: 0
                 - type: number
-                  minimum: 320
+                  minimum: 120
                   maximum: 2000
             paragraphSpacing:
               type: number

@@ -140,6 +140,7 @@ describe('the author’s settings', () => {
 		expect(refusal(await sent({ page: { appearance: { fontSize: 8 } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { appearance: { lineHeight: 1 } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { appearance: { contentWidth: 100 } } }))).toEqual([400, 'invalid-request']);
+		expect(refusal(await sent({ page: { appearance: { contentWidth: 2001 } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { appearance: { paragraphSpacing: 0 } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { appearance: { tintDark: 'navy' } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { focus: 'tunnel' } }))).toEqual([400, 'invalid-request']);

@@ -447,6 +447,8 @@ describe('settings', () => {
 		expect(read({ manuscriptLineHeight: 9 }).manuscriptLineHeight).toBe(3);
 		expect(read({ manuscriptContentWidth: 760 }).manuscriptContentWidth).toBe(760);
 		expect(read({ manuscriptContentWidth: 99999 }).manuscriptContentWidth).toBe(2000);
+		expect(read({ manuscriptContentWidth: 120 }).manuscriptContentWidth).toBe(120);
+		expect(read({ manuscriptContentWidth: 40 }).manuscriptContentWidth).toBe(120);
 		expect(
 			read({ manuscriptParagraphSpacing: 0.5 }).manuscriptParagraphSpacing,
 		).toBe(0.5);

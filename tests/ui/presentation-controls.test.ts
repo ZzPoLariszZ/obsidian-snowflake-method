@@ -1,7 +1,8 @@
 import { Setting } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 
-import { addColorWell, addRowInfo, addStopSlider, nameControl } from '../../src/ui/presentation-controls';
+import { wholeStops } from '../../src/domain';
+import { addColorWell, addRowInfo, addStopSlider, answerRooms, nameControl } from '../../src/ui/presentation-controls';
 import { CorkboardDom, type CorkboardElement } from '../helpers/corkboard-dom';
 
 /** The fake's controls, as a test moves them. */
@@ -12,14 +13,14 @@ interface Moved {
 	click(): void;
 }
 
-function rail(value: number, rest?: () => number) {
+function rail(value: number, rest?: () => number, stops: readonly number[] = [208, 256, 320]) {
 	const dom = new CorkboardDom();
 	const host = dom.container.createDiv();
 	const name = dom.container.createDiv();
 	const onPick = vi.fn();
 	const setting = new Setting(host as unknown as HTMLElement);
 	const handle = addStopSlider(setting, {
-		stops: [208, 256, 320],
+		stops,
 		value,
 		resetValue: 0,
 		resetLabel: 'Reset to default',
@@ -100,6 +101,77 @@ describe('a slider over a list of stops', () => {
 		// A measure between two stops reads as the nearer one.
 		view.handle.sync(300);
 		expect(view.words()).toBe('320 px');
+	});
+});
+
+describe('a rail that moves without steps', () => {
+	/** A width's rail: every pixel from the narrowest column to the widest the rail reaches. */
+	const pixels = wholeStops(120, 1200);
+
+	it('stops at every whole number between its ends, each its own place and its own answer', () => {
+		const view = rail(700, undefined, pixels);
+		// The handle's place is the value's own among the stops, which here is how far it is from the first.
+		expect(view.slider.getValue()).toBe(580);
+		expect(view.words()).toBe('700 px');
+		view.slider.change(581);
+		expect(view.onPick).toHaveBeenLastCalledWith(701);
+		expect(view.words()).toBe('701 px');
+		view.slider.change(0);
+		expect(view.onPick).toHaveBeenLastCalledWith(120);
+		view.slider.change(1080);
+		expect(view.onPick).toHaveBeenLastCalledWith(1200);
+		expect(view.words()).toBe('1200 px');
+		// A measure kept past the rail's end reads as the end until the handle moves.
+		view.handle.sync(1600);
+		expect([view.slider.getValue(), view.words()]).toEqual([1080, '1200 px']);
+		expect(view.onPick).toHaveBeenCalledTimes(3);
+	});
+
+	it('waits where the surface stands while the measure is its own, to the pixel', () => {
+		const view = rail(0, () => 733, pixels);
+		expect([view.slider.getValue(), view.words(), view.reset.disabled]).toEqual([613, 'Automatic', true]);
+	});
+
+	it('keeps room for its widest answer in ten answers a shape, not one a stop', () => {
+		const view = rail(700, undefined, pixels);
+		const rooms = view.name.querySelectorAll('.snowflake-method-answer-room').map((room) => room.textContent);
+		// The theme's own, then three figures and four, each written with one figure throughout.
+		expect(rooms).toHaveLength(21);
+		expect(rooms[0]).toBe('Automatic');
+		expect(rooms.slice(1, 11)).toEqual([
+			'000 px', '111 px', '222 px', '333 px', '444 px', '555 px', '666 px', '777 px', '888 px', '999 px',
+		]);
+		expect(rooms.slice(11)).toEqual([
+			'0000 px', '1111 px', '2222 px', '3333 px', '4444 px', '5555 px', '6666 px', '7777 px', '8888 px', '9999 px',
+		]);
+	});
+});
+
+describe('the answers a box keeps room for', () => {
+	it('are the answers themselves while few are alike', () => {
+		expect(answerRooms(['Automatic', '208 px', '256 px', '320 px'])).toEqual(['Automatic', '208 px', '256 px', '320 px']);
+		// Said twice, an answer is one room.
+		expect(answerRooms(['Off', 'On', 'Off'])).toEqual(['Off', 'On']);
+		// Ten alike are still few.
+		const ten = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((value) => `${String(value)}%`);
+		expect(answerRooms(ten)).toEqual(ten);
+		expect(answerRooms([])).toEqual([]);
+	});
+
+	it('give way to ten a shape where more are alike but for their figures', () => {
+		const hundredth = wholeStops(0, 100).map((value) => `${String(value)}%`);
+		const rooms = answerRooms(['Theme default', ...hundredth]);
+		// One figure is ten answers and kept, two figures are ninety and give way, and 100% stands alone.
+		expect(rooms.slice(0, 11)).toEqual(['Theme default', '0%', '1%', '2%', '3%', '4%', '5%', '6%', '7%', '8%', '9%']);
+		expect(rooms.slice(11, 21)).toEqual(['00%', '11%', '22%', '33%', '44%', '55%', '66%', '77%', '88%', '99%']);
+		expect(rooms.slice(21)).toEqual(['100%']);
+		// No room is wider than the widest figure written throughout, so none is missing.
+		expect(rooms).toHaveLength(22);
+		// A sign, a point and a unit are part of the shape and stay where they were.
+		const turns = wholeStops(-90, -70).map((value) => `${String(value)}.5°`);
+		expect(answerRooms(turns)).toEqual([
+			'-00.0°', '-11.1°', '-22.2°', '-33.3°', '-44.4°', '-55.5°', '-66.6°', '-77.7°', '-88.8°', '-99.9°',
+		]);
 	});
 });
 

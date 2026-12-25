@@ -221,17 +221,30 @@ export const MANUSCRIPT_TINTS: {
 export const PRESENTATION_LIMITS = {
 	fontSize: { min: 12, max: 72 },
 	lineHeight: { min: 1.4, max: 3 },
-	contentWidth: { min: 320, max: 2000 },
+	// Down to a column a few characters wide: a narrow strip beside a
+	// reference, a poem's measure, a phone's line tried on a desk.
+	contentWidth: { min: 120, max: 2000 },
 	// Never below a quarter of a line: the editing surface must keep a blank
 	// editor line the caret can stand on, and the page keeps the same gap.
 	paragraphSpacing: { min: 0.25, max: 3 },
 	firstLineIndent: { min: 0, max: 6 },
 } as const;
 
+/** Every whole number from one end to the other, both ends among them, least first. */
+export function wholeStops(from: number, to: number): number[] {
+	const stops: number[] = [];
+	for (let stop = Math.ceil(from); stop <= to; stop += 1) stops.push(stop);
+	return stops;
+}
+
 /**
  * The stops the sliders offer, every one of them a size the page can take.
  * The theme's own is not among them: it is what the button beside the slider
  * puts back, so the rail is a range of real values from end to end.
+ *
+ * The width has no steps to speak of: its rail stops at every pixel from
+ * the narrowest column to the widest the rail reaches, so the column
+ * follows the handle wherever it is let go.
  */
 export const FONT_SIZE_STOPS: readonly number[] = [
 	12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 30, 32, 36, 40, 44, 48,
@@ -240,9 +253,12 @@ export const FONT_SIZE_STOPS: readonly number[] = [
 export const LINE_HEIGHT_STOPS: readonly number[] = [
 	1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3,
 ];
-export const CONTENT_WIDTH_STOPS: readonly number[] = [
-	480, 520, 560, 600, 640, 680, 720, 760, 800, 880, 960, 1040, 1120, 1200,
-];
+/** How far the width's rail reaches. A wider column is kept where it was set by hand. */
+export const CONTENT_WIDTH_RAIL_MAX = 1200;
+export const CONTENT_WIDTH_STOPS: readonly number[] = wholeStops(
+	PRESENTATION_LIMITS.contentWidth.min,
+	CONTENT_WIDTH_RAIL_MAX,
+);
 
 /**
  * The theme's own variable behind each measure that may be left at it -- the

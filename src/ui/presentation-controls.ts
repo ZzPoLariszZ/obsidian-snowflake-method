@@ -95,6 +95,40 @@ function themeVarValue(el: HTMLElement, name: string): number | null {
 	return width > 0 ? width : null;
 }
 
+/** Past this many answers alike but for their figures, ten stand in for them all. */
+const ALIKE_ANSWERS = 10;
+
+/**
+ * The answers a box keeps room for. A rail that moves without steps answers
+ * with every number it passes, a thousand of them for a width in pixels,
+ * and they differ in nothing but their figures. The widest answer such a
+ * rail can give is no wider than one written with the font's widest figure
+ * throughout, whichever figure that is. So where more answers than ten are
+ * alike but for their figures, ten stand in for all of them, each written
+ * with one figure throughout, and the box is as wide as the widest of the
+ * ten. Fewer are laid as they are.
+ */
+export function answerRooms(answers: readonly string[]): string[] {
+	const alike = new Map<string, string[]>();
+	for (const answer of new Set(answers)) {
+		const shape = answer.replace(/\d/gu, '0');
+		const same = alike.get(shape);
+		if (same === undefined) alike.set(shape, [answer]);
+		else same.push(answer);
+	}
+	const rooms: string[] = [];
+	for (const [shape, same] of alike) {
+		if (same.length <= ALIKE_ANSWERS) {
+			rooms.push(...same);
+			continue;
+		}
+		for (let figure = 0; figure <= 9; figure += 1) {
+			rooms.push(shape.replace(/0/gu, String(figure)));
+		}
+	}
+	return rooms;
+}
+
 /**
  * Where a control's answer in words is written: a box as wide as the widest
  * answer the control can give, in whatever language the page speaks. Every
@@ -109,7 +143,7 @@ export function answerBox(
 	answers: readonly string[],
 ): HTMLElement {
 	const box = host.createSpan({ cls: `${cls} snowflake-method-answer-box` });
-	for (const answer of new Set(answers)) {
+	for (const answer of answerRooms(answers)) {
 		box.createSpan({
 			cls: 'snowflake-method-answer-room',
 			text: answer,

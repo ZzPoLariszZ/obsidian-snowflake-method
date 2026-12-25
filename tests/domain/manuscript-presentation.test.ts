@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	CONTENT_WIDTH_RAIL_MAX,
 	CONTENT_WIDTH_STOPS,
 	DEFAULT_MANUSCRIPT_PRESENTATION,
 	FIRST_LINE_INDENT_STOPS,
@@ -45,6 +46,7 @@ import {
 	isTintScope,
 	sanitizeTintScope,
 	tintReach,
+	wholeStops,
 	type ManuscriptPresentation,
 } from '../../src/domain';
 
@@ -96,6 +98,32 @@ describe('sanitizers', () => {
 		// A size stored under an older, wider range comes back inside this one.
 		expect(sanitizeFontSize(8)).toBe(12);
 		expect(sanitizeLineHeight(1.2)).toBe(1.4);
+	});
+
+	it('let the column run from a narrow strip to a wide page', () => {
+		expect(PRESENTATION_LIMITS.contentWidth).toEqual({ min: 120, max: 2000 });
+		// The rail runs from 120 to 1200, and its first stop is the least a
+		// stored width may be, so no stop is a width the page would refuse.
+		expect(CONTENT_WIDTH_STOPS[0]).toBe(PRESENTATION_LIMITS.contentWidth.min);
+		expect(CONTENT_WIDTH_RAIL_MAX).toBe(1200);
+		expect(CONTENT_WIDTH_STOPS[CONTENT_WIDTH_STOPS.length - 1]).toBe(CONTENT_WIDTH_RAIL_MAX);
+		expect(sanitizeContentWidth(120)).toBe(120);
+		expect(sanitizeContentWidth(119)).toBe(120);
+		// A width kept from before the range grew stays what it was, and so
+		// does one set by hand past the rail's last stop.
+		expect(sanitizeContentWidth(320)).toBe(320);
+		expect(sanitizeContentWidth(1600)).toBe(1600);
+		// The rail has no steps to be seen: it stops at every pixel between
+		// its ends, so the column follows the handle wherever it is let go.
+		expect(CONTENT_WIDTH_STOPS).toHaveLength(1081);
+		expect(CONTENT_WIDTH_STOPS.slice(0, 4)).toEqual([120, 121, 122, 123]);
+		expect(CONTENT_WIDTH_STOPS).toEqual(wholeStops(120, 1200));
+		expect(wholeStops(3, 6)).toEqual([3, 4, 5, 6]);
+		expect(wholeStops(2.5, 4)).toEqual([3, 4]);
+		expect(wholeStops(5, 4)).toEqual([]);
+		for (const stop of CONTENT_WIDTH_STOPS) {
+			expect(sanitizeContentWidth(stop)).toBe(stop);
+		}
 	});
 
 	it('hold paragraph spacing to a quarter line at the least, one line by default', () => {
@@ -256,7 +284,12 @@ describe('nearestStop', () => {
 		expect(nearestStop(FONT_SIZE_STOPS, 16)).toBe(FONT_SIZE_STOPS.indexOf(16));
 		expect(nearestStop(FONT_SIZE_STOPS, 500)).toBe(FONT_SIZE_STOPS.length - 1);
 		expect(nearestStop(LINE_HEIGHT_STOPS, 1.55)).toBe(LINE_HEIGHT_STOPS.indexOf(1.5));
-		expect(nearestStop(CONTENT_WIDTH_STOPS, 700)).toBe(CONTENT_WIDTH_STOPS.indexOf(680));
+		// The width's rail stops at every pixel, so a whole width is its own
+		// stop, a part of a pixel goes to the nearest, and one past the rail
+		// stands at its end.
+		expect(nearestStop(CONTENT_WIDTH_STOPS, 700)).toBe(CONTENT_WIDTH_STOPS.indexOf(700));
+		expect(nearestStop(CONTENT_WIDTH_STOPS, 700.4)).toBe(CONTENT_WIDTH_STOPS.indexOf(700));
+		expect(nearestStop(CONTENT_WIDTH_STOPS, 1600)).toBe(CONTENT_WIDTH_STOPS.length - 1);
 		expect(nearestStop(FIRST_LINE_INDENT_STOPS, 2)).toBe(
 			FIRST_LINE_INDENT_STOPS.indexOf(2),
 		);
