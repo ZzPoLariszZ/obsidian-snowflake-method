@@ -86,6 +86,7 @@ export interface HistoryNoteEntry extends HistoryEntryBase {
 	since?: string;
 }
 
+/** One note a burst of renames renamed: the name it had, and the note as it is now. */
 export interface HistoryRenameItem {
 	from: string;
 	note: HistoryNoteIdentity;
@@ -335,6 +336,43 @@ function buildIdentityIndex(
 		}
 		return current;
 	};
+}
+
+interface RenamedNote {
+	/** The name the note had when the burst began. */
+	from: string;
+	/** The rename that left the note under the name it kept. */
+	landed: HistoryEventRecord;
+}
+
+/**
+ * A burst of renames as the notes it renamed, in the order each was
+ * first renamed. A note renamed more than once in the burst is told
+ * once, from the name it had to the name it was left with. Notes that
+ * trade names cannot all move at once: one of them waits under a spare
+ * name and takes its own a moment later, and told as two renames that
+ * note was counted twice. A rename is the same note's next step when it
+ * starts from the name an earlier one in the burst left a note under,
+ * the latest to end there where a name was passed through twice. A note
+ * left under the name it began with was not renamed at all.
+ */
+function renamedNotes(burst: readonly HistoryEventRecord[]): RenamedNote[] {
+	const notes: RenamedNote[] = [];
+	/** The note each name stands for, as far into the burst as the walk has come. */
+	const under = new Map<string, RenamedNote>();
+	for (const event of burst) {
+		const from = event.from ?? '';
+		let note = from === '' ? undefined : under.get(from);
+		if (note === undefined) {
+			note = { from, landed: event };
+			notes.push(note);
+		} else {
+			under.delete(from);
+			note.landed = event;
+		}
+		under.set(subjectPath(event.subject) ?? '', note);
+	}
+	return notes.filter((note) => note.from === '' || note.from !== subjectPath(note.landed.subject));
 }
 
 /**
@@ -780,16 +818,18 @@ export function mergeHistory(input: HistoryMergeInput): HistoryReading {
 		if (first === undefined || last === undefined) return;
 		const day = dayOf(first.ts);
 		const bucket = dayAt(day);
-		if (bucket !== undefined) {
+		const notes = renamedNotes(renameGroup);
+		// A burst that left every note under its own name renamed nothing.
+		if (bucket !== undefined && notes.length > 0) {
 			bucket.entries.push({
 				kind: 'renamed',
 				id: `rename:${first.id}`,
 				day,
 				at: first.ts,
 				until: last.ts,
-				items: renameGroup.map((event) => ({
-					from: event.from ?? '',
-					note: identityRef(identityOf(subjectPath(event.subject) ?? '', event.ts)),
+				items: notes.map(({ from, landed }) => ({
+					from,
+					note: identityRef(identityOf(subjectPath(landed.subject) ?? '', landed.ts)),
 				})),
 				inferred: renameGroup.every((event) => event.origin === 'inferred'),
 			});

@@ -384,6 +384,131 @@ describe('merging the three records into one history', () => {
 		]);
 	});
 
+	describe('a note renamed more than once in one burst', () => {
+		const renames = (reading: ReturnType<typeof merge>) =>
+			reading.days
+				.flatMap((day) => day.entries)
+				.flatMap((entry) =>
+					entry.kind === 'renamed'
+						? [[entry.id, entry.items.map((item) => `${item.from}>${item.note.path}`)] as const]
+						: [],
+				);
+
+		it('tells notes that traded names as one rename each, the step aside folded into its note', () => {
+			// Three notes each bound for a name another still holds: the first
+			// waits under a spare name, and takes its own once it is free.
+			const reading = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('10 (2).md'), { from: '9.md' }),
+					event('r2', at('10:00:00.200'), 'renamed', note('9.md'), { from: '11.md' }),
+					event('r3', at('10:00:00.400'), 'renamed', note('11.md'), { from: '10.md' }),
+					event('r4', at('10:00:00.600'), 'renamed', note('10.md'), { from: '10 (2).md' }),
+				],
+			});
+			expect(renames(reading)).toEqual([['rename:r1', ['9.md>10.md', '11.md>9.md', '10.md>11.md']]]);
+			const [entry] = dayOf(reading, D21).entries;
+			expect([entry?.at, entry?.until]).toEqual([at('10:00:00.000'), at('10:00:00.600')]);
+		});
+
+		it('tells two notes that swapped names as two renames', () => {
+			const reading = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('11 (2).md'), { from: '10.md' }),
+					event('r2', at('10:00:00.200'), 'renamed', note('10.md'), { from: '11.md' }),
+					event('r3', at('10:00:00.400'), 'renamed', note('11.md'), { from: '11 (2).md' }),
+				],
+			});
+			expect(renames(reading)).toEqual([['rename:r1', ['10.md>11.md', '11.md>10.md']]]);
+		});
+
+		it('tells one note renamed twice as one rename, from its first name to its last', () => {
+			const reading = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('B.md'), { from: 'A.md' }),
+					event('r2', at('10:00:01.500'), 'renamed', note('C.md'), { from: 'B.md' }),
+				],
+			});
+			expect(renames(reading)).toEqual([['rename:r1', ['A.md>C.md']]]);
+		});
+
+		it('keeps apart a note that takes the name another has just left', () => {
+			// A renumbering: each note moves up into the name the one before it gave up.
+			const up = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('6.md'), { from: '5.md' }),
+					event('r2', at('10:00:00.200'), 'renamed', note('5.md'), { from: '4.md' }),
+					event('r3', at('10:00:00.400'), 'renamed', note('4.md'), { from: '3.md' }),
+				],
+			});
+			expect(renames(up)).toEqual([['rename:r1', ['5.md>6.md', '4.md>5.md', '3.md>4.md']]]);
+			const down = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('3.md'), { from: '4.md' }),
+					event('r2', at('10:00:00.200'), 'renamed', note('4.md'), { from: '5.md' }),
+					event('r3', at('10:00:00.400'), 'renamed', note('5.md'), { from: '6.md' }),
+				],
+			});
+			expect(renames(down)).toEqual([['rename:r1', ['4.md>3.md', '5.md>4.md', '6.md>5.md']]]);
+		});
+
+		it('tells no rename of a note left under the name it began with', () => {
+			// A renumbering undone halfway: one note went and came back, one stayed renamed.
+			const reading = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('A (2).md'), { from: 'A.md' }),
+					event('r2', at('10:00:00.200'), 'renamed', note('D.md'), { from: 'C.md' }),
+					event('r3', at('10:00:00.400'), 'renamed', note('A.md'), { from: 'A (2).md' }),
+				],
+			});
+			expect(renames(reading)).toEqual([['rename:r1', ['C.md>D.md']]]);
+			const back = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('B.md'), { from: 'A.md' }),
+					event('r2', at('10:00:00.200'), 'renamed', note('A.md'), { from: 'B.md' }),
+				],
+			});
+			expect(renames(back)).toEqual([]);
+		});
+
+		it('follows the note a name stands for last, where the name was passed through twice', () => {
+			// B is one note's stop on its way to C, and then another note's last name.
+			const reading = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('B.md'), { from: 'A.md' }),
+					event('r2', at('10:00:00.200'), 'renamed', note('C.md'), { from: 'B.md' }),
+					event('r3', at('10:00:00.400'), 'renamed', note('B.md'), { from: 'D.md' }),
+					event('r4', at('10:00:00.600'), 'renamed', note('E.md'), { from: 'B.md' }),
+				],
+			});
+			expect(renames(reading)).toEqual([['rename:r1', ['A.md>C.md', 'D.md>E.md']]]);
+		});
+
+		it('keeps a burst told by notes read from the record alone marked so', () => {
+			const reading = merge({
+				events: [
+					event('r1', at('10:00:00.000'), 'renamed', note('B (2).md'), { from: 'A.md', origin: 'inferred' }),
+					event('r2', at('10:00:00.200'), 'renamed', note('B.md'), { from: 'B (2).md', origin: 'inferred' }),
+				],
+			});
+			const [entry] = dayOf(reading, D21).entries;
+			expect(entry).toMatchObject({ kind: 'renamed', id: 'rename:r1', inferred: true });
+			expect(renames(reading)).toEqual([['rename:r1', ['A.md>B.md']]]);
+		});
+
+		it('leaves renames a while apart as rows of their own', () => {
+			const reading = merge({
+				events: [
+					event('r1', at('10:00:00'), 'renamed', note('B.md'), { from: 'A.md' }),
+					event('r2', at('10:05:00'), 'renamed', note('C.md'), { from: 'B.md' }),
+				],
+			});
+			expect(renames(reading)).toEqual([
+				['rename:r1', ['A.md>C.md']],
+				['rename:r2', ['B.md>C.md']],
+			]);
+		});
+	});
+
 	it('tells the notes one import brought as one, and keeps a note worked on that day', () => {
 		const from = { projectId: 'src', title: 'Book One' };
 		const other = { projectId: 'other', title: 'Book Two' };
