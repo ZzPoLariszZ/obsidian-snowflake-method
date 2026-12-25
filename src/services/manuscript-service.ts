@@ -166,6 +166,12 @@ interface RenameRequest {
   path: string;
   title: string;
   folder?: string;
+  /**
+   * The file name to land under, given whole: for a note going back to a
+   * name it had before the batch being settled renamed it, which is that
+   * name as it was spelt and not the title spelt afresh.
+   */
+  name?: string;
   /** A note the manuscript does not list, taken on the caller's word by its file. */
   unlisted?: boolean;
 }
@@ -800,14 +806,14 @@ export class ManuscriptService {
     // A note that takes a new name leaves the one it has, wherever it lands.
     const vacated = new Set(
       [...others, ...notes]
-        .filter((request) => safeFileName(request.title) !== fileStem(request.path))
+        .filter((request) => landingName(request) !== fileNameOf(normalizePath(request.path)))
         .map((request) => normalizePath(request.path)),
     );
     const requests: RenameRequest[] = [];
     for (const note of notes) {
       let folder = parentOf(note.path);
       if (follow !== null && follow !== folder) {
-        const there = normalizePath(`${follow}/${safeFileName(note.title)}.md`);
+        const there = destinationOf({ path: note.path, title: note.title, folder: follow });
         const free =
           !claimed.has(there) && (this.repository.get(there) === null || vacated.has(there));
         if (free) folder = follow;
@@ -870,10 +876,15 @@ export class ManuscriptService {
         // Its old name is taken: it stays under the one it has, unlisted.
       }
     }
-    const settled: RenameRequest[] = [...new Set([...listed, ...names.keys()])].map((path) => ({
-      path: standing(path),
-      title: names.get(path) ?? fileStem(path),
-    }));
+    const settled: RenameRequest[] = [...new Set([...listed, ...names.keys()])].map((path) => {
+      const title = names.get(path) ?? fileStem(path);
+      return {
+        path: standing(path),
+        title,
+        // The name it had is its file's name as it stood, however that was spelt.
+        ...(title === fileStem(path) ? { name: fileNameOf(path) } : {}),
+      };
+    });
     try {
       await this.runRenames(await this.planRenames(project, settled, [], [], true), origin);
     } catch {
@@ -1912,10 +1923,29 @@ function titlesByPath(
   return new Map(renames.map((rename) => [normalizePath(rename.path), rename.title] as const));
 }
 
+/** A path's last part: the file's name as it stands, its extension with it. */
+function fileNameOf(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/**
+ * The file name a rename leaves its note under. A title is spelt the way a
+ * file name can carry it, so a note asked for the name it already has
+ * keeps its file's name as it stands: the author may have spelt it in a
+ * way the plugin never would, and no one asked for it to be spelt again.
+ */
+function landingName(request: RenameRequest): string {
+  if (request.name !== undefined) return request.name;
+  const path = normalizePath(request.path);
+  return request.title === fileStem(path)
+    ? fileNameOf(path)
+    : `${safeFileName(request.title)}.md`;
+}
+
 /** Where a rename asked of a batch takes its note: its own folder unless the rename names another. */
 function destinationOf(request: RenameRequest): string {
   const folder = request.folder ?? parentOf(normalizePath(request.path));
-  return normalizePath(`${folder}/${safeFileName(request.title)}.md`);
+  return normalizePath(`${folder}/${landingName(request)}`);
 }
 
 /** The imported note's title: the file's name without its Markdown or plain-text extension. */

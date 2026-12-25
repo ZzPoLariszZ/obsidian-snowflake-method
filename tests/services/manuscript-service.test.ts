@@ -2519,6 +2519,42 @@ describe("setting down a run that holds notes lying in the manuscript folder", (
       });
     });
 
+    it("keeps the file name it has, as the author spelt it, where it is asked for no other", async () => {
+      // Names a file may have and the plugin would never spell: two spaces, a full-width space, brackets.
+      const spaced = `${folder}/Chapter  One.md`;
+      const wide = `${folder}/第一章\u3000风起.md`;
+      const marked = `${folder}/Ch [1].md`;
+      await file(spaced, 5120, "# Chapter  One\n\nSpaced words.\n");
+      await file(wide, 6144, "# 第一章\u3000风起\n\nWide words.\n");
+      await file(marked, 7168, "# Ch [1]\n\nMarked words.\n");
+      const renamed = vi.spyOn(service.repository, "renameFile");
+
+      // Set down in the folder it has, only its place changes: no file is renamed.
+      const stayed = await setDown([{ move: wide }], { atStart: true });
+      expect(stayed.moved).toEqual([{ from: wide, to: wide }]);
+      expect(renamed).not.toHaveBeenCalled();
+      expect((await paths())[0]).toBe(wide);
+
+      // Beside a note of another folder it goes there under the very name it has.
+      const followed = await setDown([{ move: spaced }, { move: marked }], { after: one });
+      expect(followed.moved).toEqual([
+        { from: spaced, to: `${folder}/Vol 1/Chapter  One.md` },
+        { from: marked, to: `${folder}/Vol 1/Ch [1].md` },
+      ]);
+      expect(bodyOf(`${folder}/Vol 1/Chapter  One.md`)).toBe("# Chapter  One\n\nSpaced words.");
+      expect(bodyOf(`${folder}/Vol 1/Ch [1].md`)).toBe("# Ch [1]\n\nMarked words.");
+    });
+
+    it("is not refused over a name it never asked for, where another note has the name the plugin would have spelt", async () => {
+      const spaced = `${folder}/Chapter  One.md`;
+      const plain = `${folder}/Chapter One.md`;
+      await file(spaced, 5120, "Spaced words.\n");
+      await file(plain, 6144, "Plain words.\n");
+      const outcome = await setDown([{ move: spaced }], { atStart: true });
+      expect(outcome.moved).toEqual([{ from: spaced, to: spaced }]);
+      expect(await paths()).toEqual([spaced, draft, one, two, four, plain]);
+    });
+
     it("lands with new notes in the run's order, each told beside the one before it in its folder", async () => {
       const outcome = await setDown(
         [{ move: four }, { draft: { title: "A", body: "Words of A.\n" } }, { move: draft }],
@@ -2645,6 +2681,32 @@ describe("setting down a run that holds notes lying in the manuscript folder", (
       expect(stampOf(landed)).toMatchObject({ tags: ["night"], [FRONTMATTER_KEYS.projectId]: project.id });
       // The heading that was the note's name follows the new one, as a renamed note's does.
       expect(bodyOf(landed)).toBe("# Chapter 2 Tagged\n\nRain.");
+    });
+
+    it("is taken in under the file name it has, where it lies and in the folder it follows its neighbour into", async () => {
+      const loose = `${folder}/Loose  Leaf.md`;
+      const wide = `${folder}/Vol 1/散页\u3000一.md`;
+      await service.repository.createPlainFile(loose, "Loose words.\n");
+      await service.repository.createPlainFile(wide, "Wide words.\n");
+      // Read as the import reads them: each under its file's own name.
+      const run = await service.manuscript.readImportRun(project, [{ held: wide }, { held: loose }]);
+      expect(run).toEqual([
+        { join: wide, title: "散页\u3000一" },
+        { join: loose, title: "Loose  Leaf" },
+      ]);
+      const renamed = vi.spyOn(service.repository, "renameFile");
+
+      // At an end the note keeps its folder: it is stamped where it lies, and no file is renamed.
+      const stayed = await setDown(run.slice(0, 1), { atEnd: true });
+      expect(stayed.joined).toEqual([{ from: wide, to: wide }]);
+      expect(renamed).not.toHaveBeenCalled();
+
+      // After a note of the volume it goes into the volume's folder, its name untouched.
+      const landed = `${folder}/Vol 1/Loose  Leaf.md`;
+      const followed = await setDown(run.slice(1), { after: one });
+      expect(followed.joined).toEqual([{ from: loose, to: landed }]);
+      expect(await paths()).toEqual([draft, one, landed, two, four, wide]);
+      expect(bodyOf(landed)).toBe("Loose words.");
     });
 
     it("is refused before anything is written where it cannot come as itself", async () => {
@@ -2828,6 +2890,28 @@ describe("moving a note among the notes its renumbering renames", () => {
     expect(bodyOf(chapter(5))).toContain("# Chapter 5");
     expect(bodyOf(chapter(6))).toContain("# Chapter 6");
     expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Chapter 6.md", "Draft.md"]);
+  });
+
+  it("gives a note back the name it had as it was spelt, where a stopped run leaves it unrenumbered", async () => {
+    // A chapter whose file the author named with two spaces, and a note with no number after the chapters.
+    const spaced = `${folder}/Chapter  4.md`;
+    await service.repository.renameFile(chapter(4), spaced);
+    const aside = await service.manuscript.appendSegment(project, "Aside");
+    vi.spyOn(service.repository, "createManagedFile").mockRejectedValue(new Error("disk full"));
+    await expect(
+      service.manuscript.setRunDownAt(
+        project,
+        [{ move: aside }, { draft: { title: "Chapter 4", body: "New four.\n" } }],
+        { after: chapter(3) },
+        // The new chapter takes the fourth place, so the two after it each move up by one once it lands.
+        (made) => (made === 0 ? [] : [{ path: spaced, title: "Chapter 5" }, rename(5, 6)]),
+        { userInput: false },
+      ),
+    ).rejects.toThrow("disk full");
+    // The moved note took its place and the new one never came: the chapters are named as they were.
+    expect(filesThere()).toEqual(
+      ["Aside.md", "Chapter  4.md", "Chapter 3.md", "Chapter 5.md", "Draft.md"].sort(),
+    );
   });
 });
 
