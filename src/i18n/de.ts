@@ -207,6 +207,15 @@ export const de = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.manuscriptFocus.on': 'Alles außer dem aktuellen Absatz verblasst.\nDas Dashboard bleibt hell.',
 	'settings.manuscriptFocus.deep': 'Wie „Ein“, aber auch das Dashboard verblasst.',
 	'settings.manuscriptFocus.solo': 'Nur das Manuskript, im Vollbild.\nBeim Verlassen kehrt alles zurück.',
+	'settings.manuscriptFocusParagraphOpacity.name': 'Deckkraft verblasster Absätze',
+	'settings.manuscriptFocusParagraphOpacity.desc':
+		'Passt die Deckkraft der übrigen Absätze an.',
+	'settings.manuscriptFocusAreaOpacity.name': 'Deckkraft des verblassten Bereichs',
+	'settings.manuscriptFocusAreaOpacity.desc':
+		'Passt die Deckkraft um den Inhalt herum an.',
+	'settings.manuscriptFocusAreaBrightness.name': 'Helligkeit des verblassten Bereichs',
+	'settings.manuscriptFocusAreaBrightness.desc':
+		'Passt die Helligkeit um den Inhalt herum an.',
 	'settings.mentionHighlight.name': 'Erwähnungen hervorheben',
 	'settings.mentionHighlight.desc': 'Markiert Namen und Aliasse von Entitäten, sensible Wörter, Dialoge und mehr.',
 	'settings.mentionHighlight.off': 'Aus',

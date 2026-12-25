@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import engine from '@xyflow/react/dist/base.css?raw';
 
 import styles from '../styles.css?raw';
-import { PRESENTATION_PROPERTIES, TINT_REACH_CLASSES } from '../src/domain';
+import { FOCUS_FADE_PROPERTIES, PRESENTATION_PROPERTIES, TINT_REACH_CLASSES } from '../src/domain';
 import { RAIL_FLOOR, RAIL_ROOM, RAIL_TIGHT_MARGIN, RAIL_WIDTH } from '../src/ui/margin-room';
 import { scopeCss } from './helpers/scope-css';
 
@@ -381,6 +381,435 @@ describe('styles.css', () => {
 	});
 
 	/**
+	 * How far focus mode steps the page back is the author's: the paragraphs
+	 * around the one being written read their strength from the window's
+	 * body, and everything else on the page keeps its distance from them,
+	 * reckoned once on the two roots a page fades under.
+	 */
+	it('fades the page around the paragraph by the strength the author set, and the rest of it in step', () => {
+		const flat = (selector: string): string => declarations(selector).replace(/\s+/gu, ' ');
+		const strength = `var(${FOCUS_FADE_PROPERTIES.paragraphOpacity}, 0.35)`;
+		const stream = '.snowflake-method-focus .snowflake-method-manuscript-stream.is-writing';
+		const note = '.snowflake-method-note-focus .markdown-source-view';
+		// The paragraphs themselves, in the stream and in a note of Obsidian's own.
+		expect(flat(`${stream} .snowflake-method-segment.is-writing .cm-line`)).toContain(`opacity: ${strength};`);
+		expect(flat(`${note} .cm-content:not(.cm-table-widget *) > *`)).toContain(`opacity: ${strength};`);
+
+		// What keeps its distance from them, on both roots alike.
+		const roots = flat('.snowflake-method-focus');
+		expect(flat('.snowflake-method-note-focus')).toBe(roots);
+		/** What a part stands at where the paragraphs stand at a strength, by the share the stylesheet gives it. */
+		const standing = (part: string, paragraphs: number): number => {
+			const share = new RegExp(
+				`--snowflake-method-focus-${part}-opacity: calc\\( 1 - \\(1 - ${strength.replace(/[()]/gu, '\\$&')}\\) \\* (\\d+) / (\\d+) \\);`,
+				'u',
+			).exec(roots);
+			expect(share, part).not.toBeNull();
+			return 1 - ((1 - paragraphs) * Number(share?.[1])) / Number(share?.[2]);
+		};
+		// Where nothing was chosen each stands where it always stood.
+		expect(standing('beside', 0.35)).toBeCloseTo(0.3, 10);
+		expect(standing('chrome', 0.35)).toBeCloseTo(0.15, 10);
+		expect(standing('touch-chrome', 0.35)).toBeCloseTo(0.6, 10);
+		// Paragraphs left at full strength leave the whole page bright.
+		for (const part of ['beside', 'chrome', 'touch-chrome']) expect(standing(part, 1)).toBe(1);
+		// Fainter paragraphs take the rest further back, never nearer.
+		for (const part of ['beside', 'chrome', 'touch-chrome']) {
+			expect(standing(part, 0.2)).toBeLessThan(standing(part, 0.35));
+			expect(standing(part, 0.6)).toBeGreaterThan(standing(part, 0.35));
+		}
+
+		// The notes beside the one in hand, the book's end, the wheel and a note's backlinks step back whole.
+		const beside = 'opacity: var(--snowflake-method-focus-beside-opacity);';
+		expect(flat(`${stream} .snowflake-method-segment:not(.is-writing)`)).toContain(beside);
+		expect(flat(`${stream} .snowflake-method-manuscript-end`)).toContain(beside);
+		expect(
+			flat('.snowflake-method-focus .snowflake-method-contents-margin.is-writing .snowflake-method-contents-wheel'),
+		).toContain(beside);
+		expect(flat(`${note} .embedded-backlinks`)).toContain(beside);
+		// The chrome of the note in hand all but disappears.
+		const chrome = 'opacity: var(--snowflake-method-focus-chrome-opacity);';
+		expect(flat(`${stream} .snowflake-method-segment.is-writing > .snowflake-method-segment-header`)).toContain(chrome);
+		expect(flat(`${stream} .snowflake-method-segment.is-writing > .snowflake-method-segment-boundary`)).toContain(chrome);
+		expect(flat(`${note} .inline-title`)).toContain(chrome);
+		expect(flat(`${note} .metadata-container`)).toContain(chrome);
+		// And less so where no pointer can bring it back.
+		expect(styles).toMatch(
+			/@media \(pointer: coarse\) \{[\s\S]*?> \.snowflake-method-segment-boundary \{\s*opacity: var\(--snowflake-method-focus-touch-chrome-opacity\);\s*\}\s*\}/u,
+		);
+		// Every one of them comes back whole under the pointer or the keys, as before.
+		for (const selector of [
+			`${stream} .snowflake-method-segment.is-writing > .snowflake-method-segment-header:hover`,
+			`${stream} .snowflake-method-segment.is-writing > .snowflake-method-segment-boundary:focus-within`,
+			`${note} .inline-title:hover`,
+			`${note} .metadata-container:focus-within`,
+		]) {
+			expect(flat(selector), selector).toContain('opacity: 1;');
+		}
+		// No fade of the page is a number written down any more: each is read.
+		const page = styles.slice(
+			styles.indexOf('/* How far the page steps back is the author\'s to set'),
+			styles.indexOf('/* Focus reaches past the page'),
+		);
+		expect(page.length).toBeGreaterThan(0);
+		expect(page.replace(/\/\*[\s\S]*?\*\//gu, ' ')).not.toMatch(/opacity: 0\.\d/u);
+	});
+
+	/**
+	 * The app around the page steps back by two measures the author sets,
+	 * how strongly it shows and how bright it stays, and is given back whole
+	 * under the pointer. Both reach its parts as one opacity, over a ground
+	 * that is darkened only where the author dimmed the area, and no part
+	 * that holds the app's own pieces is drawn through a filter.
+	 */
+	it('fades and dims the app around the page by what the author set, and gives it back under the pointer', () => {
+		/** A rule's declarations on one line, a value broken over lines read as one that is not. */
+		const flat = (selector: string): string =>
+			declarations(selector).replace(/\s+/gu, ' ').replace(/\( /gu, '(').replace(/ \)/gu, ')');
+		const drawn = `opacity: var(${FOCUS_FADE_PROPERTIES.areaOpacity}, 0.25);`;
+		const area = [
+			'body.snowflake-method-focus-app .workspace-ribbon',
+			'body.snowflake-method-focus-app .workspace-tab-header-container',
+			'body.snowflake-method-focus-app .workspace-split.mod-left-split',
+			'body.snowflake-method-focus-app .workspace-split.mod-right-split',
+			'body.snowflake-method-focus-app .workspace-split.mod-root .workspace-leaf:not(.snowflake-method-holds-page):not( .snowflake-method-holds-dashboard )',
+			'body.snowflake-method-focus-app.snowflake-method-focus-dashboard .workspace-split.mod-root .workspace-leaf.snowflake-method-holds-dashboard:not( .snowflake-method-holds-page )',
+		];
+		for (const selector of area) {
+			const faded = flat(selector);
+			expect(faded, selector).toContain(drawn);
+			// A filter would make the part the frame of whatever is fixed inside it.
+			expect(faded, selector).not.toContain('filter');
+			expect(faded, selector).toContain('transition: opacity 200ms ease-in-out;');
+		}
+		// What stands inside a faded part, or over one, keeps the strength alone.
+		const inner = `opacity: var(${FOCUS_FADE_PROPERTIES.areaInnerOpacity}, var(${FOCUS_FADE_PROPERTIES.areaOpacity}, 0.25));`;
+		const strips = ['left', 'right'].map(
+			(side) => `body.snowflake-method-focus-app .workspace-split.mod-${side}-split .workspace-tab-header-container`,
+		);
+		const bar = 'body.snowflake-method-focus-app .status-bar';
+		for (const strip of strips) {
+			expect(flat(strip), strip).toContain(inner);
+			expect(flat(strip), strip).not.toContain('filter');
+		}
+		expect(flat(bar)).toContain(inner);
+		// The bar over a faded part takes the brightness as its own filter, and none where nothing was dimmed.
+		expect(flat(bar)).toContain(`filter: var(${FOCUS_FADE_PROPERTIES.areaFilter}, none);`);
+		expect(flat(bar)).toContain('transition: opacity 200ms ease-in-out, filter 200ms ease-in-out;');
+		// Each comes back whole under the pointer, by a rule that outweighs its fade.
+		for (const selector of [...area, ...strips, bar]) {
+			const back = flat(`${selector}:hover`);
+			expect(back, selector).toContain('opacity: 1;');
+			expect(back, selector).toContain('filter: none;');
+		}
+		// Stilled under the fade's own selector, which is what gives the rule its weight.
+		for (const selector of [...area, bar]) {
+			expect(
+				flat(selector.replace(/^body\./u, 'body.snowflake-method-reduce-motion.')),
+				selector,
+			).toContain('transition: none;');
+		}
+		// The ground is darkened where the author dimmed the area and nowhere else:
+		// on the two containers that paint it, by black cast inward over their own ground.
+		const ground = 'body.snowflake-method-focus-app.snowflake-method-focus-dim';
+		expect(flat(ground)).toContain(
+			`--snowflake-method-focus-area-ground: inset 0 0 0 100vmax rgb(0 0 0 / var(${FOCUS_FADE_PROPERTIES.areaShade}, 0));`,
+		);
+		const shade = 'box-shadow: var(--snowflake-method-focus-area-ground);';
+		expect(flat(`${ground} .workspace`)).toContain(shade);
+		expect(flat(`${ground} .workspace-split.mod-root`)).toContain(shade);
+		// Nothing of theirs is replaced: a theme's ground stays under the black.
+		expect(flat(`${ground} .workspace`)).not.toMatch(/background/u);
+		// The lines between the panes would stand bright in the dark, and step back with a dimmed area only.
+		const lines = `${ground} .workspace-split.mod-root .workspace-leaf-resize-handle`;
+		expect(flat(lines)).toContain(drawn);
+		expect(flat(`${lines}:hover`)).toContain('opacity: 1;');
+		expect(flat(lines.replace(/^body\./u, 'body.snowflake-method-reduce-motion.'))).toContain('transition: none;');
+		expect(styles).not.toMatch(
+			/body\.snowflake-method-focus-app\s+\.workspace-split\.mod-root\s+\.workspace-leaf-resize-handle/u,
+		);
+		// On a mobile body only the panes step back, so only the box that holds a pane has a ground to darken.
+		const mobile = 'body.is-mobile.snowflake-method-focus-app.snowflake-method-focus-dim';
+		expect(flat(`${mobile} .workspace`)).toContain('box-shadow: none;');
+		expect(flat(`${mobile} .workspace-split.mod-root`)).toContain('box-shadow: none;');
+		expect(flat(`${mobile} .workspace-split.mod-root .workspace-tab-container`)).toContain(shade);
+		// A drawer and a tab strip have no hover to come back by, and stay as they are.
+		for (const part of [
+			'.workspace-tab-header-container',
+			'.workspace-split.mod-left-split .workspace-tab-header-container',
+			'.workspace-split.mod-right-split .workspace-tab-header-container',
+			'.workspace-split.mod-left-split',
+			'.workspace-split.mod-right-split',
+		]) {
+			expect(flat(`body.is-mobile.snowflake-method-focus-app ${part}`), part).toContain('opacity: 1;');
+		}
+		// The brightness is a filter only on what stands over ground that is darkened already: this bar,
+		// what stands in the page's margins (the wheel and the counts, the cards) and solo's one button.
+		const bare = styles.replace(/\/\*[\s\S]*?\*\//gu, ' ');
+		expect(bare.match(new RegExp(`var\\(${FOCUS_FADE_PROPERTIES.areaFilter}, none\\)`, 'gu'))).toHaveLength(4);
+		expect(bare).not.toMatch(/filter: brightness\(var\(--snowflake-method-focus/u);
+	});
+
+	/**
+	 * The page's own tab steps back with the rest, all of it but the column
+	 * of text: the header above the page and the bar as parts of the area,
+	 * the margins as ground darkened in two halves with the column standing
+	 * out of them as a sheet with rounded corners, and what stands in the
+	 * margins at the area's strength through its brightness. A margin is
+	 * given back whole, by the side of the page that is in use.
+	 */
+	it('fades and dims the page’s own tab around a rounded sheet of text, and gives a margin back whole', () => {
+		const tidy = (text: string): string => text.replace(/\s+/gu, ' ').replace(/\( /gu, '(').replace(/ \)/gu, ')');
+		const flat = (selector: string): string => tidy(declarations(selector));
+		/** Every rule written under a selector, in the order the stylesheet gives them. */
+		const rules = (selector: string): string[] =>
+			styles
+				.replace(/\/\*[\s\S]*?\*\//gu, ' ')
+				.split('}')
+				.filter((entry) =>
+					(entry.split('{')[0] ?? '')
+						.split(',')
+						.map((one) => one.trim().replace(/\s+/gu, ' '))
+						.includes(selector),
+				)
+				.map((entry) => tidy(entry.split('{')[1] ?? ''));
+		/** One property's layers as a rule gives them, split where a comma stands outside every bracket. */
+		const layers = (rule: string, property: string): string[] => {
+			const from = rule.indexOf(`${property}: `);
+			expect(from, property).toBeGreaterThan(-1);
+			const value = rule.slice(from + property.length + 2, rule.indexOf(';', from));
+			const found: string[] = [];
+			let depth = 0;
+			let start = 0;
+			for (let at = 0; at <= value.length; at += 1) {
+				const character = value[at];
+				if (character === '(') depth += 1;
+				if (character === ')') depth -= 1;
+				if (at < value.length && (character !== ',' || depth !== 0)) continue;
+				found.push(value.slice(start, at).trim());
+				start = at + 1;
+			}
+			return found;
+		};
+		const leaf = '.workspace-leaf.snowflake-method-holds-page';
+		const on = `body.snowflake-method-focus-app ${leaf}`;
+		const dim = `body.snowflake-method-focus-app.snowflake-method-focus-dim ${leaf}`;
+		const drawn = `opacity: var(${FOCUS_FADE_PROPERTIES.areaOpacity}, 0.25);`;
+		const inner = `opacity: var(${FOCUS_FADE_PROPERTIES.areaInnerOpacity}, var(${FOCUS_FADE_PROPERTIES.areaOpacity}, 0.25));`;
+		const filter = `filter: var(${FOCUS_FADE_PROPERTIES.areaFilter}, none);`;
+		// The header and the bar are parts of the area, drawn at its one opacity with no filter.
+		const header = `${on} .view-header`;
+		const bar = `body.snowflake-method-focus-app:not(.snowflake-method-solo) ${leaf} .snowflake-method-manuscript-toolbar`;
+		for (const part of [header, bar]) {
+			expect(flat(part), part).toContain(drawn);
+			expect(flat(part), part).not.toContain('filter');
+			expect(flat(part), part).toContain('transition: opacity 200ms ease-in-out;');
+			expect(flat(`${part}:hover`), part).toContain('opacity: 1;');
+			expect(flat(`${part}:focus-within`), part).toContain('opacity: 1;');
+			expect(flat(part.replace(/^body\./u, 'body.snowflake-method-reduce-motion.')), part).toContain('transition: none;');
+		}
+		// The bar stays while the dress popover hangs from it, and solo is left to its own rules.
+		expect(flat(`${bar}.is-held`)).toContain('opacity: 1;');
+		expect(styles).not.toMatch(/body\.snowflake-method-focus-app\s+\.workspace-leaf\.snowflake-method-holds-page\s+\.snowflake-method-manuscript-toolbar/u);
+		// Only the leaf is read: the class is on its tab group and splits too, which hold other panes.
+		expect(styles).not.toMatch(/body\.snowflake-method-focus-app[^{},]*\s\.snowflake-method-holds-page\s+\.view-header/u);
+		// Their ground is the box the leaf keeps its view in, painted as the page is and darkened where the area is dimmed.
+		expect(flat(`${on} > .workspace-leaf-content`)).toContain(
+			'background-color: var(--snowflake-method-manuscript-surface, var(--background-primary));',
+		);
+		const shade = 'box-shadow: var(--snowflake-method-focus-area-ground);';
+		expect(flat(`${dim} > .workspace-leaf-content`)).toContain(shade);
+		expect(flat(`${dim} .snowflake-method-manuscript-view.is-toolbar`)).toContain(shade);
+		// The margins are bare ground: black at what the brightness leaves out, named once on the body.
+		expect(flat('body.snowflake-method-focus-app.snowflake-method-focus-dim')).toContain(
+			`--snowflake-method-focus-area-veil: rgb(0 0 0 / var(${FOCUS_FADE_PROPERTIES.areaDark}, 0));`,
+		);
+		// The column stands out of the margins as a sheet, on each scrolling box of the page: the stream,
+		// the find bar over it, and a note's own box in either of its modes.
+		const note = `${dim} > .snowflake-method-note-focus`;
+		const stream = `${dim} .snowflake-method-manuscript-stream`;
+		const search = `${dim} .snowflake-method-stream-search`;
+		const boxes = [
+			stream,
+			search,
+			`${note} .markdown-source-view.is-readable-line-width > .cm-editor > .cm-scroller`,
+			`${note} .markdown-reading-view > .markdown-preview-view.is-readable-line-width`,
+		];
+		const measure = (name: string): string => `var(--snowflake-method-focus-sheet-${name})`;
+		const twice = (name: string): string => `calc(${measure(name)} * 2)`;
+		const half = (side: string): string =>
+			`linear-gradient(var(--snowflake-method-focus-veil-${side}), var(--snowflake-method-focus-veil-${side}))`;
+		for (const box of boxes) {
+			const sheet = rules(box).find((rule) => rule.includes('background-image')) ?? '';
+			expect(sheet, box).not.toBe('');
+			// Half the column and the page's own margin to each side of the middle.
+			expect(sheet, box).toContain(
+				'--snowflake-method-focus-sheet-half: calc(var(--snowflake-method-manuscript-width, var(--file-line-width)) / 2 + var(--file-margins-x, var(--size-4-8)));',
+			);
+			expect(sheet, box).toContain('--snowflake-method-focus-sheet-corner: var(--radius-l);');
+			// The sheet is the page's own ground, opaque, so its pieces may lie over one another.
+			expect(sheet, box).toContain(
+				'--snowflake-method-focus-sheet-ground: var(--snowflake-method-manuscript-surface, var(--background-primary));',
+			);
+			expect(sheet, box).toContain(
+				`--snowflake-method-focus-sheet-round: radial-gradient(circle closest-side, ${measure('ground')} calc(100% - 0.5px), transparent calc(100% + 0.5px));`,
+			);
+			expect(sheet, box).toContain(
+				`--snowflake-method-focus-sheet-flat: linear-gradient(${measure('ground')}, ${measure('ground')});`,
+			);
+			// A disc in each corner and two bars crossed, over the black's two halves.
+			expect(layers(sheet, 'background-image'), box).toEqual([
+				measure('round'),
+				measure('round'),
+				measure('round'),
+				measure('round'),
+				measure('flat'),
+				measure('flat'),
+				half('left'),
+				half('right'),
+			]);
+			expect(layers(sheet, 'background-size'), box).toEqual([
+				`${twice('head-corner')} ${twice('head-corner')}`,
+				`${twice('head-corner')} ${twice('head-corner')}`,
+				`${twice('foot-corner')} ${twice('foot-corner')}`,
+				`${twice('foot-corner')} ${twice('foot-corner')}`,
+				`${twice('half')} calc(100% + ${measure('head')} + ${measure('foot')} - ${measure('head-corner')} - ${measure('foot-corner')})`,
+				`calc((${measure('half')} - ${measure('corner')}) * 2) 200vmax`,
+				'200vmax 200vmax',
+				'200vmax 200vmax',
+			]);
+			// The top and the foot are the box's own edges, its padding outside the room all this is measured in.
+			expect(layers(sheet, 'background-position'), box).toEqual([
+				`calc(50% - ${measure('half')} + ${measure('head-corner')}) calc(0% - ${measure('head')})`,
+				`calc(50% + ${measure('half')} - ${measure('head-corner')}) calc(0% - ${measure('head')})`,
+				`calc(50% - ${measure('half')} + ${measure('foot-corner')}) calc(100% + ${measure('foot')})`,
+				`calc(50% + ${measure('half')} - ${measure('foot-corner')}) calc(100% + ${measure('foot')})`,
+				`50% calc(0% - ${measure('head')} + ${measure('head-corner')})`,
+				'50% 50%',
+				'calc(50% - 100vmax) 50%',
+				'calc(50% + 100vmax) 50%',
+			]);
+			expect(sheet, box).toContain('background-repeat: no-repeat;');
+			// Measured in the room the column is centred in, which leaves out what a scrollbar keeps.
+			expect(sheet, box).toContain('background-origin: content-box;');
+			// A note's box keeps the app's margin above and below, and every corner is round until a box says otherwise.
+			expect(sheet, box).toContain('--snowflake-method-focus-sheet-head: var(--file-margins-y, var(--size-4-8));');
+			expect(sheet, box).toContain('--snowflake-method-focus-sheet-foot: var(--file-margins-y, var(--size-4-8));');
+			expect(sheet, box).toContain(`--snowflake-method-focus-sheet-head-corner: ${measure('corner')};`);
+			expect(sheet, box).toContain(`--snowflake-method-focus-sheet-foot-corner: ${measure('corner')};`);
+			// Both halves are the area's black until a side is given back.
+			for (const side of ['left', 'right']) {
+				expect(sheet, box).toContain(`--snowflake-method-focus-veil-${side}: var(--snowflake-method-focus-area-veil);`);
+			}
+			// Nothing of the box's own ground is replaced.
+			expect(sheet, box).not.toContain('background-color');
+		}
+		// The stream paints a ground of its own beneath, since the box around it is darkened for the bar.
+		const lifted =
+			'transition: --snowflake-method-focus-veil-left 200ms ease-in-out, --snowflake-method-focus-veil-right 200ms ease-in-out;';
+		const [ground, , streamKeeps] = rules(stream);
+		expect(ground).toContain('background-color: var(--snowflake-method-manuscript-surface);');
+		// Each of the plugin's boxes says what it keeps above and below, after the rule they share:
+		// the stream its head and the tail it is given, the find bar its own head and a square foot.
+		expect(rules(stream)).toHaveLength(3);
+		expect(streamKeeps).toContain('--snowflake-method-focus-sheet-head: var(--size-4-8);');
+		expect(streamKeeps).toContain('--snowflake-method-focus-sheet-foot: var(--snowflake-method-manuscript-tail, 0px);');
+		expect(streamKeeps).toContain(lifted);
+		const [, searchKeeps] = rules(search);
+		expect(rules(search)).toHaveLength(2);
+		expect(searchKeeps).toContain('--snowflake-method-focus-sheet-head: var(--size-4-2);');
+		// A square end has no corner and reaches far past its edge instead of to it.
+		expect(searchKeeps).toContain('--snowflake-method-focus-sheet-foot-corner: 0px;');
+		expect(searchKeeps).toContain('--snowflake-method-focus-sheet-foot: 100vmax;');
+		expect(searchKeeps).toContain(lifted);
+		// Under an open find bar the stream's top is square: the bar is the top of the sheet.
+		const under = flat(`${search} ~ .snowflake-method-manuscript-stream`);
+		expect(under).toContain('--snowflake-method-focus-sheet-head-corner: 0px;');
+		expect(under).toContain('--snowflake-method-focus-sheet-head: 100vmax;');
+		// The find bar's head is deeper on a phone or a tablet, and the sheet's top goes with it.
+		// The line the app rules under the bar there would cross both margins undimmed, and is left unruled.
+		const touch = flat(search.replace(/^body\./u, 'body.is-mobile.'));
+		expect(touch).toContain('--snowflake-method-focus-sheet-head: var(--size-4-4);');
+		expect(touch).toContain('border-bottom-color: transparent;');
+		// Each half of the black is a registered colour, so that it can be lifted by degrees.
+		const bare = styles.replace(/\/\*[\s\S]*?\*\//gu, ' ').replace(/\s+/gu, ' ');
+		for (const side of ['left', 'right']) {
+			expect(bare).toContain(
+				`@property --snowflake-method-focus-veil-${side} { syntax: '<color>'; inherits: false; initial-value: transparent; }`,
+			);
+		}
+		for (const box of [stream, search]) {
+			expect(flat(box.replace(/^body\./u, 'body.snowflake-method-reduce-motion.')), box).toContain('transition: none;');
+		}
+		// What stands in the margins keeps the strength alone and takes the brightness as its own filter.
+		const wheel = `${on} .snowflake-method-contents-wheel`;
+		const card = `${on} .snowflake-method-rail-card`;
+		for (const part of [wheel, `${on} .snowflake-method-milestone::before`, card]) {
+			expect(flat(part), part).toContain(inner);
+			expect(flat(part), part).toContain(filter);
+		}
+		expect(flat(wheel)).toContain('transition: opacity 200ms ease-in-out, filter 200ms ease-in-out;');
+		// A card goes on gliding with its words: the fade is added to its own transitions.
+		expect(flat(card)).toContain(
+			'transition: top 250ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, opacity 200ms ease-in-out, filter 200ms ease-in-out;',
+		);
+		expect(flat(card.replace(/^body\./u, 'body.snowflake-method-reduce-motion.'))).toContain(
+			'transition: top 250ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out;',
+		);
+		expect(flat(wheel.replace(/^body\./u, 'body.snowflake-method-reduce-motion.'))).toContain('transition: none;');
+		// While a note is written in, the wheel goes on stepping back with the neighbours where that is further.
+		const writing = `${on} .snowflake-method-contents-margin.is-writing .snowflake-method-contents-wheel`;
+		expect(flat(writing)).toContain(
+			`opacity: min(var(${FOCUS_FADE_PROPERTIES.areaInnerOpacity}, var(${FOCUS_FADE_PROPERTIES.areaOpacity}, 0.25)), var(--snowflake-method-focus-beside-opacity));`,
+		);
+		// A margin comes back whole, by the side the view says is in use: that half of the black is
+		// lifted on the stream and on the find bar over it...
+		const view = '.snowflake-method-manuscript-view';
+		for (const side of ['left', 'right']) {
+			for (const box of ['.snowflake-method-manuscript-stream', '.snowflake-method-stream-search']) {
+				const given = flat(`${dim} ${view}.is-${side}-lit ${box}`);
+				expect(given, `${side} ${box}`).toContain(`--snowflake-method-focus-veil-${side}: transparent;`);
+				expect(given, `${side} ${box}`).not.toContain(`--snowflake-method-focus-veil-${side === 'left' ? 'right' : 'left'}`);
+			}
+		}
+		// ...and everything standing on that side comes back with it, by rules that outweigh the fades:
+		// the wheel and the counts on the one, every card on the other. A card in hand comes back by itself.
+		for (const back of [
+			`${on} ${view}.is-left-lit .snowflake-method-contents-wheel`,
+			`${on} ${view}.is-left-lit .snowflake-method-contents-margin.is-writing .snowflake-method-contents-wheel`,
+			`${on} ${view}.is-left-lit .snowflake-method-milestone::before`,
+			`${on} ${view}.is-right-lit .snowflake-method-rail-card`,
+			`${card}.is-draft`,
+			`${card}.is-editing`,
+			`${card}.is-jumped`,
+		]) {
+			expect(flat(back), back).toContain('opacity: 1;');
+			expect(flat(back), back).toContain('filter: none;');
+		}
+		// Nothing in a margin comes back alone under the pointer, and the wheel has no ground of its own to stand on.
+		const block = styles.slice(styles.indexOf('/* The page\'s own tab steps back with the rest'), styles.indexOf('/* Solo: nothing but the page'));
+		expect(block.length).toBeGreaterThan(0);
+		expect(block).not.toMatch(/snowflake-method-(contents-wheel|rail-card|milestone)[^\s,{]*:(hover|focus-within)/u);
+		expect(tidy(block.replace(/\/\*[\s\S]*?\*\//gu, ' '))).not.toContain(`${dim} .snowflake-method-contents-wheel`);
+		// Beside a dimmed area the counts stand clear of the sheet, a step past the page's own margin,
+		// whether focus is on or off: turning it then moves nothing.
+		expect(flat('body.snowflake-method-focus-dim .snowflake-method-milestone::before')).toContain(
+			'right: calc(100% + var(--snowflake-method-page-margin, var(--size-4-8)) + var(--size-4-2));',
+		);
+		// The status bar lies over the column too, and is drawn there as its words alone.
+		const status = flat('body.snowflake-method-focus-app.snowflake-method-focus-dim .status-bar:not(:hover)');
+		expect(status).toContain('border-color: transparent;');
+		expect(status).toContain('background-color: transparent;');
+		// A finger has no hover to bring the header or the bar back by: they stay.
+		for (const part of [header, bar]) {
+			expect(flat(part.replace(/^body\./u, 'body.is-mobile.')), part).toContain('opacity: 1;');
+		}
+		// Told by classes and states alone.
+		expect(block).not.toContain(':has(');
+		expect(block).not.toContain('!important');
+	});
+
+	/**
 	 * Solo puts the bar away with the rest: every button but the one that
 	 * leads back out, which stays, faded. The bar keeps its room and comes
 	 * back under the pointer or the keys, and stays while the dress popover
@@ -397,8 +826,12 @@ describe('styles.css', () => {
 		const out = flat(`${away} > .snowflake-method-toolbar-focus`);
 		expect(out).toContain('opacity: 0.3;');
 		expect(out).toContain('pointer-events: auto;');
-		// The line under the bar goes with the buttons.
-		expect(flat(away)).toContain('border-bottom-color: transparent;');
+		// The line under the bar goes with the buttons. Put away, the bar is ground of the faded area:
+		// where the area is dimmed the bar and its line are darkened as the margins are, and the one
+		// button takes the brightness as its filter.
+		expect(flat(away)).toContain('border-bottom-color: var(--snowflake-method-focus-area-veil, transparent);');
+		expect(flat(away)).toContain('box-shadow: inset 0 0 0 100vmax var(--snowflake-method-focus-area-veil, transparent);');
+		expect(out).toContain(`filter: var(${FOCUS_FADE_PROPERTIES.areaFilter}, none);`);
 		// Only what is drawn changes: the bar keeps its room, so the page under it never moves.
 		for (const selector of [bar, `${bar} > *`, away, `${away} > *`, `${away} > .snowflake-method-toolbar-focus`]) {
 			expect(flat(selector), selector).not.toMatch(
@@ -406,8 +839,8 @@ describe('styles.css', () => {
 			);
 		}
 		// Both ways are a fade, stilled under Reduce animations by rules of the fades' own weight.
-		expect(flat(`${bar} > *`)).toContain('transition: opacity 200ms ease-in-out;');
-		expect(flat(bar)).toContain('transition: border-color 200ms ease-in-out;');
+		expect(flat(`${bar} > *`)).toContain('transition: opacity 200ms ease-in-out, filter 200ms ease-in-out;');
+		expect(flat(bar)).toContain('transition: border-color 200ms ease-in-out, box-shadow 200ms ease-in-out;');
 		const still = bar.replace(/^body\./u, 'body.snowflake-method-reduce-motion.');
 		expect(flat(still)).toContain('transition: none;');
 		expect(flat(`${still} > *`)).toContain('transition: none;');
@@ -723,7 +1156,7 @@ describe('styles.css', () => {
 			declarations(
 				'.snowflake-method-focus .snowflake-method-contents-margin.is-writing .snowflake-method-contents-wheel',
 			),
-		).toContain('opacity: 0.3');
+		).toContain('opacity: var(--snowflake-method-focus-beside-opacity)');
 		expect(
 			declarations(
 				'.snowflake-method-focus .snowflake-method-contents-margin.is-writing .snowflake-method-contents-wheel:focus-within',

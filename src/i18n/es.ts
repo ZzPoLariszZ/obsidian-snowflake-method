@@ -207,6 +207,15 @@ export const es = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.manuscriptFocus.on': 'Todo se atenúa salvo el párrafo actual.\nEl panel sigue iluminado.',
 	'settings.manuscriptFocus.deep': 'Igual que “Activado”, pero el panel también se atenúa.',
 	'settings.manuscriptFocus.solo': 'Solo el manuscrito, a pantalla completa.\nTodo vuelve a la normalidad al salir.',
+	'settings.manuscriptFocusParagraphOpacity.name': 'Opacidad de los párrafos atenuados',
+	'settings.manuscriptFocusParagraphOpacity.desc':
+		'Ajusta la opacidad de los demás párrafos.',
+	'settings.manuscriptFocusAreaOpacity.name': 'Opacidad de la zona atenuada',
+	'settings.manuscriptFocusAreaOpacity.desc':
+		'Ajusta la opacidad alrededor del contenido.',
+	'settings.manuscriptFocusAreaBrightness.name': 'Brillo de la zona atenuada',
+	'settings.manuscriptFocusAreaBrightness.desc':
+		'Ajusta el brillo alrededor del contenido.',
 	'settings.mentionHighlight.name': 'Resaltar menciones',
 	'settings.mentionHighlight.desc': 'Marca nombres y alias de entidades, palabras sensibles, diálogos y más.',
 	'settings.mentionHighlight.off': 'Desactivado',

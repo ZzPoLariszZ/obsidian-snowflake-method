@@ -216,6 +216,15 @@ export const zhCN: Readonly<Record<TranslationKey, string>> = {
 		'写作时，除当前段落外的内容都会淡化。\n工作台保持明亮。',
 	'settings.manuscriptFocus.deep': '工作台也会一并淡化，其余与「开」相同。',
 	'settings.manuscriptFocus.solo': '全屏只显示正文。\n离开正文流后全部恢复。',
+	'settings.manuscriptFocusParagraphOpacity.name': '淡化段落不透明度',
+	'settings.manuscriptFocusParagraphOpacity.desc':
+		'调整其余段落的不透明度。',
+	'settings.manuscriptFocusAreaOpacity.name': '淡化区域不透明度',
+	'settings.manuscriptFocusAreaOpacity.desc':
+		'调整正文以外区域的不透明度。',
+	'settings.manuscriptFocusAreaBrightness.name': '淡化区域亮度',
+	'settings.manuscriptFocusAreaBrightness.desc':
+		'调整正文以外区域的亮度。',
 	'settings.mentionHighlight.name': '高亮提及',
 	'settings.mentionHighlight.desc':
 		'标记实体名称与别名、敏感词、对话等。',

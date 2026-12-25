@@ -108,6 +108,7 @@ import {
 	contentsIsTight,
 	marginIsTight,
 } from './margin-room';
+import { watchMarginUse } from './margin-use';
 import { addMentionMenuItems, openMentionMenu } from './mention-menu';
 import { openMentionModeMenu } from './mention-mode-menu';
 import { leadMenuWith, MENU_TITLE_SECTION } from './menu-sections';
@@ -405,6 +406,8 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	private renamed = new Map<string, string>();
 	/** Takes down the watch kept on the page's box. */
 	private releaseStreamWatch: (() => void) | null = null;
+	/** Stops telling the page which of its margins is in use. */
+	private releaseMarginUse: (() => void) | null = null;
 	/** Where the outermost milestone label stands, as the last look at the labels found it. */
 	private milestoneEdge: number | null = null;
 	/** The furthest a milestone label has reached from the column, for the lane the wheel leaves them. */
@@ -753,6 +756,9 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	async onOpen(): Promise<void> {
 		this.contentEl.addClass('snowflake-method-manuscript-view');
 		keepEscapeInView(this);
+		// Focus mode gives a margin back whole while the wheel or a card in
+		// it is in use, and the stylesheet reads which from the page.
+		this.releaseMarginUse = watchMarginUse(this.contentEl);
 		// The dress popover shows the ground for the mode in force; a theme
 		// change may have swapped the mode under it, so it closes and reopens
 		// right rather than showing the other mode's tints.
@@ -792,6 +798,8 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 		this.host.marginCards.retire(this);
 		this.host.contents.retire(this);
 		this.dropContents();
+		this.releaseMarginUse?.();
+		this.releaseMarginUse = null;
 		if (this.marginViewportFrame !== null) {
 			this.contentEl.win.cancelAnimationFrame(this.marginViewportFrame);
 			this.marginViewportFrame = null;
@@ -842,6 +850,17 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 		void this.refresh().catch((error: unknown) => {
 			this.showError(error);
 		});
+	}
+
+	/**
+	 * The margins asked again from outside, of a page whose pane has not
+	 * changed: where the word milestones stand beside the column has, which
+	 * they do beside a dimmed area, and the lane the wheel leaves them
+	 * starts over with them. A page put away asks when it is shown.
+	 */
+	remeasureMargins(): void {
+		this.milestoneReach = 0;
+		if (this.containerEl.isShown()) this.syncMargins();
 	}
 
 	/**

@@ -207,6 +207,15 @@ export const ko = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.manuscriptFocus.on': '현재 문단을 제외한 모든 내용이 흐려집니다.\n대시보드는 밝게 유지됩니다.',
 	'settings.manuscriptFocus.deep': '‘켬’과 같지만 대시보드도 함께 흐려집니다.',
 	'settings.manuscriptFocus.solo': '전체 화면에 원고만 표시합니다.\n원고 스트림을 나가면 모두 원래대로 돌아옵니다.',
+	'settings.manuscriptFocusParagraphOpacity.name': '흐려진 문단 불투명도',
+	'settings.manuscriptFocusParagraphOpacity.desc':
+		'나머지 문단의 불투명도를 조정합니다.',
+	'settings.manuscriptFocusAreaOpacity.name': '흐려진 영역 불투명도',
+	'settings.manuscriptFocusAreaOpacity.desc':
+		'본문 바깥 영역의 불투명도를 조정합니다.',
+	'settings.manuscriptFocusAreaBrightness.name': '흐려진 영역 밝기',
+	'settings.manuscriptFocusAreaBrightness.desc':
+		'본문 바깥 영역의 밝기를 조정합니다.',
 	'settings.mentionHighlight.name': '언급 강조',
 	'settings.mentionHighlight.desc': '엔티티 이름과 별칭, 금칙어, 대화문 등을 표시합니다.',
 	'settings.mentionHighlight.off': '끔',

@@ -207,6 +207,15 @@ export const zhTW = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.manuscriptFocus.on': '寫作時，除目前段落外的內容都會淡化。\n工作台保持明亮。',
 	'settings.manuscriptFocus.deep': '工作台也會一併淡化，其餘與「開」相同。',
 	'settings.manuscriptFocus.solo': '全螢幕只顯示正文。\n離開正文流後全部恢復。',
+	'settings.manuscriptFocusParagraphOpacity.name': '淡化段落不透明度',
+	'settings.manuscriptFocusParagraphOpacity.desc':
+		'調整其餘段落的不透明度。',
+	'settings.manuscriptFocusAreaOpacity.name': '淡化區域不透明度',
+	'settings.manuscriptFocusAreaOpacity.desc':
+		'調整正文以外區域的不透明度。',
+	'settings.manuscriptFocusAreaBrightness.name': '淡化區域亮度',
+	'settings.manuscriptFocusAreaBrightness.desc':
+		'調整正文以外區域的亮度。',
 	'settings.mentionHighlight.name': '醒目提示提及',
 	'settings.mentionHighlight.desc': '標記實體名稱與別名、敏感詞、對話等。',
 	'settings.mentionHighlight.off': '關閉',

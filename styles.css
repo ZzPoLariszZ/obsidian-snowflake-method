@@ -8554,7 +8554,7 @@ body {
 /* In focus mode the wheel steps back with the neighbouring notes while a
    note is written in, and returns under the pointer or the keys. */
 .snowflake-method-focus .snowflake-method-contents-margin.is-writing .snowflake-method-contents-wheel {
-	opacity: 0.3;
+	opacity: var(--snowflake-method-focus-beside-opacity);
 	transition: opacity 200ms ease-in-out;
 }
 
@@ -10226,13 +10226,35 @@ td.snowflake-method-tracking-numeric {
 	color: var(--interactive-accent);
 }
 
+/* How far the page steps back is the author's to set, and reaches here on
+   the window's body: how strongly the paragraphs around the one being
+   written still show, 0.35 where nothing was chosen. The rest of the page
+   keeps its distance from them, reckoned here once for the rules below:
+   what steps further back whole stands at 0.3 beside that 0.35, the chrome
+   that all but disappears at 0.15, and the same chrome where no pointer
+   can bring it back at 0.6. Each is the paragraphs' own fade made deeper or
+   shallower, so paragraphs left at full strength leave the whole page
+   bright, and a strength under nought is no strength at all. */
+.snowflake-method-focus,
+.snowflake-method-note-focus {
+	--snowflake-method-focus-beside-opacity: calc(
+		1 - (1 - var(--snowflake-method-focus-paragraph-opacity, 0.35)) * 14 / 13
+	);
+	--snowflake-method-focus-chrome-opacity: calc(
+		1 - (1 - var(--snowflake-method-focus-paragraph-opacity, 0.35)) * 17 / 13
+	);
+	--snowflake-method-focus-touch-chrome-opacity: calc(
+		1 - (1 - var(--snowflake-method-focus-paragraph-opacity, 0.35)) * 8 / 13
+	);
+}
+
 /* Inside the stream, while something is being written: the note in hand keeps
    only the paragraph under the caret at full strength. */
 .snowflake-method-focus
 	.snowflake-method-manuscript-stream.is-writing
 	.snowflake-method-segment.is-writing
 	.cm-line {
-	opacity: 0.35;
+	opacity: var(--snowflake-method-focus-paragraph-opacity, 0.35);
 	transition: opacity 200ms ease-in-out;
 }
 
@@ -10250,7 +10272,7 @@ td.snowflake-method-tracking-numeric {
 .snowflake-method-focus
 	.snowflake-method-manuscript-stream.is-writing
 	.snowflake-method-manuscript-end {
-	opacity: 0.3;
+	opacity: var(--snowflake-method-focus-beside-opacity);
 	transition: opacity 200ms ease-in-out;
 }
 
@@ -10265,7 +10287,7 @@ td.snowflake-method-tracking-numeric {
 	.snowflake-method-manuscript-stream.is-writing
 	.snowflake-method-segment.is-writing
 	> .snowflake-method-segment-boundary {
-	opacity: 0.15;
+	opacity: var(--snowflake-method-focus-chrome-opacity);
 	transition: opacity 200ms ease-in-out;
 }
 
@@ -10297,7 +10319,7 @@ td.snowflake-method-tracking-numeric {
 	.markdown-source-view
 	.cm-content:not(.cm-table-widget *)
 	> * {
-	opacity: 0.35;
+	opacity: var(--snowflake-method-focus-paragraph-opacity, 0.35);
 	transition: opacity 200ms ease-in-out;
 }
 
@@ -10313,12 +10335,12 @@ td.snowflake-method-tracking-numeric {
    follows the note, its backlinks, steps back as the stream's end does. */
 .snowflake-method-note-focus .markdown-source-view .inline-title,
 .snowflake-method-note-focus .markdown-source-view .metadata-container {
-	opacity: 0.15;
+	opacity: var(--snowflake-method-focus-chrome-opacity);
 	transition: opacity 200ms ease-in-out;
 }
 
 .snowflake-method-note-focus .markdown-source-view .embedded-backlinks {
-	opacity: 0.3;
+	opacity: var(--snowflake-method-focus-beside-opacity);
 	transition: opacity 200ms ease-in-out;
 }
 
@@ -10338,10 +10360,17 @@ td.snowflake-method-tracking-numeric {
    written, which is the project's note in front or else every stream, its
    tab group and splits, the leaf holding a dashboard — because asking the
    selector engine what a container holds is the kind of question the plugin
-   review flags for its invalidation costs. */
+   review flags for its invalidation costs.
+
+   How far the area steps back is the author's to set, and reaches here on
+   the window's body: how strongly it still shows, a quarter where nothing
+   was chosen, and how bright it stays. Both are one opacity. An area that
+   is dimmed is drawn fainter over a ground that is darkened, which shows
+   the same as the whole of it drawn through a filter, and a filter is kept
+   off these containers: it makes its box the frame of whatever is fixed
+   inside it, and the app keeps a piece of its own fixed inside the ribbon. */
 body.snowflake-method-focus-app .workspace-ribbon,
 body.snowflake-method-focus-app .workspace-tab-header-container,
-body.snowflake-method-focus-app .status-bar,
 body.snowflake-method-focus-app .workspace-split.mod-left-split,
 body.snowflake-method-focus-app .workspace-split.mod-right-split,
 body.snowflake-method-focus-app
@@ -10349,7 +10378,7 @@ body.snowflake-method-focus-app
 	.workspace-leaf:not(.snowflake-method-holds-page):not(
 		.snowflake-method-holds-dashboard
 	) {
-	opacity: 0.25;
+	opacity: var(--snowflake-method-focus-area-opacity, 0.25);
 	transition: opacity 200ms ease-in-out;
 }
 
@@ -10358,15 +10387,92 @@ body.snowflake-method-focus-app.snowflake-method-focus-dashboard
 	.workspace-leaf.snowflake-method-holds-dashboard:not(
 		.snowflake-method-holds-page
 	) {
-	opacity: 0.25;
+	opacity: var(--snowflake-method-focus-area-opacity, 0.25);
 	transition: opacity 200ms ease-in-out;
+}
+
+/* The ground behind a dimmed area, darkened by black laid over it on the two
+   containers that paint it: the workspace behind the ribbon and the
+   sidebars, and the main area behind its panes and tab strips. The black is
+   a shadow cast inward, which lies over whatever ground a theme gave them
+   and under all they hold, so the page covers it. A body that dims nothing
+   wears no such class, and these containers are left as the theme has
+   them. */
+body.snowflake-method-focus-app.snowflake-method-focus-dim {
+	--snowflake-method-focus-area-ground: inset 0 0 0 100vmax
+		rgb(0 0 0 / var(--snowflake-method-focus-area-shade, 0));
+	--snowflake-method-focus-area-veil: rgb(
+		0 0 0 / var(--snowflake-method-focus-area-dark, 0)
+	);
+}
+
+body.snowflake-method-focus-app.snowflake-method-focus-dim .workspace,
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-split.mod-root {
+	box-shadow: var(--snowflake-method-focus-area-ground);
+}
+
+/* The lines between the main area's panes belong to no pane, and no fade
+   ever reached them. In a dimmed area they would be left standing bright
+   in the dark, so there they step back with it. */
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-split.mod-root
+	.workspace-leaf-resize-handle {
+	opacity: var(--snowflake-method-focus-area-opacity, 0.25);
+	transition: opacity 200ms ease-in-out;
+}
+
+/* What stands inside a faded part, a sidebar's own tab strip, has that
+   part's dimming behind it already and keeps the strength alone. So does
+   what stands over one, the status bar, which is small and holds nothing
+   fixed, and takes the brightness as a filter of its own. */
+body.snowflake-method-focus-app
+	.workspace-split.mod-left-split
+	.workspace-tab-header-container,
+body.snowflake-method-focus-app
+	.workspace-split.mod-right-split
+	.workspace-tab-header-container {
+	opacity: var(
+		--snowflake-method-focus-area-inner-opacity,
+		var(--snowflake-method-focus-area-opacity, 0.25)
+	);
+}
+
+body.snowflake-method-focus-app .status-bar {
+	opacity: var(
+		--snowflake-method-focus-area-inner-opacity,
+		var(--snowflake-method-focus-area-opacity, 0.25)
+	);
+	filter: var(--snowflake-method-focus-area-filter, none);
+	transition:
+		opacity 200ms ease-in-out,
+		filter 200ms ease-in-out;
+}
+
+/* The bar lies over the page as well, and so over the column of text, where
+   a ground and a frame of its own drawn through the brightness would show
+   as a dark patch on the one thing left bright. In a dimmed area it is
+   drawn as its words alone until the pointer is on it. */
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.status-bar:not(:hover) {
+	border-color: transparent;
+	background-color: transparent;
 }
 
 /* Each restore outweighs its own dim: a hover rule that carries less
    specificity than the fade it undoes restores nothing at all. */
 body.snowflake-method-focus-app .workspace-ribbon:hover,
 body.snowflake-method-focus-app .workspace-tab-header-container:hover,
+body.snowflake-method-focus-app
+	.workspace-split.mod-left-split
+	.workspace-tab-header-container:hover,
+body.snowflake-method-focus-app
+	.workspace-split.mod-right-split
+	.workspace-tab-header-container:hover,
 body.snowflake-method-focus-app .status-bar:hover,
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-split.mod-root
+	.workspace-leaf-resize-handle:hover,
 body.snowflake-method-focus-app .workspace-split.mod-left-split:hover,
 body.snowflake-method-focus-app .workspace-split.mod-right-split:hover,
 body.snowflake-method-focus-app
@@ -10380,6 +10486,384 @@ body.snowflake-method-focus-app.snowflake-method-focus-dashboard
 		.snowflake-method-holds-page
 	):hover {
 	opacity: 1;
+	filter: none;
+}
+
+/* The page's own tab steps back with the rest, all of it but the column of
+   text: the header above the page, the bar, and the margins either side
+   with what stands in them. Only the leaf that holds the page is read, for
+   its class is laid on the tab group and the splits above it as well.
+
+   The header and the bar are parts of the area as a sidebar is: drawn at
+   the area's one opacity over a ground of their own, and given back whole
+   under the pointer or the keys, the bar also while the dress popover
+   hangs from it. Their ground is the box the leaf keeps its view in,
+   painted as the page is, so a faded bar thins toward the page's colour
+   and not toward a theme's bare one, and darkened with the rest where the
+   author dimmed the area. In the stream the bar stands inside the page's
+   own box, which is darkened for it the same way. Solo has its own way
+   with the bar, further down, and is left to it. */
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	> .workspace-leaf-content {
+	background-color: var(
+		--snowflake-method-manuscript-surface,
+		var(--background-primary)
+	);
+}
+
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.view-header,
+body.snowflake-method-focus-app:not(.snowflake-method-solo)
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar {
+	opacity: var(--snowflake-method-focus-area-opacity, 0.25);
+	transition: opacity 200ms ease-in-out;
+}
+
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.view-header:hover,
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.view-header:focus-within,
+body.snowflake-method-focus-app:not(.snowflake-method-solo)
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar:hover,
+body.snowflake-method-focus-app:not(.snowflake-method-solo)
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar:focus-within,
+body.snowflake-method-focus-app:not(.snowflake-method-solo)
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar.is-held {
+	opacity: 1;
+}
+
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	> .workspace-leaf-content,
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-toolbar {
+	box-shadow: var(--snowflake-method-focus-area-ground);
+}
+
+/* The margins are ground with nothing over it, darkened to the brightness
+   the author chose and no further, and the column stands out of them as a
+   sheet with rounded corners. All of it is the scrolling box's own ground,
+   so it stays where it is while the page moves over it, and it is measured
+   from the middle of the room the column is centred in, which leaves out
+   what a scrollbar keeps: half the column and the page's own margin to
+   each side. So the view measures nothing for it and it follows the dress
+   as it changes.
+
+   Black is laid over each half of the box, the two meeting under the
+   sheet, and the sheet is painted over them in the page's own ground,
+   which is what the box stands on already: two bars crossed, and a disc
+   in each corner the bars leave bare. The pieces lie over one another,
+   which shows nowhere, being one opaque colour, so no seam can open
+   between them as it could between pieces of the black. The top and the
+   foot of the sheet are the box's own edges, which lie the box's padding
+   outside the room the pieces are measured in, so each box says what it
+   keeps there.
+
+   The find bar above the stream carries the same ground and is the top of
+   the sheet while it is open: the stream under it keeps a square top and
+   the bar a square foot, and a square end reaches far past its edge
+   instead of to it. The stream paints its own ground beneath, since the
+   box around it is darkened for the bar's sake. A note is read by the
+   chain down to its own scrolling box, which a table's cell or an
+   embedded note is not on. */
+
+/* Each half's black, registered as a colour so that it can be lifted and
+   laid again by degrees. Where the registration is not understood the
+   black changes at once. */
+@property --snowflake-method-focus-veil-left {
+	syntax: '<color>';
+	inherits: false;
+	initial-value: transparent;
+}
+
+@property --snowflake-method-focus-veil-right {
+	syntax: '<color>';
+	inherits: false;
+	initial-value: transparent;
+}
+
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-stream {
+	background-color: var(--snowflake-method-manuscript-surface);
+}
+
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-stream,
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-stream-search,
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	> .snowflake-method-note-focus
+	.markdown-source-view.is-readable-line-width
+	> .cm-editor
+	> .cm-scroller,
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	> .snowflake-method-note-focus
+	.markdown-reading-view
+	> .markdown-preview-view.is-readable-line-width {
+	--snowflake-method-focus-sheet-half: calc(
+		var(--snowflake-method-manuscript-width, var(--file-line-width)) / 2 +
+			var(--file-margins-x, var(--size-4-8))
+	);
+	--snowflake-method-focus-sheet-corner: var(--radius-l);
+	--snowflake-method-focus-sheet-head-corner: var(--snowflake-method-focus-sheet-corner);
+	--snowflake-method-focus-sheet-foot-corner: var(--snowflake-method-focus-sheet-corner);
+	--snowflake-method-focus-sheet-head: var(--file-margins-y, var(--size-4-8));
+	--snowflake-method-focus-sheet-foot: var(--file-margins-y, var(--size-4-8));
+	--snowflake-method-focus-sheet-ground: var(
+		--snowflake-method-manuscript-surface,
+		var(--background-primary)
+	);
+	--snowflake-method-focus-sheet-round: radial-gradient(
+		circle closest-side,
+		var(--snowflake-method-focus-sheet-ground) calc(100% - 0.5px),
+		transparent calc(100% + 0.5px)
+	);
+	--snowflake-method-focus-sheet-flat: linear-gradient(
+		var(--snowflake-method-focus-sheet-ground),
+		var(--snowflake-method-focus-sheet-ground)
+	);
+	--snowflake-method-focus-veil-left: var(--snowflake-method-focus-area-veil);
+	--snowflake-method-focus-veil-right: var(--snowflake-method-focus-area-veil);
+	background-image:
+		var(--snowflake-method-focus-sheet-round),
+		var(--snowflake-method-focus-sheet-round),
+		var(--snowflake-method-focus-sheet-round),
+		var(--snowflake-method-focus-sheet-round),
+		var(--snowflake-method-focus-sheet-flat),
+		var(--snowflake-method-focus-sheet-flat),
+		linear-gradient(
+			var(--snowflake-method-focus-veil-left),
+			var(--snowflake-method-focus-veil-left)
+		),
+		linear-gradient(
+			var(--snowflake-method-focus-veil-right),
+			var(--snowflake-method-focus-veil-right)
+		);
+	background-repeat: no-repeat;
+	background-origin: content-box;
+	background-size:
+		calc(var(--snowflake-method-focus-sheet-head-corner) * 2)
+			calc(var(--snowflake-method-focus-sheet-head-corner) * 2),
+		calc(var(--snowflake-method-focus-sheet-head-corner) * 2)
+			calc(var(--snowflake-method-focus-sheet-head-corner) * 2),
+		calc(var(--snowflake-method-focus-sheet-foot-corner) * 2)
+			calc(var(--snowflake-method-focus-sheet-foot-corner) * 2),
+		calc(var(--snowflake-method-focus-sheet-foot-corner) * 2)
+			calc(var(--snowflake-method-focus-sheet-foot-corner) * 2),
+		calc(var(--snowflake-method-focus-sheet-half) * 2)
+			calc(
+				100% + var(--snowflake-method-focus-sheet-head) +
+					var(--snowflake-method-focus-sheet-foot) -
+					var(--snowflake-method-focus-sheet-head-corner) -
+					var(--snowflake-method-focus-sheet-foot-corner)
+			),
+		calc(
+				(
+						var(--snowflake-method-focus-sheet-half) -
+							var(--snowflake-method-focus-sheet-corner)
+					) * 2
+			)
+			200vmax,
+		200vmax 200vmax,
+		200vmax 200vmax;
+	background-position:
+		calc(
+				50% - var(--snowflake-method-focus-sheet-half) +
+					var(--snowflake-method-focus-sheet-head-corner)
+			)
+			calc(0% - var(--snowflake-method-focus-sheet-head)),
+		calc(
+				50% + var(--snowflake-method-focus-sheet-half) -
+					var(--snowflake-method-focus-sheet-head-corner)
+			)
+			calc(0% - var(--snowflake-method-focus-sheet-head)),
+		calc(
+				50% - var(--snowflake-method-focus-sheet-half) +
+					var(--snowflake-method-focus-sheet-foot-corner)
+			)
+			calc(100% + var(--snowflake-method-focus-sheet-foot)),
+		calc(
+				50% + var(--snowflake-method-focus-sheet-half) -
+					var(--snowflake-method-focus-sheet-foot-corner)
+			)
+			calc(100% + var(--snowflake-method-focus-sheet-foot)),
+		50%
+			calc(
+				0% - var(--snowflake-method-focus-sheet-head) +
+					var(--snowflake-method-focus-sheet-head-corner)
+			),
+		50% 50%,
+		calc(50% - 100vmax) 50%,
+		calc(50% + 100vmax) 50%;
+}
+
+/* What each of the plugin's own boxes keeps above and below its room, and
+   which ends are square. The halves of the black are lifted and laid by
+   degrees on these two, which are the ones a margin is given back on. */
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-stream {
+	--snowflake-method-focus-sheet-head: var(--size-4-8);
+	--snowflake-method-focus-sheet-foot: var(--snowflake-method-manuscript-tail, 0px);
+	transition:
+		--snowflake-method-focus-veil-left 200ms ease-in-out,
+		--snowflake-method-focus-veil-right 200ms ease-in-out;
+}
+
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-stream-search {
+	--snowflake-method-focus-sheet-head: var(--size-4-2);
+	--snowflake-method-focus-sheet-foot-corner: 0px;
+	--snowflake-method-focus-sheet-foot: 100vmax;
+	transition:
+		--snowflake-method-focus-veil-left 200ms ease-in-out,
+		--snowflake-method-focus-veil-right 200ms ease-in-out;
+}
+
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-stream-search
+	~ .snowflake-method-manuscript-stream {
+	--snowflake-method-focus-sheet-head-corner: 0px;
+	--snowflake-method-focus-sheet-head: 100vmax;
+}
+
+/* What stands in the margins steps back with them: the wheel of chapters,
+   the cards, and the counts beside the column. Each stands on ground that
+   is darkened already, so it keeps the strength alone and takes the
+   brightness as a filter of its own, which is safe on boxes that are the
+   plugin's and hold nothing fixed. While a note is written in, the wheel
+   goes on stepping back with the neighbouring notes where that is
+   further. */
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-contents-wheel,
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-milestone::before {
+	opacity: var(
+		--snowflake-method-focus-area-inner-opacity,
+		var(--snowflake-method-focus-area-opacity, 0.25)
+	);
+	filter: var(--snowflake-method-focus-area-filter, none);
+	transition:
+		opacity 200ms ease-in-out,
+		filter 200ms ease-in-out;
+}
+
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-contents-margin.is-writing
+	.snowflake-method-contents-wheel {
+	opacity: min(
+		var(
+		--snowflake-method-focus-area-inner-opacity,
+		var(--snowflake-method-focus-area-opacity, 0.25)
+	),
+		var(--snowflake-method-focus-beside-opacity)
+	);
+}
+
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-rail-card {
+	opacity: var(
+		--snowflake-method-focus-area-inner-opacity,
+		var(--snowflake-method-focus-area-opacity, 0.25)
+	);
+	filter: var(--snowflake-method-focus-area-filter, none);
+	transition:
+		top 250ms ease-out,
+		border-color 150ms ease-out,
+		box-shadow 150ms ease-out,
+		opacity 200ms ease-in-out,
+		filter 200ms ease-in-out;
+}
+
+/* A margin comes back whole, as a sidebar does, and not only the one thing
+   in it that the pointer is on. The view says which side is in use: the
+   wheel's while the pointer or the keys are in the wheel, the cards' while
+   they are in a card. That half of the black is lifted, the find bar's
+   share of it too, and everything standing on that side comes back with
+   it. A card being written, or just jumped to, comes back by itself
+   wherever the pointer is. */
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-left-lit
+	.snowflake-method-manuscript-stream,
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-left-lit
+	.snowflake-method-stream-search {
+	--snowflake-method-focus-veil-left: transparent;
+}
+
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-right-lit
+	.snowflake-method-manuscript-stream,
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-right-lit
+	.snowflake-method-stream-search {
+	--snowflake-method-focus-veil-right: transparent;
+}
+
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-left-lit
+	.snowflake-method-contents-wheel,
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-left-lit
+	.snowflake-method-contents-margin.is-writing
+	.snowflake-method-contents-wheel,
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-left-lit
+	.snowflake-method-milestone::before,
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-view.is-right-lit
+	.snowflake-method-rail-card,
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-rail-card.is-draft,
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-rail-card.is-editing,
+body.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-rail-card.is-jumped {
+	opacity: 1;
+	filter: none;
+}
+
+/* Beside a dimmed area the counts stand clear of the sheet, in the margin
+   proper: at their usual place, inside the page's own margin, the sheet's
+   edge ran through them. Asked for by the brightness the author keeps and
+   not by focus being on, so that turning focus on and off moves nothing.
+   The view measures the room the counts have again when that changes. */
+body.snowflake-method-focus-dim .snowflake-method-milestone::before {
+	right: calc(
+		100% + var(--snowflake-method-page-margin, var(--size-4-8)) +
+			var(--size-4-2)
+	);
 }
 
 /* Solo: nothing but the page being written. The sidebars are folded by the
@@ -10415,24 +10899,34 @@ body.snowflake-method-solo
    but the one that leads back out, which is left faded where it stands.
    Only what is drawn changes. The bar keeps its room, so the page does not
    move as it goes and comes, and it comes back whole under the pointer or
-   the keys, and stays while the dress popover hangs from it. */
+   the keys, and stays while the dress popover hangs from it. Put away, the
+   bar is ground of the faded area and its one button a thing standing on
+   it: where the author dimmed the area the bar and the line under it are
+   darkened as the margins are, and the button takes the brightness as its
+   filter. */
 body.snowflake-method-solo
 	.snowflake-method-holds-page
 	.snowflake-method-manuscript-toolbar {
-	transition: border-color 200ms ease-in-out;
+	transition:
+		border-color 200ms ease-in-out,
+		box-shadow 200ms ease-in-out;
 }
 
 body.snowflake-method-solo
 	.snowflake-method-holds-page
 	.snowflake-method-manuscript-toolbar
 	> * {
-	transition: opacity 200ms ease-in-out;
+	transition:
+		opacity 200ms ease-in-out,
+		filter 200ms ease-in-out;
 }
 
 body.snowflake-method-solo
 	.snowflake-method-holds-page
 	.snowflake-method-manuscript-toolbar:not(:hover):not(:focus-within):not(.is-held) {
-	border-bottom-color: transparent;
+	border-bottom-color: var(--snowflake-method-focus-area-veil, transparent);
+	box-shadow: inset 0 0 0 100vmax
+		var(--snowflake-method-focus-area-veil, transparent);
 }
 
 /* A button that is not seen is not pressed either: the pointer over where
@@ -10450,6 +10944,7 @@ body.snowflake-method-solo
 	.snowflake-method-manuscript-toolbar:not(:hover):not(:focus-within):not(.is-held)
 	> .snowflake-method-toolbar-focus {
 	opacity: 0.3;
+	filter: var(--snowflake-method-focus-area-filter, none);
 	pointer-events: auto;
 }
 
@@ -10492,6 +10987,9 @@ body.snowflake-method-reduce-motion.snowflake-method-focus-app .workspace-ribbon
 body.snowflake-method-reduce-motion.snowflake-method-focus-app
 	.workspace-tab-header-container,
 body.snowflake-method-reduce-motion.snowflake-method-focus-app .status-bar,
+body.snowflake-method-reduce-motion.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-split.mod-root
+	.workspace-leaf-resize-handle,
 body.snowflake-method-reduce-motion.snowflake-method-focus-app
 	.workspace-split.mod-left-split,
 body.snowflake-method-reduce-motion.snowflake-method-focus-app
@@ -10506,6 +11004,24 @@ body.snowflake-method-reduce-motion.snowflake-method-focus-app.snowflake-method-
 	.workspace-leaf.snowflake-method-holds-dashboard:not(
 		.snowflake-method-holds-page
 	),
+body.snowflake-method-reduce-motion.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.view-header,
+body.snowflake-method-reduce-motion.snowflake-method-focus-app:not(.snowflake-method-solo)
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar,
+body.snowflake-method-reduce-motion.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-contents-wheel,
+body.snowflake-method-reduce-motion.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-milestone::before,
+body.snowflake-method-reduce-motion.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-stream,
+body.snowflake-method-reduce-motion.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-stream-search,
 body.snowflake-method-reduce-motion.snowflake-method-solo
 	.snowflake-method-holds-page
 	.snowflake-method-manuscript-toolbar,
@@ -10514,6 +11030,17 @@ body.snowflake-method-reduce-motion.snowflake-method-solo
 	.snowflake-method-manuscript-toolbar
 	> * {
 	transition: none;
+}
+
+/* A card keeps the glide that tells it is the same card following its
+   words, which is no part of the fade. */
+body.snowflake-method-reduce-motion.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-rail-card {
+	transition:
+		top 250ms ease-out,
+		border-color 150ms ease-out,
+		box-shadow 150ms ease-out;
 }
 
 /* The level named where an ordinary slider shows its number. Its box is as
@@ -23000,9 +23527,54 @@ body.is-tablet .snowflake-method-sticky-resize[data-edge='sw'] {
 /* The app's chrome on a mobile body is its drawers and its tab strip, which
    a finger has no hover to bring back from a fade: they stay bright. */
 body.is-mobile.snowflake-method-focus-app .workspace-tab-header-container,
+body.is-mobile.snowflake-method-focus-app
+	.workspace-split.mod-left-split
+	.workspace-tab-header-container,
+body.is-mobile.snowflake-method-focus-app
+	.workspace-split.mod-right-split
+	.workspace-tab-header-container,
 body.is-mobile.snowflake-method-focus-app .workspace-split.mod-left-split,
 body.is-mobile.snowflake-method-focus-app .workspace-split.mod-right-split {
 	opacity: 1;
+}
+
+/* The page's own header and bar are as far from a hover: they stay too. */
+body.is-mobile.snowflake-method-focus-app
+	.workspace-leaf.snowflake-method-holds-page
+	.view-header,
+body.is-mobile.snowflake-method-focus-app:not(.snowflake-method-solo)
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar {
+	opacity: 1;
+}
+
+/* The find bar keeps more above its rows on a mobile body, and the top of
+   the sheet a dimmed area leaves bright is measured from there while the
+   bar is open. The app also rules a line under the bar here, from one edge
+   of the pane to the other, which would cross both dimmed margins at full
+   brightness: it is left unruled, and the bar's ground, which reaches past
+   its foot, shows in its place. */
+body.is-mobile.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-stream-search {
+	--snowflake-method-focus-sheet-head: var(--size-4-4);
+	border-bottom-color: transparent;
+}
+
+/* So the ground of a dimmed area is darkened only where something still
+   steps back, which on a mobile body is the panes beside the page: behind
+   each pane, in the box that holds it. Laid over the whole main area it
+   would darken the band above a tab strip that stays bright. */
+body.is-mobile.snowflake-method-focus-app.snowflake-method-focus-dim .workspace,
+body.is-mobile.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-split.mod-root {
+	box-shadow: none;
+}
+
+body.is-mobile.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-split.mod-root
+	.workspace-tab-container {
+	box-shadow: var(--snowflake-method-focus-area-ground);
 }
 
 /* What a hover revealed, a finger has no way to: the chapter's actions and
@@ -23037,6 +23609,6 @@ body.is-mobile.snowflake-method-focus-app .workspace-split.mod-right-split {
 		.snowflake-method-manuscript-stream.is-writing
 		.snowflake-method-segment.is-writing
 		> .snowflake-method-segment-boundary {
-		opacity: 0.6;
+		opacity: var(--snowflake-method-focus-touch-chrome-opacity);
 	}
 }

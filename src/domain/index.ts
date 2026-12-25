@@ -17,6 +17,7 @@ export * from './export-marks';
 export * from './export-prose';
 export * from './export-sheet';
 export * from './fingerprint';
+export * from './focus-fade';
 export * from './foreshadowing';
 export * from './freeform';
 export * from './gallery';

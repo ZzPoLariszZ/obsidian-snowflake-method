@@ -207,6 +207,15 @@ export const fr = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.manuscriptFocus.on': 'Tout s\'estompe sauf le paragraphe actuel.\nLe tableau de bord reste lumineux.',
 	'settings.manuscriptFocus.deep': 'Comme « Activé », mais le tableau de bord s\'estompe aussi.',
 	'settings.manuscriptFocus.solo': 'Uniquement le manuscrit, en plein écran.\nTout revient quand vous en sortez.',
+	'settings.manuscriptFocusParagraphOpacity.name': 'Opacité des paragraphes estompés',
+	'settings.manuscriptFocusParagraphOpacity.desc':
+		'Ajuste l\'opacité des autres paragraphes.',
+	'settings.manuscriptFocusAreaOpacity.name': 'Opacité de la zone estompée',
+	'settings.manuscriptFocusAreaOpacity.desc':
+		'Ajuste l\'opacité autour du contenu.',
+	'settings.manuscriptFocusAreaBrightness.name': 'Luminosité de la zone estompée',
+	'settings.manuscriptFocusAreaBrightness.desc':
+		'Ajuste la luminosité autour du contenu.',
 	'settings.mentionHighlight.name': 'Surligner les mentions',
 	'settings.mentionHighlight.desc': 'Marque les noms et alias des entités, les mots sensibles, les dialogues, etc.',
 	'settings.mentionHighlight.off': 'Désactivé',

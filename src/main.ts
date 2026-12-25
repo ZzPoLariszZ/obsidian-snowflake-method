@@ -107,6 +107,9 @@ import {
 	sanitizeTitleAlign,
 	sessionPace,
 	tintReach,
+	focusAreaDimmed,
+	focusFadeStyle,
+	FOCUS_FADE_PROPERTIES,
 	splitMentionIgnores,
 	addDays,
 	daysInMonth,
@@ -355,6 +358,8 @@ import {
 	DEFAULT_SETTINGS,
 	SnowflakeSettingTab,
 	exportWatermarkStyle,
+	focusFadeOf,
+	isFocusFadeKey,
 	isManuscriptPresentationKey,
 	sanitizeSettings,
 	type ManuscriptFocusLevel,
@@ -685,6 +690,14 @@ const FIELD_ALIGN_PROPERTY = '--snowflake-method-field-align';
 /** Worn by a window's body while the typography sets first lines in, with the measure beside it. */
 const INDENT_FIELDS_CLASS = 'snowflake-method-indent-fields';
 const FIELD_INDENT_PROPERTY = '--snowflake-method-field-indent';
+/** Every property a window's body carries focus mode's fades in. */
+const FOCUS_FADE_BODY_PROPERTIES: readonly string[] = Object.values(FOCUS_FADE_PROPERTIES);
+/**
+ * Worn by a window's body while the author keeps the area around the text
+ * dimmed, which is when the ground behind that area is darkened. A body
+ * without it leaves the ground to the theme.
+ */
+const FOCUS_DIM_CLASS = 'snowflake-method-focus-dim';
 const SCROLLBAR_WIDTH_PROPERTY = '--snowflake-method-scrollbar-width';
 /**
  * The width a scrollbar has on this machine whether or not the plugin's own
@@ -1086,6 +1099,8 @@ export default class SnowflakeMethodPlugin
 	private soloFullscreen = false;
 	/** Every document wearing the plugin's body classes, popouts included. */
 	private readonly dressedDocuments = new Set<Document>();
+	/** Whether the area around the text was dimmed when the bodies were last dressed, and unknown before that. */
+	private focusAreaDimmedLast: boolean | null = null;
 	private readonly scrollbarDocuments = new Set<Document>();
 
 	/**
@@ -1254,9 +1269,13 @@ export default class SnowflakeMethodPlugin
 					HIDE_TOOLTIPS_CLASS,
 					ALIGN_FIELDS_CLASS,
 					INDENT_FIELDS_CLASS,
+					FOCUS_DIM_CLASS,
 				);
 				targetWindow.document.body.style.removeProperty(FIELD_ALIGN_PROPERTY);
 				targetWindow.document.body.style.removeProperty(FIELD_INDENT_PROPERTY);
+				for (const property of FOCUS_FADE_BODY_PROPERTIES) {
+					targetWindow.document.body.style.removeProperty(property);
+				}
 				applyTintReach(targetWindow.document, NO_TINT_REACH);
 				this.dressedDocuments.delete(targetWindow.document);
 				targetWindow.document.body.style.removeProperty(
@@ -1425,9 +1444,13 @@ export default class SnowflakeMethodPlugin
 					HIDE_TOOLTIPS_CLASS,
 					ALIGN_FIELDS_CLASS,
 					INDENT_FIELDS_CLASS,
+					FOCUS_DIM_CLASS,
 				);
 				targetDocument.body.style.removeProperty(FIELD_ALIGN_PROPERTY);
 				targetDocument.body.style.removeProperty(FIELD_INDENT_PROPERTY);
+				for (const property of FOCUS_FADE_BODY_PROPERTIES) {
+					targetDocument.body.style.removeProperty(property);
+				}
 				applyTintReach(targetDocument, NO_TINT_REACH);
 			}
 			this.dressedDocuments.clear();
@@ -4594,6 +4617,12 @@ export default class SnowflakeMethodPlugin
 			this.applyBodyPreferences();
 			return;
 		}
+		// And so is how far focus mode steps things back: the fades read it
+		// from there, so a rail is dragged live and nothing else hears of it.
+		if (isFocusFadeKey(key)) {
+			this.applyBodyPreferences();
+			return;
+		}
 		// How far the dress reaches: the open notes are dressed or undressed
 		// afresh, and every editor asked again whether its note is one of them.
 		if (key === 'manuscriptPresentationScope') {
@@ -4746,6 +4775,14 @@ export default class SnowflakeMethodPlugin
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			this.applyBodyPreferencesToDocument(leaf.view.containerEl.doc);
 		});
+		// The word milestones stand further out beside a dimmed area, clear of
+		// the sheet the text is on, so as the area turns dimmed or back every
+		// stream measures the room its margins have again. Nothing was
+		// measured against an answer before the first one.
+		const dimmed = focusAreaDimmed(focusFadeOf(this.settings));
+		const before = this.focusAreaDimmedLast ?? null;
+		this.focusAreaDimmedLast = dimmed;
+		if (before !== null && before !== dimmed) this.remeasureManuscriptMargins();
 	}
 
 	/**
@@ -4892,8 +4929,10 @@ export default class SnowflakeMethodPlugin
 
 	/**
 	 * The author's dress choices, worn by a window's body as classes: fewer
-	 * animations, no scrollbars and no tooltips. The settings window shares
-	 * the main window's body classes, so it needs no telling of its own.
+	 * animations, no scrollbars and no tooltips, and beside them what the
+	 * fields follow of the typography and how far focus mode steps things
+	 * back. The settings window shares the main window's body classes, so
+	 * it needs no telling of its own.
 	 */
 	private applyBodyPreferencesToDocument(targetDocument: Document): void {
 		this.dressedDocuments.add(targetDocument);
@@ -4941,6 +4980,16 @@ export default class SnowflakeMethodPlugin
 		} else {
 			targetDocument.body.style.removeProperty(FIELD_INDENT_PROPERTY);
 		}
+		// How far focus mode steps things back, for the fades to read: a
+		// measure left where it always was says nothing, and the
+		// stylesheet's own number stands. A dimmed area is drawn over a
+		// darkened ground, which the class asks for.
+		const fade = focusFadeOf(this.settings);
+		for (const [property, value] of Object.entries(focusFadeStyle(fade))) {
+			if (value === null) targetDocument.body.style.removeProperty(property);
+			else targetDocument.body.style.setProperty(property, value);
+		}
+		targetDocument.body.classList.toggle(FOCUS_DIM_CLASS, focusAreaDimmed(fade));
 		// The page's ground, for the tabs over the tinted pages, and wherever
 		// it reaches past the typography: over the plugin's own views,
 		// dialogs and panels, or over the whole app. The settings window
@@ -11192,6 +11241,20 @@ export default class SnowflakeMethodPlugin
 		)) {
 			if (leaf.view instanceof SnowflakeManuscriptView) {
 				leaf.view.applyPresentation();
+			}
+		}
+	}
+
+	/**
+	 * Every open stream asked again what its margins hold, for a change
+	 * that no resize tells it of. A stream put away asks when it is shown.
+	 */
+	private remeasureManuscriptMargins(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(
+			MANUSCRIPT_VIEW_TYPE,
+		)) {
+			if (leaf.view instanceof SnowflakeManuscriptView) {
+				leaf.view.remeasureMargins();
 			}
 		}
 	}

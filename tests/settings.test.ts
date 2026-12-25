@@ -1,6 +1,7 @@
 import { Setting } from 'obsidian';
 import { describe, expect, it } from 'vitest';
 import {
+	DEFAULT_FOCUS_FADE,
 	DEFAULT_MANUSCRIPT_PRESENTATION,
 	PROJECT_LANGUAGES,
 	type CustomHighlightRule,
@@ -18,7 +19,10 @@ import {
 	DEFAULT_SETTINGS,
 	SnowflakeSettingTab,
 	exportWatermarkStyle,
+	focusFadeOf,
+	isFocusFadeKey,
 	isManuscriptPresentationKey,
+	FOCUS_FADE_SETTINGS_KEYS,
 	PRESENTATION_SETTINGS_KEYS,
 	sanitizeSettings,
 	type SnowflakeSettings,
@@ -1071,6 +1075,206 @@ describe('word milestone settings', () => {
 		expect(sanitizeSettings({ manuscriptMilestones: true }).manuscriptMilestones).toBe(
 			true,
 		);
+	});
+});
+
+describe('focus mode’s fade settings', () => {
+	type Row = {
+		name: string;
+		desc?: unknown;
+		visible?: boolean | (() => boolean);
+		render?: (setting: unknown) => void;
+		control?: unknown;
+	};
+
+	/** The stream's section of a page a test may write through, with what the plugin was asked and in what order. */
+	function streamSection(uiLocale: SnowflakeSettings['uiLocale'] = 'en', heading = 'Manuscript stream') {
+		const settings: SnowflakeSettings = { ...DEFAULT_SETTINGS, uiLocale };
+		const asked: string[] = [];
+		const plugin = {
+			settings,
+			saveSettings: async () => {
+				asked.push('saved');
+			},
+			saveSettingsSoon: () => {
+				asked.push('saved soon');
+			},
+			handleSettingsChanged: async (key: string) => {
+				asked.push(`told ${key}`);
+			},
+			confirmBoundaryProtectionOff: async () => true,
+			recordingSettings: () => null,
+			localApiSettings: () => null,
+		} as unknown as SnowflakeMethodPlugin;
+		const tab = new SnowflakeSettingTab({} as never, plugin);
+		const rows = (): Row[] => {
+			const groups = tab.getSettingDefinitions() as { heading?: string; items?: Row[] }[];
+			const found = groups.find((one) => one.heading === heading);
+			if (found === undefined) throw new Error(`The page has no ${heading} section.`);
+			return (found.items ?? []).filter((row) => row.name.length > 0);
+		};
+		return { tab, settings, asked, rows };
+	}
+
+	const KEYS = ['manuscriptFocusParagraphOpacity', 'manuscriptFocusAreaOpacity', 'manuscriptFocusAreaBrightness'] as const;
+
+	it('start where the fades stood before they could be set', () => {
+		expect(focusFadeOf(DEFAULT_SETTINGS)).toEqual(DEFAULT_FOCUS_FADE);
+		expect(focusFadeOf(sanitizeSettings(undefined))).toEqual({ paragraphOpacity: 35, areaOpacity: 25, areaBrightness: 100 });
+		// Settings written before the fades could be set carry none, and read as the usual.
+		expect(focusFadeOf(sanitizeSettings({ manuscriptFocusLevel: 'deep' }))).toEqual(DEFAULT_FOCUS_FADE);
+	});
+
+	it('keep each as the nearest whole number inside its limits, and the usual for what is no number', () => {
+		const kept = sanitizeSettings({
+			manuscriptFocusParagraphOpacity: 49.6,
+			manuscriptFocusAreaOpacity: 'faint',
+			manuscriptFocusAreaBrightness: -3,
+		});
+		expect(focusFadeOf(kept)).toEqual({ paragraphOpacity: 50, areaOpacity: 25, areaBrightness: 0 });
+		expect(sanitizeSettings({ manuscriptFocusAreaOpacity: 400 }).manuscriptFocusAreaOpacity).toBe(100);
+		// Nothing and the whole are values like any other.
+		const ends = sanitizeSettings({
+			manuscriptFocusParagraphOpacity: 0,
+			manuscriptFocusAreaOpacity: 100,
+			manuscriptFocusAreaBrightness: 0,
+		});
+		expect(focusFadeOf(ends)).toEqual({ paragraphOpacity: 0, areaOpacity: 100, areaBrightness: 0 });
+	});
+
+	it('are told from every other setting, one key a measure', () => {
+		expect(FOCUS_FADE_SETTINGS_KEYS).toEqual({
+			paragraphOpacity: 'manuscriptFocusParagraphOpacity',
+			areaOpacity: 'manuscriptFocusAreaOpacity',
+			areaBrightness: 'manuscriptFocusAreaBrightness',
+		});
+		for (const key of KEYS) {
+			expect(isFocusFadeKey(key), key).toBe(true);
+			// The page's dress is the typography's, and these are not of it.
+			expect(isManuscriptPresentationKey(key), key).toBe(false);
+		}
+		expect(isFocusFadeKey('manuscriptFocusLevel')).toBe(false);
+		expect(isFocusFadeKey('exportWatermarkOpacity')).toBe(false);
+	});
+
+	it('stand right under the focus row, and stay there whatever the level', async () => {
+		const { tab, rows } = streamSection();
+		const names = (): string[] => rows().map((row) => row.name);
+		const at = names().indexOf('Focus mode');
+		expect(names().slice(at - 1, at + 5)).toEqual([
+			'Typewriter scrolling',
+			'Focus mode',
+			'Faded paragraph opacity',
+			'Faded area opacity',
+			'Faded area brightness',
+			'Highlight mentions',
+		]);
+		const fades = (): Row[] => rows().slice(at + 1, at + 4);
+		expect(fades().map((row) => row.desc)).toEqual([
+			'Adjust the opacity of the other paragraphs.',
+			'Adjust the opacity around the content.',
+			'Adjust the brightness around the content.',
+		]);
+		// Drawn by hand on the page's own rail, and never hidden: the level's
+		// handle rebuilds nothing, so a row that came and went with it would not.
+		for (const row of fades()) {
+			expect([row.control, typeof row.render, row.visible], row.name).toEqual([undefined, 'function', undefined]);
+		}
+		for (const level of ['on', 'deep', 'solo', 'off'] as const) {
+			await tab.setControlValue('manuscriptFocusLevel', level);
+			expect(names().slice(at, at + 4), level).toEqual([
+				'Focus mode',
+				'Faded paragraph opacity',
+				'Faded area opacity',
+				'Faded area brightness',
+			]);
+		}
+		expect(repeatedKeys(tab)).toEqual([]);
+	});
+
+	it('are named in the page’s own language', () => {
+		const names = streamSection('zh-CN', '正文流')
+			.rows()
+			.map((row) => row.name);
+		const at = names.indexOf('专注模式');
+		expect(names.slice(at, at + 4)).toEqual(['专注模式', '淡化段落不透明度', '淡化区域不透明度', '淡化区域亮度']);
+	});
+
+	it('move on the page’s own rail, are shown as the hand moves and saved once it rests', async () => {
+		const { tab, settings, asked, rows } = streamSection();
+		const dom = new CorkboardDom();
+		type Part = { disabled: boolean; getValue(): unknown; change(value: number): void; click(): void };
+		const draw = (name: string): { box: CorkboardElement; parts: Part[] } => {
+			const host = dom.container.createDiv();
+			const setting = new Setting(host as unknown as HTMLElement).setName(name);
+			const drawn = rows().find((row) => row.name === name);
+			if (drawn === undefined) throw new Error(`No row is named ${name}.`);
+			drawn.render?.(setting);
+			const box = host.querySelector('.setting-item');
+			if (box === null) throw new Error(`${name} drew no row.`);
+			return { box, parts: setting.components as unknown as Part[] };
+		};
+		const words = (box: CorkboardElement): string | undefined => box.querySelector('.snowflake-method-answer')?.textContent;
+		/** The store is asked without being waited on, so a test lets it land. */
+		const landed = async (): Promise<void> => {
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		};
+
+		// Where the handle waits and what it says, a stop along the rail and what it stores, and the way back.
+		// The rail stops at every part in the hundred, so a measure is set without steps to be seen.
+		const measures: [string, (typeof KEYS)[number], number, string, number, number, string][] = [
+			['Faded paragraph opacity', 'manuscriptFocusParagraphOpacity', 35, '35%', 47, 47, '47%'],
+			['Faded area opacity', 'manuscriptFocusAreaOpacity', 25, '25%', 0, 0, '0%'],
+			['Faded area brightness', 'manuscriptFocusAreaBrightness', 100, '100%', 63, 63, '63%'],
+		];
+		for (const [name, key, rest, restWords, stop, value, valueWords] of measures) {
+			const { box, parts } = draw(name);
+			// The row of a measure, as the typography's rows are: the value in words, the way back, the rail.
+			expect(box.classes.has('snowflake-method-presentation-row'), name).toBe(true);
+			expect(box.classes.has('snowflake-method-stop-slider-row'), name).toBe(true);
+			const [reset, slider] = parts;
+			if (reset === undefined || slider === undefined) throw new Error(`${name} has no rail.`);
+			expect([slider.getValue(), words(box), reset.disabled], name).toEqual([rest, restWords, true]);
+			asked.length = 0;
+			slider.change(stop);
+			await landed();
+			expect([settings[key], words(box), reset.disabled], name).toEqual([value, valueWords, false]);
+			// The windows are told first, so the fade follows the hand, and the
+			// file catches up a moment later: a drag is one file and not a file a stop.
+			expect(asked, name).toEqual([`told ${key}`, 'saved soon']);
+			asked.length = 0;
+			reset.click();
+			await landed();
+			expect([settings[key], words(box), reset.disabled, slider.getValue()], name).toEqual([
+				DEFAULT_SETTINGS[key],
+				restWords,
+				true,
+				rest,
+			]);
+			expect(asked, name).toEqual([`told ${key}`, 'saved soon']);
+			slider.change(stop);
+			await landed();
+		}
+		expect(focusFadeOf(settings)).toEqual({ paragraphOpacity: 47, areaOpacity: 0, areaBrightness: 63 });
+		// The level beside them is written before it is told, as it always was.
+		asked.length = 0;
+		await tab.setControlValue('manuscriptFocusLevel', 'on');
+		expect(asked).toEqual(['saved', 'told manuscriptFocusLevel']);
+	});
+
+	it('keep nothing that is no measure, whoever asks', async () => {
+		const { tab, settings } = streamSection();
+		for (const key of KEYS) {
+			for (const wrong of [101, -1, 12.5, '35', null, true]) {
+				const held = settings[key];
+				await tab.setControlValue(key, wrong);
+				expect(settings[key], `${key} ${String(wrong)}`).toBe(held);
+			}
+			await tab.setControlValue(key, 70);
+			expect(settings[key], key).toBe(70);
+		}
 	});
 });
 

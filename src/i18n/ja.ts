@@ -207,6 +207,15 @@ export const ja = (): Readonly<Record<TranslationKey, string>> => ({
 	'settings.manuscriptFocus.on': '現在の段落以外が薄く表示されます。\nダッシュボードは明るいままです。',
 	'settings.manuscriptFocus.deep': '「オン」と同じですが、ダッシュボードも薄く表示されます。',
 	'settings.manuscriptFocus.solo': '原稿だけを全画面で表示します。\n原稿ストリームを離れると、すべて元に戻ります。',
+	'settings.manuscriptFocusParagraphOpacity.name': '薄くした段落の不透明度',
+	'settings.manuscriptFocusParagraphOpacity.desc':
+		'ほかの段落の不透明度を調整します。',
+	'settings.manuscriptFocusAreaOpacity.name': '薄くした領域の不透明度',
+	'settings.manuscriptFocusAreaOpacity.desc':
+		'本文の外側の不透明度を調整します。',
+	'settings.manuscriptFocusAreaBrightness.name': '薄くした領域の明るさ',
+	'settings.manuscriptFocusAreaBrightness.desc':
+		'本文の外側の明るさを調整します。',
 	'settings.mentionHighlight.name': 'メンションをハイライト',
 	'settings.mentionHighlight.desc': 'エンティティの名前とエイリアス、NGワード、会話文などに印を付けます。',
 	'settings.mentionHighlight.off': 'オフ',

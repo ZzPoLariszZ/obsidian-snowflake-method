@@ -64,6 +64,13 @@ import {
 	DEFAULT_WATERMARK_STYLE,
 	type WatermarkMeasure,
 	type WatermarkStyle,
+	focusFadeMeasure,
+	focusFadeStops,
+	focusFadeText,
+	isFocusFadeMeasure,
+	DEFAULT_FOCUS_FADE,
+	type FocusFade,
+	type FocusFadeMeasure,
 	isPagedExportFormat,
 	isPlainExportFormat,
 	exportMarkText,
@@ -324,6 +331,12 @@ export interface SnowflakeSettings {
 	/** The line being written held at the middle of the page. */
 	manuscriptTypewriter: boolean;
 	manuscriptFocusLevel: ManuscriptFocusLevel;
+	/** How strongly the paragraphs around the one being written show under focus, in the hundred. */
+	manuscriptFocusParagraphOpacity: number;
+	/** How strongly all but the column of text shows under focus, in the hundred. */
+	manuscriptFocusAreaOpacity: number;
+	/** How bright all but the column of text stays under focus, in the hundred. */
+	manuscriptFocusAreaBrightness: number;
 	/** Which entity mentions the stream marks where they stand in the prose. */
 	manuscriptMentionHighlight: MentionHighlightMode;
 	/** Brackets and quotes close themselves in the manuscript editor. */
@@ -541,6 +554,9 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	manuscriptAutoPairMarkdown: true,
 	manuscriptEnterParagraph: true,
 	manuscriptFocusLevel: 'off',
+	manuscriptFocusParagraphOpacity: DEFAULT_FOCUS_FADE.paragraphOpacity,
+	manuscriptFocusAreaOpacity: DEFAULT_FOCUS_FADE.areaOpacity,
+	manuscriptFocusAreaBrightness: DEFAULT_FOCUS_FADE.areaBrightness,
 	manuscriptMentionHighlight: 'off',
 	// Read from the dress rather than written out again. These eleven had been
 	// a second copy of `DEFAULT_MANUSCRIPT_PRESENTATION`, kept in step by hand
@@ -667,6 +683,9 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'manuscriptAutoPairMarkdown',
 	'manuscriptEnterParagraph',
 	'manuscriptFocusLevel',
+	'manuscriptFocusParagraphOpacity',
+	'manuscriptFocusAreaOpacity',
+	'manuscriptFocusAreaBrightness',
 	'manuscriptMentionHighlight',
 	'manuscriptFontFamily',
 	'manuscriptRecentFonts',
@@ -790,6 +809,43 @@ export function exportWatermarkStyle(settings: SnowflakeSettings): WatermarkStyl
 
 export function isManuscriptPresentationKey(key: string): boolean {
 	return MANUSCRIPT_PRESENTATION_KEYS.has(key as keyof SnowflakeSettings);
+}
+
+/** The settings that keep how far focus mode steps things back. */
+export type FocusFadeKey =
+	| 'manuscriptFocusParagraphOpacity'
+	| 'manuscriptFocusAreaOpacity'
+	| 'manuscriptFocusAreaBrightness';
+
+/**
+ * The setting each of the fades' measures is kept in. Written as a record
+ * over the measures, so one added to the fades and forgotten here will not
+ * compile.
+ */
+export const FOCUS_FADE_SETTINGS_KEYS: Record<FocusFadeMeasure, FocusFadeKey> = {
+	paragraphOpacity: 'manuscriptFocusParagraphOpacity',
+	areaOpacity: 'manuscriptFocusAreaOpacity',
+	areaBrightness: 'manuscriptFocusAreaBrightness',
+};
+
+const FOCUS_FADE_KEYS = new Set<string>(Object.values(FOCUS_FADE_SETTINGS_KEYS));
+
+/**
+ * Whether a key is one of the fades'. Each is moved along a rail of many
+ * stops and is worn by the windows' bodies alone, so it is shown as the
+ * hand moves and saved a moment after it rests.
+ */
+export function isFocusFadeKey(key: string): key is FocusFadeKey {
+	return FOCUS_FADE_KEYS.has(key);
+}
+
+/** How far the author has focus mode step things back. */
+export function focusFadeOf(settings: SnowflakeSettings): FocusFade {
+	return {
+		paragraphOpacity: settings.manuscriptFocusParagraphOpacity,
+		areaOpacity: settings.manuscriptFocusAreaOpacity,
+		areaBrightness: settings.manuscriptFocusAreaBrightness,
+	};
 }
 
 /**
@@ -1013,6 +1069,18 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 				? raw.manuscriptEnterParagraph
 				: DEFAULT_SETTINGS.manuscriptEnterParagraph,
 		manuscriptFocusLevel: readFocusLevel(raw),
+		manuscriptFocusParagraphOpacity: focusFadeMeasure(
+			'paragraphOpacity',
+			raw.manuscriptFocusParagraphOpacity,
+		),
+		manuscriptFocusAreaOpacity: focusFadeMeasure(
+			'areaOpacity',
+			raw.manuscriptFocusAreaOpacity,
+		),
+		manuscriptFocusAreaBrightness: focusFadeMeasure(
+			'areaBrightness',
+			raw.manuscriptFocusAreaBrightness,
+		),
 		manuscriptMentionHighlight: isMentionHighlightMode(
 			raw.manuscriptMentionHighlight,
 		)
@@ -2275,6 +2343,12 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 						// closed.
 						render: (setting) => this.renderFocusMode(setting),
 					},
+					// How far the levels above step things back. Shown whatever the
+					// level, off too: the page is never rebuilt as the level's handle
+					// moves, so rows that came and went with it would not be.
+					this.focusFadeRow('paragraphOpacity'),
+					this.focusFadeRow('areaOpacity'),
+					this.focusFadeRow('areaBrightness'),
 					{
 						name: this.t('settings.mentionHighlight.name'),
 						desc: this.t('settings.mentionHighlight.desc'),
@@ -3849,6 +3923,22 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 	}
 
 	/**
+	 * A row that sets one measure of focus mode's fades: the slider the
+	 * typography rows have, the value in the hundred before it and the
+	 * button that puts the measure back between the two.
+	 */
+	private focusFadeRow(measure: FocusFadeMeasure): SettingDefinition {
+		const key = FOCUS_FADE_SETTINGS_KEYS[measure];
+		return {
+			name: this.t(`settings.${key}.name`),
+			desc: this.t(`settings.${key}.desc`),
+			render: (setting) => {
+				this.renderStops(setting, key, focusFadeStops(measure), focusFadeText);
+			},
+		};
+	}
+
+	/**
 	 * The focus row: a four-stop slider from everything bright to nothing but
 	 * the manuscript, in the manner of a graded effort control. The row's name
 	 * names the level in force and the description explains it, both rewritten
@@ -4015,6 +4105,7 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			| 'manuscriptParagraphSpacing'
 			| 'manuscriptFirstLineIndent'
 			| 'manuscriptWindow'
+			| FocusFadeKey
 			| 'sessionIdleThresholdSeconds'
 			| 'exportWatermarkSize'
 			| 'exportWatermarkOpacity'
@@ -4510,6 +4601,21 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 					this.owner.settings.manuscriptFocusLevel = value;
 				}
 				break;
+			case 'manuscriptFocusParagraphOpacity':
+				if (isFocusFadeMeasure('paragraphOpacity', value)) {
+					this.owner.settings.manuscriptFocusParagraphOpacity = value;
+				}
+				break;
+			case 'manuscriptFocusAreaOpacity':
+				if (isFocusFadeMeasure('areaOpacity', value)) {
+					this.owner.settings.manuscriptFocusAreaOpacity = value;
+				}
+				break;
+			case 'manuscriptFocusAreaBrightness':
+				if (isFocusFadeMeasure('areaBrightness', value)) {
+					this.owner.settings.manuscriptFocusAreaBrightness = value;
+				}
+				break;
 			// The page's dress. Each value is held to the same range the load
 			// path holds it to, so what a slider, a swatch or a field hands over
 			// lands exactly as it would have from disk.
@@ -4842,14 +4948,16 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 			// wants nothing from the disk, so it is answered first and the file
 			// catches up once the slider stops. A watermark's look is dragged the
 			// same way and read by nothing but the next export, so its file
-			// catches up the same. Everything else is written before
+			// catches up the same, and so does a fade of focus mode's, which the
+			// windows wear as it is dragged. Everything else is written before
 			// it is announced, since what hears of it may go on to read the file.
 			// Either way the announcement reaches this page again through
 			// refreshRows, which declines while this flag is up: the
 			// row that started it is already showing what it wrote.
 			if (
 				isManuscriptPresentationKey(key) ||
-				WATERMARK_LOOK_KEYS.has(key as keyof SnowflakeSettings)
+				WATERMARK_LOOK_KEYS.has(key as keyof SnowflakeSettings) ||
+				isFocusFadeKey(key)
 			) {
 				await this.owner.handleSettingsChanged(key);
 				this.owner.saveSettingsSoon();

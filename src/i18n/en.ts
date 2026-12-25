@@ -232,6 +232,15 @@ export const en = {
 	'settings.manuscriptFocus.deep': 'Same as on, but the dashboard fades as well.',
 	'settings.manuscriptFocus.solo':
 		'Only the manuscript, in full screen.\nEverything returns when you leave.',
+	'settings.manuscriptFocusParagraphOpacity.name': 'Faded paragraph opacity',
+	'settings.manuscriptFocusParagraphOpacity.desc':
+		'Adjust the opacity of the other paragraphs.',
+	'settings.manuscriptFocusAreaOpacity.name': 'Faded area opacity',
+	'settings.manuscriptFocusAreaOpacity.desc':
+		'Adjust the opacity around the content.',
+	'settings.manuscriptFocusAreaBrightness.name': 'Faded area brightness',
+	'settings.manuscriptFocusAreaBrightness.desc':
+		'Adjust the brightness around the content.',
 	'settings.mentionHighlight.name': 'Highlight mentions',
 	'settings.mentionHighlight.desc':
 		'Mark entity names and aliases, sensitive words, dialogues, and more.',
