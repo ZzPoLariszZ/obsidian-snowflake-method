@@ -25,6 +25,7 @@ import {
 	STICKY_NOTE_ALPHA_STEP,
 	STICKY_NOTE_COLORS,
 	stepStickyNoteAlpha,
+	wholeStops,
 	type StickyNoteColor,
 	type StickyNoteMode,
 } from '../domain';
@@ -33,6 +34,7 @@ import type { StickyNoteRecord } from '../services';
 import { hangPanel, placePanel } from './anchored-panel';
 import { clickedWords, type ClickedWords } from './clicked-words';
 import type { Translate } from './modals';
+import { answerBox } from './presentation-controls';
 import type {
 	SegmentEditorBackend,
 	SegmentEditorHandle,
@@ -63,7 +65,7 @@ export interface StickyNoteCardDeps {
 	ownerId: string;
 }
 
-/** The floating panel's own chrome: pin, transparency and close, answered by the layer. */
+/** The floating panel's own chrome: pin, opacity and close, answered by the layer. */
 export interface StickyNoteFloatingChrome {
 	/** Pinned in place: neither dragged nor resized until unpinned. */
 	locked: boolean;
@@ -205,7 +207,7 @@ class StickyNoteCard implements StickyNoteCardHandle {
 	private mountedPath: string | null = null;
 	private session: StickyNoteEditSession | null = null;
 	private swap: Promise<void> = Promise.resolve();
-	/** The one panel hanging off a head button: the colours or the transparency. */
+	/** The one panel hanging off a head button: the colours or the opacity. */
 	private panel: { el: HTMLElement; anchor: HTMLElement; release(): void } | null = null;
 	private disposed = false;
 	private readonly archived: boolean;
@@ -349,7 +351,7 @@ class StickyNoteCard implements StickyNoteCardHandle {
 					tools,
 					'snowflake-method-sticky-alpha-toggle',
 					'droplet',
-					t('stickyNotes.transparency'),
+					t('stickyNotes.opacity'),
 				);
 				this.alphaButton.setAttribute('aria-haspopup', 'dialog');
 				this.alphaButton.addEventListener('click', () => {
@@ -863,7 +865,7 @@ class StickyNoteCard implements StickyNoteCardHandle {
 			return;
 		}
 		const t = this.deps.t;
-		this.openPanel(anchor, 'snowflake-method-sticky-alpha-panel', t('stickyNotes.transparency'), (panel) => {
+		this.openPanel(anchor, 'snowflake-method-sticky-alpha-panel', t('stickyNotes.opacity'), (panel) => {
 			const input = panel.createEl('input', {
 				cls: 'snowflake-method-sticky-alpha-range',
 				attr: {
@@ -871,15 +873,21 @@ class StickyNoteCard implements StickyNoteCardHandle {
 					min: String(STICKY_NOTE_ALPHA_MIN),
 					max: String(STICKY_NOTE_ALPHA_MAX),
 					step: String(STICKY_NOTE_ALPHA_STEP),
-					'aria-label': t('stickyNotes.transparency'),
+					'aria-label': t('stickyNotes.opacity'),
 				},
 			});
 			input.value = String(this.alpha);
 			const numbers = numberFormat(this.deps.locale);
-			const value = panel.createSpan({
-				cls: 'snowflake-method-sticky-alpha-value',
-				text: numbers.percent(this.alpha),
-			});
+			// The box keeps room for every answer the rail can give, so the
+			// rail stays where it is as 99% gives way to 100%.
+			const value = answerBox(
+				panel,
+				'snowflake-method-sticky-alpha-value',
+				wholeStops(STICKY_NOTE_ALPHA_MIN, STICKY_NOTE_ALPHA_MAX).map((alpha) =>
+					numbers.percent(alpha),
+				),
+			);
+			value.setText(numbers.percent(this.alpha));
 			input.addEventListener('input', () => {
 				const next = stepStickyNoteAlpha(Number(input.value));
 				this.setAlpha(next);

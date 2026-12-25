@@ -15595,7 +15595,7 @@ body.theme-dark .snowflake-method-sticky-tint[data-color='macaron-8'] {
 	font-style: italic;
 }
 
-/* The colour picker and the transparency slider hang under their buttons on
+/* The colour picker and the opacity slider hang under their buttons on
    the head, in the menu layer so they rise over a floating note and over any
    popover the page has open, and follow the head when it is dragged. */
 .snowflake-method-sticky-color-panel,
@@ -15622,8 +15622,9 @@ body.theme-dark .snowflake-method-sticky-tint[data-color='macaron-8'] {
 	min-width: 0;
 }
 
+/* As wide as its widest answer (see the answer box), which three figures'
+   room was not once the handle reached 100%. */
 .snowflake-method-sticky-alpha-value {
-	min-width: 3ch;
 	color: var(--text-muted);
 	font-family: var(--font-monospace);
 	font-size: var(--font-ui-smaller);

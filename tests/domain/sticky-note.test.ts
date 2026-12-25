@@ -5,6 +5,9 @@ import {
 	SCHEMA_VERSION,
 	DEFAULT_STICKY_NOTE_FLOAT_STATE,
 	FRONTMATTER_KEYS,
+	STICKY_NOTE_ALPHA_MAX,
+	STICKY_NOTE_ALPHA_MIN,
+	STICKY_NOTE_ALPHA_STEP,
 	STICKY_NOTE_COLORS,
 	STICKY_NOTE_FRONTMATTER_ORDER,
 	filterStickyNotes,
@@ -212,7 +215,7 @@ describe('sticky note device state', () => {
 		});
 	});
 
-	it('makes a remembered note safe: numbers finite, sizes floored, alpha stepped, the face known', () => {
+	it('makes a remembered note safe: numbers finite, sizes floored, alpha a whole number, the face known', () => {
 		const state = readStickyNoteLocalState({
 			notes: {
 				a: {
@@ -223,7 +226,7 @@ describe('sticky note device state', () => {
 						width: 10,
 						height: Number.POSITIVE_INFINITY,
 						locked: 1,
-						alpha: 55,
+						alpha: 55.4,
 						mode: 'reading',
 					},
 				},
@@ -233,7 +236,7 @@ describe('sticky note device state', () => {
 			...DEFAULT_STICKY_NOTE_FLOAT_STATE,
 			y: 40,
 			width: 120,
-			alpha: 60,
+			alpha: 55,
 		});
 		expect(readStickyNoteLocalState({ notes: { b: {} } }).notes.b?.float).toEqual(
 			DEFAULT_STICKY_NOTE_FLOAT_STATE,
@@ -262,11 +265,15 @@ describe('sticky note device state', () => {
 		expect(patched.notes.a).toBeDefined();
 	});
 
-	it('steps transparency to the tens between the floor and full', () => {
+	it('keeps opacity a whole number between the floor and full, with no step to be seen', () => {
+		expect([STICKY_NOTE_ALPHA_MIN, STICKY_NOTE_ALPHA_MAX, STICKY_NOTE_ALPHA_STEP]).toEqual([30, 100, 1]);
 		expect(stepStickyNoteAlpha(Number.NaN)).toBe(100);
 		expect(stepStickyNoteAlpha(0)).toBe(30);
-		expect(stepStickyNoteAlpha(55)).toBe(60);
-		expect(stepStickyNoteAlpha(64)).toBe(60);
+		// Every whole number between the two is kept as it is: a note set to 55 stays at 55.
+		expect(stepStickyNoteAlpha(55)).toBe(55);
+		expect(stepStickyNoteAlpha(64)).toBe(64);
+		expect(stepStickyNoteAlpha(64.4)).toBe(64);
+		expect(stepStickyNoteAlpha(64.6)).toBe(65);
 		expect(stepStickyNoteAlpha(100)).toBe(100);
 		expect(stepStickyNoteAlpha(150)).toBe(100);
 	});

@@ -2035,7 +2035,7 @@ export const en = {
 	'stickyNotes.unfloat': 'Close the floating panel',
 	'stickyNotes.pin': 'Pin in place',
 	'stickyNotes.unpin': 'Unpin',
-	'stickyNotes.transparency': 'Transparency',
+	'stickyNotes.opacity': 'Opacity',
 	'stickyNotes.archive': 'Archive',
 	'stickyNotes.restore': 'Restore',
 	'stickyNotes.archiveTitle': 'Archived',

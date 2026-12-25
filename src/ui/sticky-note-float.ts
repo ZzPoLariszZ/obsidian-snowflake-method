@@ -6,7 +6,7 @@
  * hands each the bridge.
  *
  * What the layer remembers -- where a panel stands, how large, locked or not,
- * how transparent, which face it shows, and whether it is open -- is the
+ * how opaque, which face it shows, and whether it is open -- is the
  * device's own (the hub's per-device state), written a moment after the last
  * move rather than on every pixel. Only the main window's layer remembers:
  * a popout's panels last the popout's own life. A note floats at most once
@@ -386,7 +386,7 @@ export class StickyNoteFloatLayer {
 			'--snowflake-method-sticky-w': `${String(geometry.width)}px`,
 			'--snowflake-method-sticky-h': `${String(geometry.height)}px`,
 		});
-		// A colour or transparency panel hanging off the head moves with it.
+		// A colour or opacity panel hanging off the head moves with it.
 		panel.card.followMove();
 		void id;
 	}

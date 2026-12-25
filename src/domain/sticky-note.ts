@@ -10,7 +10,7 @@
  * written, and the sorting, searching and previewing every surface shares.
  *
  * It also shapes the per-device state a floating note keeps -- where it
- * stands, how large, locked or not, how transparent, and which face it shows
+ * stands, how large, locked or not, how opaque, and which face it shows
  * -- which never enters the Markdown, because a position on one screen means
  * nothing on another.
  */
@@ -283,12 +283,16 @@ export function partitionStickyNotes<T extends Pick<StickyNote, 'archived'>>(
 /** The localStorage key: per vault, per device, never in data.json. */
 export const STICKY_NOTE_LOCAL_STATE_KEY = 'snowflake-method-sticky-notes';
 
-/** Transparency as a percentage of the ground left showing, in tens. */
+/**
+ * A floating note's opacity: how strongly its ground stands over what is
+ * under it, in the hundred, from a floor it can still be read at to full.
+ * It moves by ones, so it is set without steps to be seen.
+ */
 export const STICKY_NOTE_ALPHA_MIN = 30;
 export const STICKY_NOTE_ALPHA_MAX = 100;
-export const STICKY_NOTE_ALPHA_STEP = 10;
+export const STICKY_NOTE_ALPHA_STEP = 1;
 
-/** Snaps a slider's reading to the tens between the floor and full: nonsense reads as full. */
+/** A slider's reading as a whole number between the floor and full: nonsense reads as full. */
 export function stepStickyNoteAlpha(raw: number): number {
 	if (!Number.isFinite(raw)) return STICKY_NOTE_ALPHA_MAX;
 	const stepped =

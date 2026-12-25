@@ -1901,7 +1901,7 @@ export const zhCN: Readonly<Record<TranslationKey, string>> = {
 	'stickyNotes.unfloat': '关闭悬浮面板',
 	'stickyNotes.pin': '固定位置',
 	'stickyNotes.unpin': '取消固定',
-	'stickyNotes.transparency': '透明度',
+	'stickyNotes.opacity': '不透明度',
 	'stickyNotes.archive': '归档',
 	'stickyNotes.restore': '恢复',
 	'stickyNotes.archiveTitle': '已归档',

@@ -1803,7 +1803,7 @@ export const zhTW = (): Readonly<Record<TranslationKey, string>> => ({
 	'stickyNotes.unfloat': '關閉浮動面板',
 	'stickyNotes.pin': '固定位置',
 	'stickyNotes.unpin': '取消固定',
-	'stickyNotes.transparency': '透明度',
+	'stickyNotes.opacity': '不透明度',
 	'stickyNotes.archive': '封存',
 	'stickyNotes.restore': '還原',
 	'stickyNotes.archiveTitle': '已封存',

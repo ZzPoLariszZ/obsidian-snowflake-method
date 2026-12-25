@@ -1804,7 +1804,7 @@ export const ko = (): Readonly<Record<TranslationKey, string>> => ({
 	'stickyNotes.unfloat': '떠 있는 패널 닫기',
 	'stickyNotes.pin': '제자리에 고정',
 	'stickyNotes.unpin': '고정 해제',
-	'stickyNotes.transparency': '투명도',
+	'stickyNotes.opacity': '불투명도',
 	'stickyNotes.archive': '아카이브',
 	'stickyNotes.restore': '복원',
 	'stickyNotes.archiveTitle': '아카이브됨',

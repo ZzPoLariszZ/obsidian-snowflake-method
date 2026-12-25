@@ -1822,7 +1822,7 @@ export const fr = (): Readonly<Record<TranslationKey, string>> => ({
 	'stickyNotes.unfloat': 'Fermer le panneau flottant',
 	'stickyNotes.pin': 'Épingler à cet endroit',
 	'stickyNotes.unpin': 'Désépingler',
-	'stickyNotes.transparency': 'Transparence',
+	'stickyNotes.opacity': 'Opacité',
 	'stickyNotes.archive': 'Archiver',
 	'stickyNotes.restore': 'Restaurer',
 	'stickyNotes.archiveTitle': 'Archives',

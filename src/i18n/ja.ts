@@ -1805,7 +1805,7 @@ export const ja = (): Readonly<Record<TranslationKey, string>> => ({
 	'stickyNotes.unfloat': 'フローティングパネルを閉じる',
 	'stickyNotes.pin': '位置を固定',
 	'stickyNotes.unpin': '固定を解除',
-	'stickyNotes.transparency': '透明度',
+	'stickyNotes.opacity': '不透明度',
 	'stickyNotes.archive': 'アーカイブ',
 	'stickyNotes.restore': '復元',
 	'stickyNotes.archiveTitle': 'アーカイブ済み',
