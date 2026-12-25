@@ -159,13 +159,18 @@ const button = (cls: string): HTMLButtonElement => {
 	return found;
 };
 
-/** Closes the dialog by its Cancel, the button of the footer that carries no mark of its own. */
-const cancel = (): void => {
+/** The dialog's Cancel, the button of the footer that carries no mark of its own. */
+const cancelButton = (): HTMLButtonElement => {
 	const found = [...dialog().modalEl.querySelectorAll<HTMLButtonElement>('.snowflake-method-modal-actions button')].find(
 		(each) => each.textContent === 'common.cancel',
 	);
 	if (found === undefined) throw new Error('The dialog has no Cancel.');
-	found.click();
+	return found;
+};
+
+/** Closes the dialog by its Cancel. */
+const cancel = (): void => {
+	cancelButton().click();
 };
 
 /** The rows of the account of the selection: what each says, its count, and whether it is left behind. */
@@ -236,18 +241,58 @@ const STREAM: NumberedNote[] = [
 	{ path: 'Novel/50_Manuscript/Chapter 3 Dusk.md', title: 'Chapter 3 Dusk' },
 ];
 
-/** Opens the dialog and answers with what it closed on. */
+/** What the dialog opens with where a test says nothing else: two notes from outside, no numbering. */
+const prompted = (prompt: Partial<StreamImportPrompt> = {}): StreamImportPrompt => ({
+	project: 'Novel',
+	notes: STREAM,
+	plan: planOf([
+		['loose', 'Inbox/Storm.md'],
+		['loose', 'Inbox/Calm.md'],
+	]),
+	numbering: null,
+	...prompt,
+});
+
+/**
+ * Opens the dialog over a run that ends at once, and answers with the
+ * choice the run was given, or with null where the dialog closed without
+ * running anything.
+ */
 function asking(prompt: Partial<StreamImportPrompt> = {}): Promise<StreamImportChoice | null> {
-	return promptForStreamImport(app, t, {
-		project: 'Novel',
-		notes: STREAM,
-		plan: planOf([
-			['loose', 'Inbox/Storm.md'],
-			['loose', 'Inbox/Calm.md'],
-		]),
-		numbering: null,
-		...prompt,
+	const given: StreamImportChoice[] = [];
+	return promptForStreamImport(app, t, prompted(prompt), (choice) => {
+		given.push(choice);
+		return Promise.resolve();
+	}).then(() => given[0] ?? null);
+}
+
+/** A run the test ends itself, with the choices it was started on. */
+function heldRun(): {
+	choices: StreamImportChoice[];
+	start: (choice: StreamImportChoice) => Promise<void>;
+	end: () => void;
+	fail: (error: Error) => void;
+} {
+	const choices: StreamImportChoice[] = [];
+	let end: () => void = () => undefined;
+	let fail: (error: Error) => void = () => undefined;
+	const over = new Promise<void>((resolve, reject) => {
+		end = resolve;
+		fail = reject;
 	});
+	return {
+		choices,
+		start: (choice) => {
+			choices.push(choice);
+			return over;
+		},
+		end: () => {
+			end();
+		},
+		fail: (error) => {
+			fail(error);
+		},
+	};
 }
 
 beforeAll(() => {
@@ -683,5 +728,56 @@ describe('the import dialog over notes that lie in the stream’s folder', () =>
 		);
 		button('mod-cta').click();
 		expect(await taken).toEqual({ placement: { after: DAWN }, records: false, renumber: true });
+	});
+
+	it('runs the import itself, and stays up over the stream until it has ended', async () => {
+		const run = heldRun();
+		const closed = promptForStreamImport(app, t, prompted(), run.start);
+		const { modalEl } = dialog();
+		expect(cancelButton().disabled).toBe(false);
+		button('mod-cta').click();
+		await settle();
+		// The run has the author's choice, and the dialog says it is at work.
+		expect(run.choices).toEqual([{ placement: { atEnd: true }, records: false, renumber: false }]);
+		expect(button('mod-cta').textContent).toBe('common.working');
+		expect(button('mod-cta').disabled).toBe(true);
+		expect(modalEl.classList.contains('is-importing')).toBe(true);
+		// Nothing closes it meanwhile. Cancel is dimmed, and Escape, the close
+		// in the corner and a press outside all ask the dialog to close.
+		expect(cancelButton().disabled).toBe(true);
+		dialog().close();
+		await settle();
+		expect(modalEl.isConnected).toBe(true);
+		// A second press starts no second run.
+		button('mod-cta').click();
+		await settle();
+		expect(run.choices).toHaveLength(1);
+
+		run.end();
+		await closed;
+		expect(modalEl.isConnected).toBe(false);
+	});
+
+	it('closes on a run that stops, and hands the stop on as the failure it was', async () => {
+		const run = heldRun();
+		const closed = promptForStreamImport(app, t, prompted(), run.start);
+		const { modalEl } = dialog();
+		button('mod-cta').click();
+		await settle();
+		const stop = new Error('disk full');
+		run.fail(stop);
+		// No form is left offering the same run over a manuscript that changed under it.
+		await expect(closed).rejects.toBe(stop);
+		expect(modalEl.isConnected).toBe(false);
+	});
+
+	it('runs nothing where it is closed without an answer', async () => {
+		const run = heldRun();
+		const closed = promptForStreamImport(app, t, prompted(), run.start);
+		const { modalEl } = dialog();
+		cancel();
+		await closed;
+		expect(run.choices).toEqual([]);
+		expect(modalEl.isConnected).toBe(false);
 	});
 });

@@ -3783,6 +3783,14 @@ body.snowflake-method-hide-scrollbars .snowflake-method-prose-box {
 	display: none;
 }
 
+/* While the import runs the dialog stays up over the stream and nothing
+   closes it. Cancel is dimmed, and the close in the corner is put away
+   with it, so no button is shown that a press would get nothing from. */
+.modal.snowflake-method-stream-import-modal.is-importing .modal-header-button,
+.modal.snowflake-method-stream-import-modal.is-importing .modal-close-button {
+	visibility: hidden;
+}
+
 /* Writable one-liners and dropdowns share the form's full width; a color
    swatch and a toggle's hidden checkbox keep their native size. */
 .modal:is(

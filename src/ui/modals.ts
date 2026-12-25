@@ -7177,6 +7177,9 @@ function movesOnly(plan: StreamImportPlan): boolean {
  * the project is the current one, shown and not chosen, and the counts are
  * the selection's own. The button counts what it will bring as the
  * switches stand.
+ *
+ * The import runs from the dialog, which stays up over the stream until it
+ * has ended: see `holdFor`.
  */
 class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 	private place = IMPORT_PLACE_END;
@@ -7188,6 +7191,8 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 	private readonly moving: boolean;
 	/** The stream's own notes that are being moved, which are no place to move them to. */
 	private readonly moved: ReadonlySet<string>;
+	/** True while the import the author agreed to is under way, and the dialog is held up. */
+	private running = false;
 
 	constructor(
 		app: App,
@@ -7454,6 +7459,38 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 		};
 	}
 
+	/**
+	 * Runs the import with the dialog standing over the stream, and lets
+	 * nothing close it until the run has ended: not Cancel, which is dimmed
+	 * meanwhile, and not Escape, the close in the corner or a press outside.
+	 * A run renames notes and writes positions one after another. A change
+	 * begun under it, a new note or another import, would be worked out
+	 * from a manuscript half way there, so none can be begun.
+	 */
+	async holdFor(run: () => Promise<void>): Promise<void> {
+		// The submit is dimmed already. Whatever else the footer holds is
+		// dimmed with it, since a press there would do nothing.
+		const idle = [
+			...this.modalEl.querySelectorAll<HTMLButtonElement>('.snowflake-method-modal-actions button'),
+		].filter((button) => !button.disabled);
+		this.running = true;
+		this.modalEl.addClass('is-importing');
+		for (const button of idle) button.disabled = true;
+		try {
+			await run();
+		} finally {
+			this.running = false;
+			this.modalEl.removeClass('is-importing');
+			for (const button of idle) button.disabled = false;
+		}
+	}
+
+	close(): void {
+		// Held up while the run is under way.
+		if (this.running) return;
+		super.close();
+	}
+
 	onClose(): void {
 		this.placeField?.destroy();
 		this.placeField = null;
@@ -7463,27 +7500,42 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 }
 
 /**
- * Asks where a selection's notes go in the stream and what of it comes.
- * Resolves with the author's choice once the dialog has closed, or with
- * null when it closed without one: the import itself runs afterwards, so a
- * stop partway is not met by a form still offering the same run.
+ * Asks where a selection's notes go in the stream and what of it comes,
+ * and runs the import from the dialog itself: `run` is handed the author's
+ * choice, and the dialog stays up over the stream until it has ended, as
+ * the dialogs for a new note and a split do. So nothing else changes the
+ * manuscript under a run that is renaming and placing notes, and a quit
+ * waits for it as for any form's save.
+ *
+ * Resolves once the dialog has closed, whether it ran or not. A run that
+ * fails closes the dialog all the same and is handed on as the failure it
+ * was: a stop partway is not met by a form still offering the same run
+ * over a manuscript that has changed under it.
  */
-export function promptForStreamImport(
+export async function promptForStreamImport(
 	app: App,
 	t: Translate,
 	prompt: StreamImportPrompt,
-): Promise<StreamImportChoice | null> {
-	return new Promise((resolve) => {
-		const outcome: { choice: StreamImportChoice | null } = { choice: null };
-		new StreamImportModal(
+	run: (choice: StreamImportChoice) => Promise<void>,
+): Promise<void> {
+	const outcome: { failed: boolean; error: unknown } = { failed: false, error: undefined };
+	await new Promise<void>((resolve) => {
+		const modal: StreamImportModal = new StreamImportModal(
 			app,
 			t,
 			prompt,
-			(choice) => {
-				outcome.choice = choice;
-				return Promise.resolve();
-			},
-			() => resolve(outcome.choice),
-		).open();
+			(choice): Promise<void> =>
+				modal.holdFor(async () => {
+					try {
+						await run(choice);
+					} catch (error) {
+						outcome.failed = true;
+						outcome.error = error;
+					}
+				}),
+			resolve,
+		);
+		modal.open();
 	});
+	if (outcome.failed) throw outcome.error;
 }

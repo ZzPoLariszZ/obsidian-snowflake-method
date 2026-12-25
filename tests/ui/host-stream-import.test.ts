@@ -9,7 +9,7 @@ type Answer = {
 	renumber: boolean;
 } | null;
 
-const { notices, asked, answer } = vi.hoisted(() => {
+const { notices, asked, answer, dialog } = vi.hoisted(() => {
 	const answer: { value: Answer } = {
 		value: { placement: { atEnd: true }, records: false, renumber: false },
 	};
@@ -17,6 +17,8 @@ const { notices, asked, answer } = vi.hoisted(() => {
 		notices: [] as string[],
 		asked: [] as { project: string; notes: { path: string; title: string }[]; plan: unknown; numbering: unknown }[],
 		answer,
+		/** Whether the dialog stands over the stream, and how often it was closed. */
+		dialog: { up: false, closed: 0 },
 	};
 });
 
@@ -40,9 +42,23 @@ vi.mock('../../src/ui/modals', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../src/ui/modals')>();
 	return {
 		...actual,
-		promptForStreamImport: (_app: unknown, _t: unknown, prompt: (typeof asked)[number]) => {
+		// The dialog as the real one behaves: it runs the import on the
+		// author's answer, stays up until the run has ended, and hands a
+		// run that failed on as the failure it was.
+		promptForStreamImport: async (
+			_app: unknown,
+			_t: unknown,
+			prompt: (typeof asked)[number],
+			run: (choice: NonNullable<Answer>) => Promise<void>,
+		): Promise<void> => {
 			asked.push(prompt);
-			return Promise.resolve(answer.value);
+			dialog.up = true;
+			try {
+				if (answer.value !== null) await run(answer.value);
+			} finally {
+				dialog.up = false;
+				dialog.closed += 1;
+			}
 		},
 	};
 });
@@ -315,6 +331,8 @@ afterEach(() => {
 	notices.length = 0;
 	asked.length = 0;
 	answer.value = { placement: { atEnd: true }, records: false, renumber: false };
+	dialog.up = false;
+	dialog.closed = 0;
 });
 
 /** What the dialog was told the selection holds, each note with what it is. */
@@ -648,6 +666,49 @@ describe('the explorer’s import into the stream', () => {
 		expect(refreshManuscriptStreams).toHaveBeenCalledTimes(1);
 		expect(notices).toEqual([]);
 		expect(showError).toHaveBeenCalledTimes(1);
+	});
+
+	it('runs the import while its dialog stands over the stream, so nothing else is begun under it', async () => {
+		const { over, manuscript, refreshManuscriptStreams, showError } = pluginWith({ paths: PATHS });
+		// Whether the dialog stood when each step of the run was taken.
+		const during: Record<string, boolean> = {};
+		const read = manuscript.readImportRun.getMockImplementation();
+		manuscript.readImportRun.mockImplementationOnce((project, sources) => {
+			during.read = dialog.up;
+			if (read === undefined) throw new Error('The fake reads no run.');
+			return read(project, sources);
+		});
+		const setDown = settingDown();
+		manuscript.setRunDownAt.mockImplementationOnce((project, items, placement, renames, options) => {
+			during.setDown = dialog.up;
+			return setDown(project, items, placement, renames, options);
+		});
+		refreshManuscriptStreams.mockImplementationOnce(() => {
+			during.streamsTold = dialog.up;
+			return Promise.resolve();
+		});
+		over('Inbox').press(IMPORT);
+		await settle();
+		// Reading, renaming, placing and the telling of the streams are all
+		// the dialog's own work: it closes once, after the last of them.
+		expect(during).toEqual({ read: true, setDown: true, streamsTold: true });
+		expect(dialog).toEqual({ up: false, closed: 1 });
+		// Three notes came, and the picture in the folder was left behind.
+		expect(notices).toEqual(['en:messages.streamImportedSkipped{"count":3,"project":"Novel","skipped":1}']);
+		expect(showError).not.toHaveBeenCalled();
+	});
+
+	it('closes the dialog on a run that stops, and shows the stop once it has', async () => {
+		const { over, manuscript, showError } = pluginWith({ paths: PATHS });
+		manuscript.setRunDownAt.mockImplementationOnce(() => Promise.reject(new Error('locked')));
+		// The stop reaches the author as it did, with the dialog gone by then.
+		showError.mockImplementationOnce(() => {
+			expect(dialog).toEqual({ up: false, closed: 1 });
+		});
+		over('Inbox').press(IMPORT);
+		await settle();
+		expect(showError).toHaveBeenCalledTimes(1);
+		expect((showError.mock.calls[0]?.[0] as Error).message).toBe('locked');
 	});
 
 	it('writes nothing when the author closes the dialog', async () => {

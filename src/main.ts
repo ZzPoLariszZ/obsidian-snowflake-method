@@ -363,6 +363,7 @@ import {
 	offersStreamImport,
 	planStreamImport,
 	type StreamImportDeps,
+	type StreamImportPlan,
 } from './ui/explorer-import';
 import {
 	DEFAULT_SETTINGS,
@@ -540,6 +541,7 @@ import {
 	confirmSegmentDelete,
 	confirmExportReplace,
 	promptForStreamImport,
+	type StreamImportChoice,
 	counted,
 	type SegmentTitlePrompt,
 	type CharacterOption,
@@ -13366,32 +13368,49 @@ export default class SnowflakeMethodPlugin
 	 * lying in the manuscript folder comes as itself: the stream's own is
 	 * moved, and one the stream does not list is added where it lies.
 	 *
-	 * The open streams are told, and a notice says what landed and what was
-	 * left where it was, the notes moved apart from the notes brought in.
-	 * An import that stops partway says what landed before it did, and the
-	 * streams are told all the same.
+	 * The import is the dialog's own work, as a new note's and a split's
+	 * are: it stays up over the stream until the run has ended. A run
+	 * renames notes and writes positions, so no other change to the
+	 * manuscript may be begun under it, and a quit waits for it as for any
+	 * form's save. A run that stops closes the dialog and is handed on.
 	 */
 	async importIntoStream(projectPath: string, picked: readonly TAbstractFile[]): Promise<void> {
 		const project = await this.projects.loadProject(projectPath);
 		const t = (key: string, vars?: Record<string, string | number>): string =>
 			this.translateForProject(project.locale, key, vars);
 		if (project.readOnly) throw new Error(t('errors.readOnly'));
-		const manuscript = this.projects.manuscript;
 		const numbering = this.chapterNumbering();
 		// The stream as it reads now: the places the dialog offers, and what
 		// tells its own notes from every other note in its folder.
-		const listed = await manuscript.listSegmentsFromFiles(project);
+		const listed = await this.projects.manuscript.listSegmentsFromFiles(project);
 		const plan = planStreamImport(
 			picked,
 			this.streamImportDeps(project, new Set(listed.map((note) => note.path))),
 		);
-		const choice = await promptForStreamImport(this.app, t, {
-			project: project.title,
-			notes: listed,
-			plan,
-			numbering,
-		});
-		if (choice === null) return;
+		await promptForStreamImport(
+			this.app,
+			t,
+			{ project: project.title, notes: listed, plan, numbering },
+			(choice) => this.runStreamImport(project, t, plan, numbering, choice),
+		);
+	}
+
+	/**
+	 * An import as the author settled it in the dialog, run to its end.
+	 *
+	 * The open streams are told, and a notice says what landed and what was
+	 * left where it was, the notes moved apart from the notes brought in.
+	 * An import that stops partway says what landed before it did, and the
+	 * streams are told all the same.
+	 */
+	private async runStreamImport(
+		project: ProjectSnapshot,
+		t: Translate,
+		plan: StreamImportPlan,
+		numbering: ChapterNumbering | null,
+		choice: StreamImportChoice,
+	): Promise<void> {
+		const manuscript = this.projects.manuscript;
 		const entries = importEntries(plan, choice.records);
 		const placement = normalizedPlacement(choice.placement);
 		const landed: string[] = [];
