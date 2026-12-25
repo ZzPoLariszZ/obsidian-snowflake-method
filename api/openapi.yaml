@@ -1574,10 +1574,11 @@ paths:
       summary: Create a manuscript note
       description: |
         Makes a note in the manuscript: after another note, at the start, or
-        at the end, which is where it goes when nothing is said. It holds the
-        text sent with it, or the plugin's own first line for a new note. Left
-        without a title, it takes the numbered name the author's numbering rule
-        offers at that place.
+        at the end, which is where it goes when nothing is said. After another
+        note its file is made in that note's folder, and otherwise at the top
+        of the manuscript folder. It holds the text sent with it, or the
+        plugin's own first line for a new note. Left without a title, it takes
+        the numbered name the author's numbering rule offers at that place.
       x-snowflake-access: write
       x-snowflake-availability: { status: available, round: 1 }
       x-snowflake-tier: core
@@ -3493,10 +3494,10 @@ paths:
       summary: Split a manuscript note in two
       description: |
         Cuts one manuscript note in two. What stands from the cut onwards
-        moves into a new note right after it, and the revisions and
-        foreshadowing marked there move with it. Say where to cut by the words
-        the second note should begin with, or by a place in the text. Send the
-        `etag` the note was read with in `If-Match`.
+        moves into a new note right after it, made in the same folder, and the
+        revisions and foreshadowing marked there move with it. Say where to
+        cut by the words the second note should begin with, or by a place in
+        the text. Send the `etag` the note was read with in `If-Match`.
 
         `heading` gives the new note its name as its first heading, as the
         tick in the plugin's own naming form does. Left out, the new note

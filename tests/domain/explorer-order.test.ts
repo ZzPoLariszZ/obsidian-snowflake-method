@@ -9,6 +9,7 @@ import {
 	moveByStep,
 	moveToIndex,
 	orderKeyOf,
+	placeInOrders,
 	pruneOrders,
 	recordOrder,
 	renameInOrders,
@@ -98,6 +99,52 @@ describe('the explorer order record', () => {
 		expect(moveToIndex(list, 'c', -5)).toEqual(['c', 'a', 'b', 'd']);
 		expect(moveToIndex(list, 'c', 2)).toBeNull();
 		expect(moveToIndex(list, 'x', 0)).toBeNull();
+	});
+
+	it('writes a new entry into an arranged folder beside its neighbour, or first, and moves no other name', () => {
+		const orders: ExplorerOrders = { Book: ['Ch 3.md', 'Ch 1.md', 'Vol', 'Ch 2.md'], '': ['Book', 'Inbox'] };
+		expect(placeInOrders(orders, 'Book/New.md', { beside: 'Book/Ch 1.md', side: 'after' })).toEqual({
+			Book: ['Ch 3.md', 'Ch 1.md', 'New.md', 'Vol', 'Ch 2.md'],
+			'': ['Book', 'Inbox'],
+		});
+		expect(placeInOrders(orders, 'Book/New.md', { beside: 'Book/Ch 3.md', side: 'before' }).Book).toEqual([
+			'New.md',
+			'Ch 3.md',
+			'Ch 1.md',
+			'Vol',
+			'Ch 2.md',
+		]);
+		expect(placeInOrders(orders, 'Book/New.md', { beside: 'Book/Ch 2.md', side: 'after' }).Book).toEqual([
+			'Ch 3.md',
+			'Ch 1.md',
+			'Vol',
+			'Ch 2.md',
+			'New.md',
+		]);
+		expect(placeInOrders(orders, 'Book/New.md', { first: true }).Book).toEqual([
+			'New.md',
+			'Ch 3.md',
+			'Ch 1.md',
+			'Vol',
+			'Ch 2.md',
+		]);
+		// An entry at the Vault root is written into the root's list.
+		expect(placeInOrders(orders, 'New.md', { beside: 'Book', side: 'after' })['']).toEqual(['Book', 'New.md', 'Inbox']);
+		// The record handed in is never written to.
+		expect(orders.Book).toEqual(['Ch 3.md', 'Ch 1.md', 'Vol', 'Ch 2.md']);
+	});
+
+	it('leaves the record as it is where the author arranged nothing, or the place means nothing there', () => {
+		const orders: ExplorerOrders = { Book: ['Ch 2.md', 'Ch 1.md'] };
+		// No list for the folder: the entry falls where Obsidian or the manuscript puts it.
+		expect(placeInOrders(orders, 'Book/Vol/New.md', { beside: 'Book/Vol/Ch 9.md', side: 'after' })).toBe(orders);
+		expect(placeInOrders(orders, 'Other/New.md', { first: true })).toBe(orders);
+		// A neighbour in another folder, or one the list does not name.
+		expect(placeInOrders(orders, 'Book/New.md', { beside: 'Book/Vol/Ch 9.md', side: 'after' })).toBe(orders);
+		expect(placeInOrders(orders, 'Book/New.md', { beside: 'Book/Ch 7.md', side: 'after' })).toBe(orders);
+		// A name the list holds already keeps its place.
+		expect(placeInOrders(orders, 'Book/Ch 1.md', { beside: 'Book/Ch 2.md', side: 'before' })).toBe(orders);
+		expect(placeInOrders(orders, 'Book/Ch 1.md', { first: true })).toBe(orders);
 	});
 
 	it('records a folder whole and forgets it, answering the same object when nothing changes', () => {

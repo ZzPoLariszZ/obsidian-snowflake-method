@@ -59,7 +59,7 @@ vi.mock('obsidian', async (importOriginal) => {
 
 import { Platform, type App, type Component } from 'obsidian';
 
-import type { ExplorerOrders } from '../../src/domain';
+import { placeInOrders, type ExplorerOrders } from '../../src/domain';
 import { projectRootContaining } from '../../src/project-root';
 import { ExplorerEnhancer, type ExplorerSettingsView } from '../../src/ui/file-explorer';
 import { CorkboardDom } from '../helpers/corkboard-dom';
@@ -1132,6 +1132,42 @@ describe('the explorer’s reading order', () => {
 		const moved = ['楔子.md', '第二章.md', '第一章.md', ...AS_READ.slice(3)];
 		expect(settings.explorerOrders).toEqual({ [DRAFT]: moved });
 		expect(listed()).toEqual(moved);
+	});
+
+	it('lists a new note where it was made for: in its volume as it reads, and in a dragged folder at the place written for it', () => {
+		const dragged = ['第三章.md', '楔子.md', '第一章.md'];
+		const { enhancer, listed, settings, files, view } = manuscript({
+			explorerOrders: { [DRAFT]: dragged },
+		});
+		enhancer.start();
+		const make = (path: string, sequence: number): void => {
+			view.onCreate(files.file(path));
+			files.frontmatter.set(path, { [SEQUENCE]: sequence });
+		};
+		// Made after chapter five, in the volume's folder: it reads between five and six there.
+		make(`${VOLUME}/新章.md`, 6 * 1024 + 512);
+		expect(listed(VOLUME)).toEqual(['第四章.md', '第五章.md', '新章.md', '第六章.md']);
+		// Made after the prologue, in the folder the author dragged: a name the record
+		// does not hold stands after every row they placed, chapter one among them.
+		make(`${DRAFT}/插曲.md`, 1024 + 512);
+		expect(listed().slice(0, 5)).toEqual([...dragged, '插曲.md', '第二章.md']);
+
+		// Written into the record beside its neighbour, it stands there, and the rows are only sorted again.
+		const before = view.sorts;
+		settings.explorerOrders = placeInOrders(settings.explorerOrders, `${DRAFT}/插曲.md`, {
+			beside: `${DRAFT}/楔子.md`,
+			side: 'after',
+		});
+		enhancer.ordersChanged();
+		expect(view.sorts).toBe(before + 1);
+		expect(listed().slice(0, 5)).toEqual(['第三章.md', '楔子.md', '插曲.md', '第一章.md', '第二章.md']);
+		// No dragged row changed its place among the others.
+		expect(listed().filter((name) => dragged.includes(name))).toEqual(dragged);
+
+		enhancer.dispose();
+		const after = view.sorts;
+		enhancer.ordersChanged();
+		expect(view.sorts).toBe(after);
 	});
 
 	it('sorts again when a note’s place moves, and not for a save that moves nothing', () => {

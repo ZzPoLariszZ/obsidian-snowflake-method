@@ -1857,3 +1857,246 @@ describe("appending manuscript notes in a batch", () => {
     expect(service.manuscript.plannedSegmentPath(project, "A: B?")).toBe(`${folder}/A- B-.md`);
   });
 });
+
+describe("setting a note down beside its neighbour", () => {
+  let fakeVault: FakeVault;
+  let service: SnowflakeProjectService;
+  let project: ProjectSnapshot;
+  let placed: Array<{ path: string; place: unknown }>;
+  const folder = "Snowflake Projects/Novel/50_Manuscript";
+  const draft = `${folder}/Draft.md`;
+  const one = `${folder}/Vol 1/One.md`;
+  const two = `${folder}/Vol 1/Two.md`;
+  const four = `${folder}/Four.md`;
+
+  const paths = async (): Promise<string[]> =>
+    (await service.manuscript.listSegments(project)).map(({ path }) => path);
+  const bodyOf = (path: string): string =>
+    parseMarkdownFrontmatter(fakeVault.contents.get(path) ?? "").body.trim();
+  const sequenceOf = (path: string): unknown =>
+    parseMarkdownFrontmatter(fakeVault.contents.get(path) ?? "").frontmatter[
+      FRONTMATTER_KEYS.manuscriptSequence
+    ];
+  /** A chapter filed by hand into a folder of the manuscript, at a place of its own. */
+  const file = (path: string, sequence: number, body: string): Promise<unknown> =>
+    service.repository.createPlainFile(
+      path,
+      [
+        "---",
+        JSON.stringify({
+          "snowflake-schema": 1,
+          "snowflake-document": "draft",
+          "snowflake-project-id": project.id,
+          "snowflake-manuscript-sequence": sequence,
+        }),
+        "---",
+        body,
+      ].join("\n"),
+    );
+
+  beforeEach(async () => {
+    const environment = createFakeEnvironment();
+    fakeVault = environment.fakeVault;
+    service = new SnowflakeProjectService(
+      environment.vault,
+      environment.fileManager,
+      environment.metadataCache,
+    );
+    project = await service.createProject({ title: "Novel", locale: "en" });
+    // A draft at the top, a volume of two chapters, and a chapter after it at the top.
+    await service.repository.updateFrontmatter(draft, {
+      [FRONTMATTER_KEYS.manuscriptSequence]: 1024,
+    });
+    await file(one, 2048, "# One\n\nFirst half.\n\nSecond half.\n");
+    await file(two, 3072, "# Two\n");
+    await file(four, 4096, "# Four\n");
+    placed = [];
+    service.manuscript.onSegmentPlaced = (path, place) => {
+      placed.push({ path, place });
+    };
+  });
+
+  it("makes a note placed after another in that note's folder, between it and the next", async () => {
+    const created = await service.manuscript.insertSegmentAfter(project, one, "New");
+
+    expect(created).toBe(`${folder}/Vol 1/New.md`);
+    expect(sequenceOf(created)).toBe(2560);
+    expect(await paths()).toEqual([draft, one, created, two, four]);
+    expect(placed).toEqual([{ path: created, place: { beside: one, side: "after" } }]);
+    // No other note moved, in the folder or in the manuscript.
+    expect([draft, one, two, four].map(sequenceOf)).toEqual([1024, 2048, 3072, 4096]);
+  });
+
+  it("keeps a note at the top of the manuscript folder when its neighbour is there", async () => {
+    const created = await service.manuscript.insertSegmentAfter(project, draft, "Top");
+    expect(created).toBe(`${folder}/Top.md`);
+    expect(await paths()).toEqual([draft, created, one, two, four]);
+    expect(placed).toEqual([{ path: created, place: { beside: draft, side: "after" } }]);
+  });
+
+  it("joins the volume after its last chapter, and takes a name of its own where the folder has one like it", async () => {
+    const last = await service.manuscript.insertSegmentAfter(project, two, "Coda");
+    expect(last).toBe(`${folder}/Vol 1/Coda.md`);
+    expect(await paths()).toEqual([draft, one, two, last, four]);
+    // A name is only taken within its own folder.
+    expect(await service.manuscript.insertSegmentAfter(project, one, "Two")).toBe(`${folder}/Vol 1/Two (2).md`);
+    expect(await service.manuscript.insertSegmentAfter(project, one, "Four")).toBe(`${folder}/Vol 1/Four.md`);
+  });
+
+  it("makes a note placed before another in that note's folder, between it and the one ahead", async () => {
+    const created = await service.manuscript.insertSegmentBefore(project, one, "Opening");
+
+    expect(created).toBe(`${folder}/Vol 1/Opening.md`);
+    expect(sequenceOf(created)).toBe(1536);
+    expect(await paths()).toEqual([draft, created, one, two, four]);
+    expect(placed).toEqual([{ path: created, place: { beside: one, side: "before" } }]);
+  });
+
+  it("places a note before the first one, and refuses a neighbour that is not there", async () => {
+    const created = await service.manuscript.insertSegmentBefore(project, draft, "Prologue");
+    expect(created).toBe(`${folder}/Prologue.md`);
+    expect(sequenceOf(created)).toBe(0);
+    expect(await paths()).toEqual([created, draft, one, two, four]);
+    expect(placed).toEqual([{ path: created, place: { beside: draft, side: "before" } }]);
+
+    await expect(
+      service.manuscript.insertSegmentBefore(project, `${folder}/Missing.md`, "Lost"),
+    ).rejects.toThrow(/Missing\.md/u);
+    expect(fakeVault.getFileByPath(`${folder}/Lost.md`)).toBeNull();
+    expect(placed).toHaveLength(1);
+  });
+
+  it("makes room before a note when no whole number is left ahead of it", async () => {
+    await service.repository.updateFrontmatter(draft, { [FRONTMATTER_KEYS.manuscriptSequence]: 2047 });
+    const created = await service.manuscript.insertSegmentBefore(project, one, "Wedged");
+    expect(await paths()).toEqual([draft, created, one, two, four]);
+    expect([draft, created, one, two, four].map(sequenceOf)).toEqual([1024, 1536, 2048, 3072, 4096]);
+  });
+
+  it("keeps the two ends at the top of the manuscript folder, the start told and the end not", async () => {
+    const first = await service.manuscript.prependSegment(project, "Prologue");
+    const last = await service.manuscript.appendSegment(project, "Epilogue");
+    expect(first).toBe(`${folder}/Prologue.md`);
+    expect(last).toBe(`${folder}/Epilogue.md`);
+    expect(await paths()).toEqual([first, draft, one, two, four, last]);
+    // A note at the end falls last in its folder by itself; nothing is told for it.
+    expect(placed).toEqual([{ path: first, place: { first: true } }]);
+  });
+
+  it("puts a split's second half beside the note it was cut from", async () => {
+    const body = bodyOf(one);
+    const created = await service.manuscript.splitSegment(project, one, body.indexOf("Second half."), "One b");
+
+    expect(created).toBe(`${folder}/Vol 1/One b.md`);
+    expect(await paths()).toEqual([draft, one, created, two, four]);
+    expect(bodyOf(one)).toBe("# One\n\nFirst half.");
+    expect(bodyOf(created)).toBe("Second half.");
+    expect(placed).toEqual([{ path: created, place: { beside: one, side: "after" } }]);
+
+    // The split that renumbers lands the same way.
+    const again = await service.manuscript.splitSegmentAt(project, two, 0, "Two b");
+    expect(again.path).toBe(`${folder}/Vol 1/Two b.md`);
+    expect(placed[1]).toEqual({ path: again.path, place: { beside: two, side: "after" } });
+  });
+
+  it("places a note where it is asked for by name, on either side, and holds its name against the renames", async () => {
+    const before = await service.manuscript.createSegmentAt(project, { before: two }, "Between");
+    expect(before.path).toBe(`${folder}/Vol 1/Between.md`);
+    expect(await paths()).toEqual([draft, one, before.path, two, four]);
+    const after = await service.manuscript.createSegmentAt(project, { after: two }, "After");
+    expect(after.path).toBe(`${folder}/Vol 1/After.md`);
+
+    // The name the new note takes is one in its neighbour's folder, and no rename may take it.
+    await expect(
+      service.manuscript.createSegmentAt(project, { after: one }, "Taken", [{ path: two, title: "Taken" }]),
+    ).rejects.toThrow(/Taken\.md/u);
+    expect(fakeVault.getFileByPath(two)).not.toBeNull();
+    // The same name at the top of the manuscript folder is another name, and free to it.
+    const top = await service.manuscript.createSegmentAt(project, { atEnd: true }, "Taken", [
+      { path: two, title: "Taken" },
+    ]);
+    expect(top.path).toBe(`${folder}/Taken.md`);
+    expect(top.renumbered.renamed).toEqual([{ from: two, to: `${folder}/Vol 1/Taken.md` }]);
+  });
+
+  it("plans a note's path beside its neighbour, and at the top for a neighbour outside the manuscript", () => {
+    expect(service.manuscript.plannedSegmentPath(project, "New", one)).toBe(`${folder}/Vol 1/New.md`);
+    expect(service.manuscript.plannedSegmentPath(project, "New", `${folder}/Vol 1/Part 2/Deep.md`)).toBe(
+      `${folder}/Vol 1/Part 2/New.md`,
+    );
+    expect(service.manuscript.plannedSegmentPath(project, "New", draft)).toBe(`${folder}/New.md`);
+    expect(service.manuscript.plannedSegmentPath(project, "New", null)).toBe(`${folder}/New.md`);
+    expect(
+      service.manuscript.plannedSegmentPath(project, "New", "Snowflake Projects/Novel/80_Material/Idea.md"),
+    ).toBe(`${folder}/New.md`);
+    // A folder that only begins like the manuscript's is no part of it.
+    expect(
+      service.manuscript.plannedSegmentPath(project, "New", "Snowflake Projects/Novel/50_Manuscript Old/Ch.md"),
+    ).toBe(`${folder}/New.md`);
+  });
+});
+
+describe("setting a note down among the notes it renumbers", () => {
+  let fakeVault: FakeVault;
+  let service: SnowflakeProjectService;
+  let project: ProjectSnapshot;
+  const folder = "Snowflake Projects/Novel/50_Manuscript";
+  const chapter = (n: number): string => `${folder}/Chapter ${n}.md`;
+
+  const titles = async (): Promise<string[]> =>
+    (await service.manuscript.listSegments(project)).map(({ title }) => title);
+  const bodyOf = (path: string): string =>
+    parseMarkdownFrontmatter(fakeVault.contents.get(path) ?? "").body.trim();
+  /** What the notes after a run of `count` are renamed to: each moved up by the run's length. */
+  const movedUpBy =
+    (from: readonly number[]) =>
+    (count: number): { path: string; title: string }[] =>
+      from.map((n) => ({ path: chapter(n), title: `Chapter ${n + count}` }));
+
+  beforeEach(async () => {
+    const environment = createFakeEnvironment();
+    fakeVault = environment.fakeVault;
+    service = new SnowflakeProjectService(
+      environment.vault,
+      environment.fileManager,
+      environment.metadataCache,
+    );
+    project = await service.createProject({ title: "Novel", locale: "en" });
+    for (const title of ["Chapter 3", "Chapter 4", "Chapter 5"]) {
+      await service.manuscript.appendSegment(project, title);
+    }
+  });
+
+  it("sets a note down before a note that the same renumbering renames, finding it under the name it took", async () => {
+    const placed: Array<{ path: string; place: unknown }> = [];
+    service.manuscript.onSegmentPlaced = (path, place) => {
+      placed.push({ path, place });
+    };
+    // Ahead of chapter four the new note is the fourth, and four and five move up: the note named is the first to go.
+    const { path, renumbered } = await service.manuscript.createSegmentAt(
+      project,
+      { before: chapter(4) },
+      "Chapter 4",
+      movedUpBy([4, 5])(1),
+    );
+
+    expect(path).toBe(chapter(4));
+    expect(renumbered.renamed.map(({ from, to }) => `${from} > ${to}`).sort()).toEqual([
+      `${chapter(4)} > ${chapter(5)}`,
+      `${chapter(5)} > ${chapter(6)}`,
+    ]);
+    expect(await titles()).toEqual(["Draft", "Chapter 3", "Chapter 4", "Chapter 5", "Chapter 6"]);
+    // The new note holds its own words, and the one it stands before kept its own under its new name.
+    expect(bodyOf(chapter(4))).not.toContain("# Chapter 5");
+    expect(bodyOf(chapter(5))).toContain("# Chapter 5");
+    // Whoever keeps an order of the folder hears of the neighbour by the name it has now.
+    expect(placed).toEqual([{ path: chapter(4), place: { beside: chapter(5), side: "before" } }]);
+  });
+
+  it("puts every name back when the note named to stand before has gone", async () => {
+    await expect(
+      service.manuscript.createSegmentAt(project, { before: `${folder}/Nowhere.md` }, "Chapter 4", movedUpBy([4, 5])(1)),
+    ).rejects.toThrow(/Nowhere\.md/u);
+    expect(await titles()).toEqual(["Draft", "Chapter 3", "Chapter 4", "Chapter 5"]);
+  });
+});

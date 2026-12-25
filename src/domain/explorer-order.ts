@@ -178,6 +178,37 @@ export function moveToIndex(
 	return next;
 }
 
+/** Where a new entry stands in its folder: beside another entry of it, or ahead of them all. */
+export type OrderPlace = { beside: string; side: 'before' | 'after' } | { first: true };
+
+/**
+ * The record with a new entry written into its folder's list at the place
+ * it was made for: beside the entry at `place.beside`, or first. Only a
+ * folder the author arranged has a list to write into, so anywhere else the
+ * record comes back as it is and the entry falls where Obsidian or the
+ * manuscript puts it. The same goes for a neighbour in another folder, a
+ * neighbour the list does not name, and an entry the list names already.
+ */
+export function placeInOrders(
+	orders: ExplorerOrders,
+	path: string,
+	place: OrderPlace,
+): ExplorerOrders {
+	const key = parentKeyOf(path);
+	const list = orders[key];
+	const name = nameOfPath(path);
+	if (list === undefined || list.length === 0 || name.length === 0 || list.includes(name)) {
+		return orders;
+	}
+	if ('first' in place) return { ...orders, [key]: [name, ...list] };
+	if (parentKeyOf(place.beside) !== key) return orders;
+	const at = list.indexOf(nameOfPath(place.beside));
+	if (at === -1) return orders;
+	const next = [...list];
+	next.splice(at + (place.side === 'after' ? 1 : 0), 0, name);
+	return { ...orders, [key]: next };
+}
+
 /** The record with a folder's whole list written as it is shown. */
 export function recordOrder(
 	orders: ExplorerOrders,

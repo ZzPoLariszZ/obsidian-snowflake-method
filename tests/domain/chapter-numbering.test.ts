@@ -492,6 +492,23 @@ describe('a proposal over notes named by their paths', () => {
 		expect(chapterInsertIndex([], { after: 'Book/Gone.md' })).toBe(0);
 	});
 
+	it('finds where a note placed before another would stand: in that note\'s own place', () => {
+		expect(chapterInsertIndex(notes, { before: 'Book/Chapter 1.md' })).toBe(0);
+		expect(chapterInsertIndex(notes, { before: 'Book/Chapter 2.md' })).toBe(2);
+		expect(chapterInsertIndex(notes, { before: 'Book/Gone.md' })).toBe(4);
+	});
+
+	it('offers a note placed before a numbered one that note\'s number, the note itself moving up', () => {
+		const proposal = proposeChapterPlacement(notes, { before: 'Book/Chapter 3.md' }, numbering);
+		expect(proposal.head).toBe('Chapter 3');
+		expect(followerRenames(proposal)).toEqual([{ path: 'Book/Chapter 3.md', title: 'Chapter 4' }]);
+		// Before a note is after the one ahead of it: the same offer, whichever way it is asked for.
+		expect(proposal).toEqual(proposeChapterPlacement(notes, { after: 'Book/Chapter 2.md' }, numbering));
+		expect(proposeChapterPlacement(notes, { before: 'Book/Chapter 1.md' }, numbering)).toEqual(
+			proposeChapterPlacement(notes, { atStart: true }, numbering),
+		);
+	});
+
 	it('offers a note placed after a numbered one the next number, and names the notes that move up by their paths', () => {
 		const proposal = proposeChapterPlacement(notes, { after: 'Book/Chapter 1.md' }, numbering);
 		expect(proposal.head).toBe(proposeChapterNumber(['Chapter 1', 'Interlude', 'Chapter 2', 'Chapter 3'], 1, numbering).head);

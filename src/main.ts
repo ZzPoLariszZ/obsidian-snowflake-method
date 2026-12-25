@@ -46,6 +46,7 @@ import {
 	DEFINITION_FILE_IDS,
 	DIALOGUE_STYLE_TOKENS,
 	deleteFromOrders,
+	placeInOrders,
 	renameInOrders,
 	parseWikiLink,
 	SCENE_POV_MULTIPLE,
@@ -896,6 +897,13 @@ function measureScrollbarWidth(
 /** Tab group of a leaf; the companion pane is tracked by this identity. */
 type NotePane = WorkspaceLeaf['parent'];
 
+/** A placement naming its note by the path the manuscript lists it under. */
+function normalizedPlacement(placement: ChapterPlacement): ChapterPlacement {
+	if ('after' in placement) return { after: normalizePath(placement.after) };
+	if ('before' in placement) return { before: normalizePath(placement.before) };
+	return placement;
+}
+
 /** A project found by the scan, as the lists of projects show it. */
 function projectOption(project: ProjectRef): ProjectOption {
 	return {
@@ -1726,6 +1734,16 @@ export default class SnowflakeMethodPlugin
 		// itself can no longer be asked once it is gone.
 		this.projects.manuscript.onSegmentRemoved = (path, body) => {
 			this.sessions.noteRemovedByPlugin(path, body, { manuscript: true });
+		};
+		// A note made beside another, or ahead of them all, is written into
+		// the order the author dragged that folder into, where there is one:
+		// left out, its name would fall after every row they placed.
+		this.projects.manuscript.onSegmentPlaced = (path, place) => {
+			const orders = placeInOrders(this.settings.explorerOrders, path, place);
+			if (orders === this.settings.explorerOrders) return;
+			this.settings.explorerOrders = orders;
+			this.armSettingsSave();
+			this.explorer?.ordersChanged();
 		};
 		// A body reaching the file may have carried revised text to new
 		// offsets: the store is brought level quietly, once, for every writer
@@ -11774,7 +11792,7 @@ export default class SnowflakeMethodPlugin
 
 	async createManuscriptSegment(
 		projectPath: string,
-		placement: { after: string } | { atStart: true } | { atEnd: true },
+		placement: ChapterPlacement,
 		onNamed?: SegmentNamed,
 	): Promise<string | null> {
 		const project = await this.resolveProject(projectPath);
@@ -11857,11 +11875,7 @@ export default class SnowflakeMethodPlugin
 		const numbering = this.chapterNumbering();
 		if (numbering === null) return null;
 		const segments = await this.projects.manuscript.listSegmentsFromFiles(project);
-		return proposeChapterPlacement(
-			segments,
-			'after' in placement ? { after: normalizePath(placement.after) } : placement,
-			numbering,
-		);
+		return proposeChapterPlacement(segments, normalizedPlacement(placement), numbering);
 	}
 
 	/**

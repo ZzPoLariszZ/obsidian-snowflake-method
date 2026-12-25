@@ -118,6 +118,7 @@ interface Inside {
 	syncContents(): void;
 	goToChapter(path: string): Promise<void>;
 	createSegment(placement: { atEnd: true }): Promise<void>;
+	insertBesideActive(side: 'before' | 'after'): Promise<void>;
 	openChapterMenu(path: string, event: MouseEvent): void;
 	renameChapter(path: string): Promise<void>;
 	deleteChapter(path: string): Promise<void>;
@@ -146,6 +147,8 @@ interface Stream {
 	put: (number: number, top: number, height: number, editor?: EditorStub) => Entry;
 	/** Every call that opened an editor, with the caret it was given. */
 	opened: { path: string; caret: Reach | undefined }[];
+	/** Where the host was asked to make each note, in order. */
+	placements: unknown[];
 }
 
 const chapter = (number: number): { path: string; title: string } => ({
@@ -171,6 +174,7 @@ const stream = (options: { reads?: boolean } = {}): Stream => {
 	const hub = new ContentsHub();
 	const said: string[] = [];
 	const opened: Stream['opened'] = [];
+	const placements: unknown[] = [];
 	const answers: Stream['answers'] = { renamed: null, deleted: null, refused: null, created: null };
 	const mounted = new Map<string, Entry>();
 	const inside = view as unknown as Inside;
@@ -255,10 +259,11 @@ const stream = (options: { reads?: boolean } = {}): Stream => {
 			contents: hub,
 			createManuscriptSegment: async (
 				_project: string,
-				_placement: unknown,
+				placement: unknown,
 				onNamed?: () => Promise<void>,
 			) => {
 				said.push('host create');
+				placements.push(placement);
 				if (answers.created !== null) await onNamed?.();
 				return answers.created;
 			},
@@ -300,6 +305,7 @@ const stream = (options: { reads?: boolean } = {}): Stream => {
 		said,
 		answers,
 		opened,
+		placements,
 		put: (number, top, height, editor) => {
 			const el = streamEl.createDiv();
 			el.getBoundingClientRect = () => box(top, height);
@@ -627,6 +633,22 @@ describe('the stream’s chapters: followed, added, renamed and deleted', () => 
 		// It used to move only where the new note was not already in sight.
 		expect(said).toEqual(['host create', 'down ', 'refresh', 'window', `top ${created}`]);
 		expect(opened).toEqual([{ path: created, caret: undefined }]);
+	});
+
+	it('asks for a note beside the one being read, that note the neighbour named on either side', async () => {
+		const { view, placements } = stream();
+		await view.insertBesideActive('after');
+		await view.insertBesideActive('before');
+		// The note is made in its neighbour's folder, so the neighbour is the note the author is in.
+		expect(placements).toEqual([{ after: chapter(2).path }, { before: chapter(2).path }]);
+		// Ahead of the first note is before that note still, not a place at the top of the folder.
+		view.activePath = chapter(1).path;
+		await view.insertBesideActive('before');
+		expect(placements[2]).toEqual({ before: chapter(1).path });
+		// With no note being read there is no side to add on.
+		view.activePath = null;
+		await view.insertBesideActive('after');
+		expect(placements).toHaveLength(3);
 	});
 
 	it('moves nothing when the author closes the naming form', async () => {

@@ -32,6 +32,20 @@ describe('what the plugin hangs on the app as it starts', () => {
 		}
 	});
 
+	it('writes a note made beside another into the order its folder was dragged into, and has the rows sorted again', () => {
+		// A record left as it was means the folder was never arranged, or the
+		// place means nothing there: nothing is saved and nothing sorted.
+		expect(main).toContain(
+			'\t\tthis.projects.manuscript.onSegmentPlaced = (path, place) => {\n' +
+				'\t\t\tconst orders = placeInOrders(this.settings.explorerOrders, path, place);\n' +
+				'\t\t\tif (orders === this.settings.explorerOrders) return;\n' +
+				'\t\t\tthis.settings.explorerOrders = orders;\n' +
+				'\t\t\tthis.armSettingsSave();\n' +
+				'\t\t\tthis.explorer?.ordersChanged();\n' +
+				'\t\t};',
+		);
+	});
+
 	it('hands the app its panes drawn, for the picture of the last session to wait on', () => {
 		// The layout's callback ends by handing back the dashboards drawn and
 		// the streams read: the app, from 1.15.1, lifts its picture only then.

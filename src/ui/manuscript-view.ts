@@ -1383,14 +1383,10 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 			(segment) => segment.path === this.activePath,
 		);
 		if (index === -1) return;
-		if (side === 'after') {
-			await this.createSegment({ after: segments[index]?.path ?? '' });
-			return;
-		}
-		const previous = segments[index - 1];
-		await this.createSegment(
-			previous === undefined ? { atStart: true } : { after: previous.path },
-		);
+		const path = segments[index]?.path ?? '';
+		// The note being read is the neighbour on either side: the new one
+		// is made beside it, in its folder.
+		await this.createSegment(side === 'after' ? { after: path } : { before: path });
 	}
 
 	private async goTo(path: string): Promise<void> {
@@ -7209,7 +7205,7 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	}
 
 	private async createSegment(
-		placement: { after: string } | { atStart: true } | { atEnd: true },
+		placement: { after: string } | { before: string } | { atStart: true } | { atEnd: true },
 	): Promise<void> {
 		const model = this.model;
 		if (model === null) return;

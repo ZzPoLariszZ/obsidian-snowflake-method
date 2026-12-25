@@ -57,11 +57,46 @@ export interface SegmentStart extends WriteOrigin {
   body?: string;
 }
 
-/** Where a new note goes: after a note, at the start, or at the end. */
+/** Where a new note goes: after a note, before one, at the start, or at the end. */
 export type SegmentPlacement =
   | { after: string }
+  | { before: string }
   | { atStart: true }
   | { atEnd: true };
+
+/**
+ * Where a new note stands among the entries of its folder, for whoever
+ * keeps an order of them: beside the note it was set down next to, or
+ * ahead of them all.
+ */
+export type SegmentNeighbour =
+  | { beside: string; side: "before" | "after" }
+  | { first: true };
+
+/** The note a placement names, which the new note is made beside, or null at either end. */
+function besideOf(placement: SegmentPlacement): string | null {
+  if ("after" in placement) return normalizePath(placement.after);
+  if ("before" in placement) return normalizePath(placement.before);
+  return null;
+}
+
+/**
+ * A placement as it reads once a renumbering has run. The note a new one
+ * is set down before is the first of the notes that move up, so by the
+ * time the new note is made it stands under the name it took: the
+ * placement follows it there, and names a note that was not renamed as it
+ * did.
+ */
+function carriedPlacement(
+  placement: SegmentPlacement,
+  renamed: readonly { from: string; to: string }[],
+): SegmentPlacement {
+  const beside = besideOf(placement);
+  if (beside === null) return placement;
+  const moved = renamed.find((step) => normalizePath(step.from) === beside)?.to;
+  if (moved === undefined) return placement;
+  return "before" in placement ? { before: moved } : { after: moved };
+}
 
 /** What a batch of renames did: each note's old and new path, and the notes left alone. */
 export interface SegmentRenameOutcome {
@@ -126,6 +161,14 @@ function pairAt(target: string): Interest {
   };
 }
 
+/** A note and the one before it, which is what goes between them when a note is set ahead of it. */
+function pairBefore(target: string): Interest {
+  return (ordered) => {
+    const index = ordered.findIndex((segment) => segment.path === target);
+    return index === -1 ? [] : [ordered[index - 1]?.path, ordered[index]?.path];
+  };
+}
+
 /** A note and the one either side of it, which is what taking it out of the book answers with. */
 function besideAt(target: string): Interest {
   return (ordered) => {
@@ -187,6 +230,15 @@ export class ManuscriptService {
         shift: number,
       ) => void | Promise<void>)
     | null = null;
+
+  /**
+   * Told when a note is made at a place of the author's choosing rather
+   * than at the manuscript's end: beside the note it was set down next to,
+   * in that note's folder, or ahead of everything. The file explorer's own
+   * order of a folder listens, so a note made beside another shows beside
+   * it there too, in a folder the author arranged by hand.
+   */
+  onSegmentPlaced: ((path: string, place: SegmentNeighbour) => void) | null = null;
 
   /**
    * Told after a note's body reaches the file, with the body written. The
@@ -387,7 +439,9 @@ export class ManuscriptService {
     );
     const sequence = sequenceBetween(null, segments[0]?.sequence);
     if (sequence === null) throw new Error("Cannot place a segment here.");
-    return this.createSegment(project, title, sequence, start);
+    const created = await this.createSegment(project, title, sequence, start);
+    this.onSegmentPlaced?.(created, { first: true });
+    return created;
   }
 
   async insertSegmentAfter(
@@ -412,7 +466,43 @@ export class ManuscriptService {
       segments[index + 1]?.sequence,
     );
     if (sequence === null) throw new Error("Cannot place a segment here.");
-    return this.createSegment(project, title, sequence, start);
+    // Made beside the note it follows, in that note's folder: a chapter
+    // added to a volume stays in the volume.
+    const created = await this.createSegment(project, title, sequence, start, target);
+    this.onSegmentPlaced?.(created, { beside: target, side: "after" });
+    return created;
+  }
+
+  /**
+   * A new note ahead of `beforePath`, made beside it in its folder: the
+   * note the author named is the neighbour, whichever note stands before
+   * it in the manuscript.
+   */
+  async insertSegmentBefore(
+    project: ProjectRef,
+    beforePath: string,
+    title: string,
+    start: SegmentStart = {},
+  ): Promise<string> {
+    const target = normalizePath(beforePath);
+    const segments = await this.roomyOrder(project, pairBefore(target), (ordered) => {
+      const index = ordered.findIndex((segment) => segment.path === target);
+      if (index === -1) return null;
+      return sequenceBetween(
+        ordered[index - 1]?.sequence,
+        ordered[index]?.sequence,
+      );
+    });
+    const index = segments.findIndex((segment) => segment.path === target);
+    if (index === -1) throw new ManagedFileNotFoundError(target);
+    const sequence = sequenceBetween(
+      segments[index - 1]?.sequence,
+      segments[index]?.sequence,
+    );
+    if (sequence === null) throw new Error("Cannot place a segment here.");
+    const created = await this.createSegment(project, title, sequence, start, target);
+    this.onSegmentPlaced?.(created, { beside: target, side: "before" });
+    return created;
   }
 
   /**
@@ -521,17 +611,21 @@ export class ManuscriptService {
   ): Promise<{ path: string; renumbered: SegmentRenameOutcome }> {
     const run = await this.runRenames(
       await this.planRenames(project, renames, [], [
-        this.plannedSegmentPath(project, title),
+        this.plannedSegmentPath(project, title, besideOf(placement)),
       ]),
       start,
     );
     try {
+      // The neighbour may have just been renamed: it is found where it went.
+      const placed = carriedPlacement(placement, run.outcome.renamed);
       const path =
-        "after" in placement
-          ? await this.insertSegmentAfter(project, placement.after, title, start)
-          : "atStart" in placement
-            ? await this.prependSegment(project, title, start)
-            : await this.appendSegment(project, title, start);
+        "after" in placed
+          ? await this.insertSegmentAfter(project, placed.after, title, start)
+          : "before" in placed
+            ? await this.insertSegmentBefore(project, placed.before, title, start)
+            : "atStart" in placed
+              ? await this.prependSegment(project, title, start)
+              : await this.appendSegment(project, title, start);
       return { path, renumbered: run.outcome };
     } catch (error) {
       await this.undoRenames(run.done, start);
@@ -573,7 +667,7 @@ export class ManuscriptService {
     }
     const run = await this.runRenames(
       await this.planRenames(project, renames, [], [
-        this.plannedSegmentPath(project, title),
+        this.plannedSegmentPath(project, title, normalizePath(path)),
       ]),
       origin,
     );
@@ -999,11 +1093,12 @@ export class ManuscriptService {
     title: string,
     sequence: number,
     options: SegmentStart = {},
+    beside: string | null = null,
   ): Promise<string> {
     const name = title.trim();
     if (!name) throw new Error("Segment title is required.");
     const created = await this.repository.createManagedFile({
-      path: this.plannedSegmentPath(project, name),
+      path: this.plannedSegmentPath(project, name, beside),
       uniqueOnConflict: true,
       userInput: options.userInput ?? true,
       template:
@@ -1020,14 +1115,31 @@ export class ManuscriptService {
     return created.path;
   }
 
-  /** Where a note of this title is made, before any clash moves it along. */
-  plannedSegmentPath(project: Pick<ProjectRef, "rootPath" | "locale">, title: string): string {
+  /**
+   * Where a note of this title is made, before any clash moves it along:
+   * in the folder of the note it is set down beside, so a chapter added to
+   * a volume stays in the volume's folder, and at the top of the manuscript
+   * folder where it has no neighbour. A neighbour outside the manuscript
+   * folders has no folder a manuscript note may be made in, and counts as
+   * none.
+   */
+  plannedSegmentPath(
+    project: Pick<ProjectRef, "rootPath" | "locale">,
+    title: string,
+    beside: string | null = null,
+  ): string {
     const name = title.trim();
     if (!name) throw new Error("Segment title is required.");
     const layout = getProjectPathLayout(project.locale);
-    return normalizePath(
-      `${project.rootPath}/${layout.directories.draft}/${safeFileName(name)}.md`,
-    );
+    let folder = normalizePath(`${project.rootPath}/${layout.directories.draft}`);
+    if (beside !== null) {
+      const parent = parentOf(normalizePath(beside));
+      const within = draftFolders(project).some(
+        (root) => parent === root || parent.startsWith(`${root}/`),
+      );
+      if (within) folder = parent;
+    }
+    return normalizePath(`${folder}/${safeFileName(name)}.md`);
   }
 
   /**
@@ -1204,7 +1316,7 @@ function proseOf(content: string): string {
  * under the layout of the language it was made in and may be opened under the
  * other -- the same reason the rest of the service looks in both.
  */
-function draftFolders(project: ProjectRef): string[] {
+function draftFolders(project: Pick<ProjectRef, "rootPath" | "locale">): string[] {
   const primary = getProjectPathLayout(project.locale).directories.draft;
   const names = new Set([
     primary,

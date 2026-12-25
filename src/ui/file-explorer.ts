@@ -655,6 +655,16 @@ export class ExplorerEnhancer {
 		if (next !== settings.explorerOrders) this.deps.saveOrders(next);
 	}
 
+	/**
+	 * The record of dragged orders was written from outside, for a note
+	 * made beside another: every list is sorted again, and nothing else of
+	 * the rows is touched.
+	 */
+	ordersChanged(): void {
+		if (this.disposed) return;
+		for (const view of this.attached) this.requestSort(view);
+	}
+
 	/** Names, hiding, order and badges painted again from the settings as they stand. */
 	refresh(): void {
 		if (this.disposed) return;

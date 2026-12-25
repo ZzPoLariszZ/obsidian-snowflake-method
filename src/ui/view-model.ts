@@ -536,10 +536,10 @@ export interface ManuscriptHost {
 		body: string,
 		expectedRevision: string,
 	): Promise<{ revision: string; stamp: string }>;
-	/** Creates a segment at one end of the manuscript, or after a given one. */
+	/** Creates a segment at one end of the manuscript, or beside a given one. */
 	createManuscriptSegment(
 		projectPath: string,
-		placement: { after: string } | { atStart: true } | { atEnd: true },
+		placement: { after: string } | { before: string } | { atStart: true } | { atEnd: true },
 		onNamed?: SegmentNamed,
 	): Promise<string | null>;
 	splitManuscriptSegment(

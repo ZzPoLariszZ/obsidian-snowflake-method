@@ -594,8 +594,12 @@ export interface NumberedNote {
 	title: string;
 }
 
-/** Where a new note goes among the notes there are: after one of them, at the start, or at the end. */
-export type ChapterPlacement = { after: string } | { atStart: true } | { atEnd: true };
+/** Where a new note goes among the notes there are: after one of them, before one, at the start, or at the end. */
+export type ChapterPlacement =
+	| { after: string }
+	| { before: string }
+	| { atStart: true }
+	| { atEnd: true };
 
 /** A proposal with the notes it was made over, each by its path, so a follower's index names a note. */
 export type PlacedProposal<T> = T & { paths: string[] };
@@ -610,6 +614,10 @@ export function chapterInsertIndex(notes: readonly NumberedNote[], placement: Ch
 	if ('after' in placement) {
 		const index = notes.findIndex((note) => note.path === placement.after);
 		return index === -1 ? notes.length : index + 1;
+	}
+	if ('before' in placement) {
+		const index = notes.findIndex((note) => note.path === placement.before);
+		return index === -1 ? notes.length : index;
 	}
 	return notes.length;
 }
