@@ -452,7 +452,12 @@ export function withSnapshots(
 	return { ...file, snapshots: [...file.snapshots, ...added].sort(byMomentThenPath) };
 }
 
-/** The file with the events added, once each by id, ascending by moment. */
+/**
+ * The file with the events added, once each by id, ascending by moment.
+ * Events of one moment keep the order they came in, after those the file
+ * already held. That is the order they happened in on the device, and the
+ * reading follows renames by it, so the sort goes by the moment alone.
+ */
 export function withHistoryEvents(
 	file: HistoryEventMonthFile,
 	events: readonly HistoryEventRecord[],

@@ -156,7 +156,11 @@ export interface HistorySnapshotSource {
 	file: NoteSnapshotMonthFile;
 }
 
-/** One device's month file of events. */
+/**
+ * One device's month file of events, in the order they stand in the file.
+ * Among records of one moment that is the order the device wrote them
+ * down in, and the reading goes by it.
+ */
 export interface HistoryEventSource {
 	device: string;
 	events: readonly HistoryEventRecord[];
@@ -234,9 +238,6 @@ const ECHOING: ReadonlySet<HistoryEventKind> = new Set(['renamed', 'deleted', 'i
 const compareText = (left: string, right: string): number =>
 	left < right ? -1 : left > right ? 1 : 0;
 
-const byMoment = (left: HistoryEventRecord, right: HistoryEventRecord): number =>
-	left.ts - right.ts || compareText(left.id, right.id);
-
 const subjectPath = (subject: HistorySubject): string | null =>
 	subject.type === 'note' ? subject.path : subject.type === 'revision' ? subject.note.path : null;
 
@@ -254,7 +255,20 @@ const zeroWords = (): HistoryWords => ({ added: 0, deleted: 0, net: 0 });
 interface ToldEvent {
 	event: HistoryEventRecord;
 	device: string;
+	/** Where the record stands among all that were read, each file in its own order. */
+	order: number;
 }
+
+/**
+ * Earliest first. Records of one moment stand as their device wrote them
+ * down, which an id says nothing of: renames that trade names within a
+ * millisecond mean another thing read in another order. One device's stand
+ * before another's by the devices' names, so every reader has one order.
+ */
+const byMoment = (left: ToldEvent, right: ToldEvent): number =>
+	left.event.ts - right.event.ts ||
+	compareText(left.device, right.device) ||
+	left.order - right.order;
 
 /**
  * Every event once: the same id told by two devices' files is one event,
@@ -266,14 +280,16 @@ interface ToldEvent {
  */
 function dedupeEvents(sources: readonly HistoryEventSource[]): HistoryEventRecord[] {
 	const byId = new Map<string, ToldEvent>();
+	let order = 0;
 	for (const { device, events } of sources) {
 		for (const event of events) {
-			if (!byId.has(event.id)) byId.set(event.id, { event, device });
+			if (!byId.has(event.id)) byId.set(event.id, { event, device, order });
+			order += 1;
 		}
 	}
 	const recent = new Map<string, ToldEvent[]>();
 	const kept: HistoryEventRecord[] = [];
-	for (const told of [...byId.values()].sort((left, right) => byMoment(left.event, right.event))) {
+	for (const told of [...byId.values()].sort(byMoment)) {
 		const { event, device } = told;
 		if (ECHOING.has(event.event)) {
 			const key = `${event.event}\n${event.from ?? ''}\n${subjectPath(event.subject) ?? ''}`;
@@ -292,7 +308,15 @@ function dedupeEvents(sources: readonly HistoryEventSource[]): HistoryEventRecor
 interface Rename {
 	to: string;
 	ts: number;
+	/** Where the rename stands among the events, in the order they are read. */
+	position: number;
 }
+
+/**
+ * The name a note has now, from the path a record named it by and when,
+ * and from the record itself where that is one of the events.
+ */
+type IdentityOf = (path: string, ts: number, told?: HistoryEventRecord) => string;
 
 /**
  * The name a note has now, from the path a record named it by and when:
@@ -301,19 +325,26 @@ interface Rename {
  * reused after a rename or a deletion keeps the old note's records under
  * the old note's name. A note may come back to a name it had, chapters
  * named by a number alone trade names whenever one is moved, so no name
- * ends the chain. Each rename is followed once, which is all that keeps
- * two renames told in one instant from leading round for ever.
+ * ends the chain.
+ *
+ * `events` stand in the order they happened, and a rename is followed
+ * only where it stands after the one the walk came by. Renames told in
+ * one instant are then followed as they happened, each once, and never
+ * round for ever. An event that names a note is itself one of them, and
+ * what was written down before it is none of that note's doing: given
+ * `told`, the walk starts after it. A record of another kind has no place
+ * among the events, and starts from its moment alone.
  */
-function buildIdentityIndex(
-	events: readonly HistoryEventRecord[],
-): (path: string, ts: number) => string {
+function buildIdentityIndex(events: readonly HistoryEventRecord[]): IdentityOf {
 	const renames = new Map<string, Rename[]>();
 	const deletions = new Map<string, number[]>();
-	for (const event of events) {
+	const positions = new Map<HistoryEventRecord, number>();
+	for (const [position, event] of events.entries()) {
+		positions.set(event, position);
 		if (event.subject.type !== 'note') continue;
 		if (event.event === 'renamed' && event.from !== undefined) {
 			const list = renames.get(event.from) ?? [];
-			list.push({ to: event.subject.path, ts: event.ts });
+			list.push({ to: event.subject.path, ts: event.ts, position });
 			renames.set(event.from, list);
 		} else if (event.event === 'deleted') {
 			const list = deletions.get(event.subject.path) ?? [];
@@ -321,22 +352,22 @@ function buildIdentityIndex(
 			deletions.set(event.subject.path, list);
 		}
 	}
-	return (path, ts) => {
-		const followed = new Set<Rename>();
+	return (path, ts, told) => {
 		let current = path;
 		let at = ts;
+		let after = told === undefined ? -1 : (positions.get(told) ?? -1);
 		for (;;) {
 			const next = (renames.get(current) ?? []).find(
-				(rename) => rename.ts >= at && !followed.has(rename),
+				(rename) => rename.ts >= at && rename.position > after,
 			);
 			if (next === undefined) break;
 			const ended = (deletions.get(current) ?? []).some(
 				(deleted) => deleted >= at && deleted < next.ts,
 			);
 			if (ended) break;
-			followed.add(next);
 			current = next.to;
 			at = next.ts;
+			after = next.position;
 		}
 		return current;
 	};
@@ -548,12 +579,12 @@ export function mergeHistory(input: HistoryMergeInput): HistoryReading {
 	}
 	for (const event of events) {
 		if (event.subject.type === 'revision') {
-			const state = noteAt(identityOf(event.subject.note.path, event.ts));
+			const state = noteAt(identityOf(event.subject.note.path, event.ts, event));
 			learn(state, event.subject.note, event.ts);
 			continue;
 		}
 		if (event.subject.type !== 'note') continue;
-		const state = noteAt(identityOf(event.subject.path, event.ts));
+		const state = noteAt(identityOf(event.subject.path, event.ts, event));
 		learn(state, event.subject, event.ts);
 		if (event.event === 'created') state.created.push(event);
 		else if (event.event === 'deleted') state.deleted.push(event);
@@ -833,7 +864,7 @@ export function mergeHistory(input: HistoryMergeInput): HistoryReading {
 				until: last.ts,
 				items: notes.map(({ from, landed }) => ({
 					from,
-					note: identityRef(identityOf(subjectPath(landed.subject) ?? '', landed.ts)),
+					note: identityRef(identityOf(subjectPath(landed.subject) ?? '', landed.ts, landed)),
 				})),
 				inferred: renameGroup.every((event) => event.origin === 'inferred'),
 			});
@@ -879,7 +910,7 @@ export function mergeHistory(input: HistoryMergeInput): HistoryReading {
 				...base,
 				event: event.event,
 				revision: { id: event.subject.id },
-				note: identityRef(identityOf(event.subject.note.path, event.ts)),
+				note: identityRef(identityOf(event.subject.note.path, event.ts, event)),
 			});
 		}
 	}

@@ -438,6 +438,31 @@ describe("HistoryLedger", () => {
 		expect(filed()?.map((event) => [event.event, event.origin])).toEqual([["created", "import"]]);
 	});
 
+	it("files renames of one moment in the order they happened, whenever each is written", async () => {
+		const one = await projects.createScene(project, { title: "One" });
+		const two = await projects.createScene(project, { title: "Two" });
+		await ledger.flushNow();
+		const aside = `${folderOf(one.path)}/Two (2).md`;
+		const move = (from: string, to: string): void => {
+			fakeVault.rename(from, to);
+			ledger.noteRenamed(from, to);
+		};
+		// Two scenes swap names while the clock stands still. The step aside is written first, on its own.
+		move(one.path, aside);
+		await ledger.flushNow();
+		move(two.path, one.path);
+		move(aside, two.path);
+		await ledger.flushNow();
+
+		const renames = (filed() ?? []).filter((event) => event.event === "renamed");
+		expect(new Set(renames.map((event) => event.ts)).size).toBe(1);
+		expect(renames.map((event) => [event.from, event.subject.type === "note" ? event.subject.path : null])).toEqual([
+			[rel(one.path), rel(aside)],
+			[rel(two.path), rel(one.path)],
+			[rel(aside), rel(two.path)],
+		]);
+	});
+
 	it("tells a rename within the project from a move out of it, and lets a moved project be", async () => {
 		const scene = await projects.createScene(project, { title: "Arrival" });
 		await ledger.flushNow();

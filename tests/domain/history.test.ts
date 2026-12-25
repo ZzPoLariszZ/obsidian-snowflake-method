@@ -281,6 +281,15 @@ describe('reading stored events back', () => {
 		expect(withHistoryEvents(file, []).events).toEqual([first, later]);
 	});
 
+	it('keeps events of one moment in the order they were added, whatever their ids', () => {
+		const file = withHistoryEvents(
+			withHistoryEvents(emptyHistoryEventMonthFile(), [event({ id: 'z' }), event({ id: 'y' })]),
+			// Added later: one of the same moment, and one of a moment before.
+			[event({ id: 'x' }), event({ id: 'w', ts: T0 - 1 })],
+		);
+		expect(file.events.map(({ id }) => id)).toEqual(['w', 'z', 'y', 'x']);
+	});
+
 	it('knows which subject each kind of event is about', () => {
 		expect(HISTORY_EVENT_KINDS).toHaveLength(14);
 		for (const kind of HISTORY_EVENT_KINDS) {

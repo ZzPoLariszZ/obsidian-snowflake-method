@@ -445,6 +445,41 @@ describe('merging the three records into one history', () => {
 			]);
 		});
 
+		it('follows renames told in one instant in the order they were written down', () => {
+			// Two chapters swap names, all three renames within one millisecond,
+			// under ids that fall in another order than the renames did.
+			const swap = at('10:00:00.000');
+			const reading = merge({
+				events: [
+					event('c9', at('09:00:01'), 'created', note('9.md'), { words: 9 }),
+					event('c10', at('09:00:02'), 'created', note('10.md'), { words: 10 }),
+					event('z', swap, 'renamed', note('10 (2).md'), { from: '9.md' }),
+					event('y', swap, 'renamed', note('9.md'), { from: '10.md' }),
+					event('x', swap, 'renamed', note('10.md'), { from: '10 (2).md' }),
+				],
+			});
+			expect(born(reading)).toEqual([
+				[9, 'created', '10.md'],
+				[10, 'created', '9.md'],
+			]);
+		});
+
+		it('follows no rename written down before the record that named the note', () => {
+			// A note made under a name another note had just left, both within one millisecond.
+			const moment = at('10:00:00.000');
+			const reading = merge({
+				events: [
+					event('old', at('09:00:00'), 'created', note('A.md'), { words: 5 }),
+					event('m', moment, 'renamed', note('B.md'), { from: 'A.md' }),
+					event('a', moment, 'created', note('A.md'), { words: 7 }),
+				],
+			});
+			expect(born(reading)).toEqual([
+				[5, 'created', 'B.md'],
+				[7, 'created', 'A.md'],
+			]);
+		});
+
 		it('ends its reading where two renames told in one instant lead round', () => {
 			const reading = merge({
 				events: [
@@ -492,6 +527,35 @@ describe('merging the three records into one history', () => {
 				],
 			});
 			expect(renames(reading)).toEqual([['rename:r1', ['10.md>11.md', '11.md>10.md']]]);
+		});
+
+		it('tells a swap told in one instant by the order it was written down in', () => {
+			const swap = at('10:00:00.000');
+			const reading = merge({
+				events: [
+					event('z', swap, 'renamed', note('11 (2).md'), { from: '10.md' }),
+					event('y', swap, 'renamed', note('10.md'), { from: '11.md' }),
+					event('x', swap, 'renamed', note('11.md'), { from: '11 (2).md' }),
+				],
+			});
+			expect(renames(reading)).toEqual([['rename:z', ['10.md>11.md', '11.md>10.md']]]);
+		});
+
+		it('reads one instant the same whichever device is read first, each in its own order', () => {
+			// Two devices each renamed a note of their own twice within the same
+			// millisecond. Neither file's order is the ids' order.
+			const moment = at('10:00:00.000');
+			const a = told('a', [
+				event('a2', moment, 'renamed', note('B.md'), { from: 'A.md' }),
+				event('a1', moment, 'renamed', note('C.md'), { from: 'B.md' }),
+			]);
+			const b = told('b', [
+				event('b2', moment, 'renamed', note('Y.md'), { from: 'X.md' }),
+				event('b1', moment, 'renamed', note('Z.md'), { from: 'Y.md' }),
+			]);
+			const one = merge({ sources: [a, b] });
+			expect(renames(one)).toEqual([['rename:a2', ['A.md>C.md', 'X.md>Z.md']]]);
+			expect(merge({ sources: [b, a] })).toEqual(one);
 		});
 
 		it('tells one note renamed twice as one rename, from its first name to its last', () => {
