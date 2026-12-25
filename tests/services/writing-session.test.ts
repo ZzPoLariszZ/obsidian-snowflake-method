@@ -585,6 +585,92 @@ describe("WritingSessionService", () => {
 		expect(sessions.live()?.files).toBe(0);
 	});
 
+	/**
+	 * A note the author made by hand and the plugin then took into the
+	 * project where it lay. Its words were there before it was the
+	 * project's, so they are nobody's writing of today, and what is typed
+	 * after is measured against the note as it was taken in.
+	 */
+	it("reads a note taken into the project afresh, and credits only what is typed after", async () => {
+		// Made by hand in the manuscript's own folder, which is where the
+		// stream takes one in: it says nothing of whose it is.
+		const stray = "Snowflake Projects/Novel/50_Manuscript/Stray.md";
+		await fakeVault.seedFile(stray, "stray words nobody claimed\n");
+		await startSession();
+		// Open in an editor, which is where a stranger's write is left to wait.
+		openNotes.add(stray);
+		sessions.noteChanged(stray, () => "stray words nobody claimed at all\n");
+		await timers.flush();
+		expect(sessions.live()?.added).toBe(0);
+		// Taken in: the note now says it is the project's, its words as they were.
+		fakeVault.write(stray, written("stray words nobody claimed at all", "draft")());
+		sessions.noteAdopted(stray);
+		await timers.flush();
+		expect(sessions.live()?.added).toBe(0);
+		expect(sessions.live()?.files).toBe(0);
+		// The first keystroke after finds a baseline, and is credited with itself alone.
+		sessions.noteChanged(stray, written("stray words nobody claimed at all again", "draft"));
+		await timers.flush();
+		expect(sessions.live()?.added).toBe(1);
+		expect(sessions.live()?.deleted).toBe(0);
+		expect(sessions.live()?.files).toBe(1);
+		// A draft in the manuscript's folder, so the manuscript's count has it as well.
+		lens = "manuscript";
+		expect(sessions.live()?.added).toBe(1);
+	});
+
+	it("credits a note taken in before anything was typed in it with its later words alone", async () => {
+		const stray = "Snowflake Projects/Novel/50_Manuscript/Stray.md";
+		await fakeVault.seedFile(stray, "stray words nobody claimed\n");
+		await startSession();
+		openNotes.add(stray);
+		// Never asked about: the session has no verdict on it and no baseline.
+		fakeVault.write(stray, written("stray words nobody claimed", "draft")());
+		sessions.noteAdopted(stray);
+		await timers.flush();
+		expect(sessions.live()?.added).toBe(0);
+		// One word typed, one word credited, and not the four it was taken in with.
+		sessions.noteChanged(stray, written("stray words nobody claimed yet", "draft"));
+		await timers.flush();
+		expect(sessions.live()?.added).toBe(1);
+		expect(sessions.live()?.files).toBe(1);
+	});
+
+	it("reads a note taken in through a pause at the thaw, with nothing credited for it", async () => {
+		await startSession();
+		openNotes.add(LOOSE);
+		sessions.noteChanged(LOOSE, () => "loose words nobody claimed at all\n");
+		await timers.flush();
+		sessions.pause();
+		fakeVault.write(LOOSE, written("loose words nobody claimed at all")());
+		sessions.noteAdopted(LOOSE);
+		await timers.flush();
+		expect(sessions.live()?.added).toBe(0);
+		sessions.resume();
+		await timers.flush();
+		expect(sessions.live()?.added).toBe(0);
+		sessions.noteChanged(LOOSE, written("loose words nobody claimed at all again"));
+		await timers.flush();
+		expect(sessions.live()?.added).toBe(1);
+		expect(sessions.live()?.deleted).toBe(0);
+	});
+
+	it("reads a note taken in outside a session afresh for the day's own count", async () => {
+		openNotes.add(LOOSE);
+		sessions.noteChanged(LOOSE, () => "loose words nobody claimed at all\n");
+		await timers.flush();
+		expect((await sessions.todaySummary(project)).added).toBe(0);
+		fakeVault.write(LOOSE, written("loose words nobody claimed at all")());
+		sessions.noteAdopted(LOOSE);
+		await timers.flush();
+		expect((await sessions.todaySummary(project)).added).toBe(0);
+		sessions.noteChanged(LOOSE, written("loose words nobody claimed at all again"));
+		await timers.flush();
+		const day = await sessions.todaySummary(project);
+		expect(day.added).toBe(1);
+		expect(day.deleted).toBe(0);
+	});
+
 	it("credits no lifecycle event through a pause", async () => {
 		const born = "Snowflake Projects/Novel/80_Material/Born.md";
 		await startSession();

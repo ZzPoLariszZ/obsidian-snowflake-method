@@ -2043,6 +2043,25 @@ describe("setting a note down beside its neighbour", () => {
       { title: "C", body: "Words of C.\n" },
     ];
     let writes: Array<{ path: string; userInput: boolean }>;
+    /** A run of new notes set down where asked, with nothing renamed: where each one stands. */
+    const setDown = async (
+      drafts: readonly { title: string; body: string }[],
+      placement: Parameters<SnowflakeProjectService["manuscript"]["setRunDownAt"]>[2],
+      options: { userInput: boolean; onLanded?: (path: string) => void },
+    ): Promise<string[]> => {
+      const outcome = await service.manuscript.setRunDownAt(
+        project,
+        drafts.map((draft) => ({ draft })),
+        placement,
+        () => [],
+        options,
+      );
+      // A run of new notes is all made, and nothing in it came as itself.
+      expect(outcome.made).toEqual(outcome.paths);
+      expect(outcome.moved).toEqual([]);
+      expect(outcome.joined).toEqual([]);
+      return outcome.paths;
+    };
 
     beforeEach(() => {
       writes = [];
@@ -2053,9 +2072,9 @@ describe("setting a note down beside its neighbour", () => {
 
     it("goes in after a note, in that note's folder, each note told as it lands and no other moved", async () => {
       const told: string[] = [];
-      const made = await service.manuscript.insertSegments(project, run, { after: one }, {
+      const made = await setDown(run, { after: one }, {
         userInput: false,
-        onCreated: (path) => told.push(path),
+        onLanded: (path) => told.push(path),
       });
 
       expect(made).toEqual([`${folder}/Vol 1/A.md`, `${folder}/Vol 1/B.md`, `${folder}/Vol 1/C.md`]);
@@ -2074,7 +2093,7 @@ describe("setting a note down beside its neighbour", () => {
     });
 
     it("goes in before a note, in that note's folder", async () => {
-      const made = await service.manuscript.insertSegments(project, run.slice(0, 2), { before: one }, {
+      const made = await setDown(run.slice(0, 2), { before: one }, {
         userInput: true,
       });
       expect(made).toEqual([`${folder}/Vol 1/A.md`, `${folder}/Vol 1/B.md`]);
@@ -2087,7 +2106,7 @@ describe("setting a note down beside its neighbour", () => {
     });
 
     it("goes in at the start and at the end, at the top of the manuscript folder", async () => {
-      const start = await service.manuscript.insertSegments(project, run.slice(0, 2), { atStart: true }, {
+      const start = await setDown(run.slice(0, 2), { atStart: true }, {
         userInput: false,
       });
       expect(start).toEqual([`${folder}/A.md`, `${folder}/B.md`]);
@@ -2098,7 +2117,7 @@ describe("setting a note down beside its neighbour", () => {
       ]);
 
       placed.length = 0;
-      const end = await service.manuscript.insertSegments(project, run.slice(2), { atEnd: true }, {
+      const end = await setDown(run.slice(2), { atEnd: true }, {
         userInput: false,
       });
       expect(end).toEqual([`${folder}/C.md`]);
@@ -2108,9 +2127,9 @@ describe("setting a note down beside its neighbour", () => {
     });
 
     it("answers nothing for an empty run, and refuses a neighbour that is not there before making anything", async () => {
-      expect(await service.manuscript.insertSegments(project, [], { after: one }, { userInput: false })).toEqual([]);
+      expect(await setDown([], { after: one }, { userInput: false })).toEqual([]);
       await expect(
-        service.manuscript.insertSegments(project, run, { after: `${folder}/Missing.md` }, { userInput: false }),
+        setDown(run, { after: `${folder}/Missing.md` }, { userInput: false }),
       ).rejects.toThrow(/Missing\.md/u);
       expect(await paths()).toEqual([draft, one, two, four]);
       expect([draft, one, two, four].map(sequenceOf)).toEqual([1024, 2048, 3072, 4096]);
@@ -2120,7 +2139,7 @@ describe("setting a note down beside its neighbour", () => {
 
     it("spreads the manuscript out first where the place has no room for the run", async () => {
       await service.repository.updateFrontmatter(two, { [FRONTMATTER_KEYS.manuscriptSequence]: 2050 });
-      const made = await service.manuscript.insertSegments(project, run, { after: one }, { userInput: false });
+      const made = await setDown(run, { after: one }, { userInput: false });
       expect(await paths()).toEqual([draft, one, ...made, two, four]);
       const sequences = [draft, one, ...made, two, four].map(sequenceOf) as number[];
       expect(sequences).toEqual([1024, 2048, 2304, 2560, 2816, 3072, 4096]);
@@ -2131,7 +2150,7 @@ describe("setting a note down beside its neighbour", () => {
         title: `Run ${index + 1}`,
         body: `Words ${index + 1}.\n`,
       }));
-      const made = await service.manuscript.insertSegments(project, long, { after: one }, { userInput: false });
+      const made = await setDown(long, { after: one }, { userInput: false });
 
       expect(made).toHaveLength(1024);
       const order = await paths();
@@ -2165,6 +2184,20 @@ describe("setting a run down among the notes it renumbers", () => {
     (from: readonly number[]) =>
     (count: number): { path: string; title: string }[] =>
       from.map((n) => ({ path: chapter(n), title: `Chapter ${n + count}` }));
+  /** A run of new notes set down among the notes its renumbering renames. */
+  const setDownAt = (
+    drafts: readonly { title: string; body: string }[],
+    placement: Parameters<SnowflakeProjectService["manuscript"]["setRunDownAt"]>[2],
+    renames: (made: number) => readonly { path: string; title: string }[],
+    options: { userInput: boolean; onLanded?: (path: string) => void },
+  ): ReturnType<SnowflakeProjectService["manuscript"]["setRunDownAt"]> =>
+    service.manuscript.setRunDownAt(
+      project,
+      drafts.map((draft) => ({ draft })),
+      placement,
+      renames,
+      options,
+    );
 
   beforeEach(async () => {
     const environment = createFakeEnvironment();
@@ -2182,15 +2215,14 @@ describe("setting a run down among the notes it renumbers", () => {
 
   it("moves the notes after it up by its length, the run taking the names just vacated", async () => {
     const told: string[] = [];
-    const { paths, renumbered } = await service.manuscript.insertSegmentsAt(
-      project,
+    const { paths, renumbered } = await setDownAt(
       [
         { title: "Chapter 4", body: "New four.\n" },
         { title: "Chapter 5", body: "New five.\n" },
       ],
       { after: chapter(3) },
       movedUpBy([4, 5]),
-      { userInput: false, onCreated: (path) => told.push(path) },
+      { userInput: false, onLanded: (path) => told.push(path) },
     );
 
     expect(paths).toEqual([chapter(4), chapter(5)]);
@@ -2235,8 +2267,7 @@ describe("setting a run down among the notes it renumbers", () => {
   });
 
   it("sets a run down before a note that its renumbering renames", async () => {
-    const { paths } = await service.manuscript.insertSegmentsAt(
-      project,
+    const { paths } = await setDownAt(
       [
         { title: "Chapter 4", body: "New four.\n" },
         { title: "Chapter 5", body: "New five.\n" },
@@ -2260,8 +2291,7 @@ describe("setting a run down among the notes it renumbers", () => {
   });
 
   it("renames nothing when asked for nothing, and makes the run all the same", async () => {
-    const { paths, renumbered } = await service.manuscript.insertSegmentsAt(
-      project,
+    const { paths, renumbered } = await setDownAt(
       [{ title: "Interlude", body: "Between.\n" }],
       { after: chapter(3) },
       () => [],
@@ -2274,8 +2304,7 @@ describe("setting a run down among the notes it renumbers", () => {
 
   it("refuses the whole run when a rename would take a name the run is about to take, nothing renamed and nothing made", async () => {
     await expect(
-      service.manuscript.insertSegmentsAt(
-        project,
+      setDownAt(
         [{ title: "Chapter 6", body: "Six.\n" }],
         { after: chapter(3) },
         () => [{ path: chapter(4), title: "Chapter 6" }],
@@ -2288,8 +2317,7 @@ describe("setting a run down among the notes it renumbers", () => {
 
   it("puts every rename back when nothing of the run could be made", async () => {
     await expect(
-      service.manuscript.insertSegmentsAt(
-        project,
+      setDownAt(
         [
           { title: "Chapter 4", body: "New four.\n" },
           { title: "Chapter 5", body: "New five.\n" },
@@ -2318,8 +2346,7 @@ describe("setting a run down among the notes it renumbers", () => {
     const told: string[] = [];
 
     await expect(
-      service.manuscript.insertSegmentsAt(
-        project,
+      setDownAt(
         [
           { title: "Chapter 4", body: "New four.\n" },
           { title: "Chapter 5", body: "New five.\n" },
@@ -2327,7 +2354,7 @@ describe("setting a run down among the notes it renumbers", () => {
         ],
         { after: chapter(3) },
         movedUpBy([4, 5]),
-        { userInput: false, onCreated: (path) => told.push(path) },
+        { userInput: false, onLanded: (path) => told.push(path) },
       ),
     ).rejects.toThrow("disk full");
 
@@ -2339,6 +2366,468 @@ describe("setting a run down among the notes it renumbers", () => {
     expect(bodyOf(chapter(6))).toContain("# Chapter 6");
     expect(fakeVault.getFileByPath(chapter(7))).toBeNull();
     expect(fakeVault.getFileByPath(chapter(8))).toBeNull();
+  });
+});
+
+describe("setting down a run that holds notes lying in the manuscript folder", () => {
+  let fakeVault: FakeVault;
+  let service: SnowflakeProjectService;
+  let project: ProjectSnapshot;
+  let placed: Array<{ path: string; place: unknown; standing: boolean }>;
+  let adopted: string[];
+  const folder = "Snowflake Projects/Novel/50_Manuscript";
+  const draft = `${folder}/Draft.md`;
+  const one = `${folder}/Vol 1/One.md`;
+  const two = `${folder}/Vol 1/Two.md`;
+  const four = `${folder}/Four.md`;
+  const stray = `${folder}/Vol 1/Stray.md`;
+
+  const paths = async (): Promise<string[]> =>
+    (await service.manuscript.listSegments(project)).map(({ path }) => path);
+  const bodyOf = (path: string): string =>
+    parseMarkdownFrontmatter(fakeVault.contents.get(path) ?? "").body.trim();
+  const stampOf = (path: string): Record<string, unknown> =>
+    parseMarkdownFrontmatter(fakeVault.contents.get(path) ?? "").frontmatter;
+  const sequenceOf = (path: string): unknown => stampOf(path)[FRONTMATTER_KEYS.manuscriptSequence];
+  /** A chapter of the manuscript filed by hand, under the schema given. */
+  const file = (path: string, sequence: number, body: string, schema = 1): Promise<unknown> =>
+    service.repository.createPlainFile(
+      path,
+      [
+        "---",
+        JSON.stringify({
+          "snowflake-schema": schema,
+          "snowflake-document": "draft",
+          "snowflake-project-id": project.id,
+          "snowflake-manuscript-sequence": sequence,
+        }),
+        "---",
+        body,
+      ].join("\n"),
+    );
+  const setDown = (
+    items: Parameters<SnowflakeProjectService["manuscript"]["setRunDownAt"]>[1],
+    placement: Parameters<SnowflakeProjectService["manuscript"]["setRunDownAt"]>[2],
+    renames: (made: number) => readonly { path: string; title: string }[] = () => [],
+    onLanded?: (path: string) => void,
+  ): ReturnType<SnowflakeProjectService["manuscript"]["setRunDownAt"]> =>
+    service.manuscript.setRunDownAt(project, items, placement, renames, {
+      userInput: false,
+      ...(onLanded === undefined ? {} : { onLanded }),
+    });
+
+  beforeEach(async () => {
+    const environment = createFakeEnvironment();
+    fakeVault = environment.fakeVault;
+    service = new SnowflakeProjectService(
+      environment.vault,
+      environment.fileManager,
+      environment.metadataCache,
+    );
+    project = await service.createProject({ title: "Novel", locale: "en" });
+    // A draft at the top, a volume of two chapters, and a chapter after it at the top.
+    await service.repository.updateFrontmatter(draft, {
+      [FRONTMATTER_KEYS.manuscriptSequence]: 1024,
+    });
+    await file(one, 2048, "# One\n\nWords of one.\n");
+    await file(two, 3072, "# Two\n\nWords of two.\n");
+    await file(four, 4096, "# Four\n\nWords of four.\n");
+    placed = [];
+    service.manuscript.onSegmentPlaced = (path, place, standing) => {
+      placed.push({ path, place, standing });
+    };
+    adopted = [];
+    service.repository.onManagedFileAdopted = (path) => {
+      adopted.push(path);
+    };
+  });
+
+  describe("a note of the manuscript's own", () => {
+    it("is moved to the place as itself, its file following its neighbour's folder, and no note is made", async () => {
+      const told: string[] = [];
+      const made = vi.spyOn(service.repository, "createManagedFile");
+      const moved = `${folder}/Vol 1/Four.md`;
+      const outcome = await setDown([{ move: four }], { after: one }, () => [], (path) => told.push(path));
+
+      expect(outcome).toEqual({
+        paths: [moved],
+        made: [],
+        moved: [{ from: four, to: moved }],
+        joined: [],
+        renumbered: { renamed: [], skipped: [] },
+      });
+      expect(told).toEqual([moved]);
+      expect(made).not.toHaveBeenCalled();
+      // The same note, at its new place: nothing doubled, and nothing left where it was.
+      expect(await paths()).toEqual([draft, one, moved, two]);
+      expect(fakeVault.getFileByPath(four)).toBeNull();
+      expect(bodyOf(moved)).toBe("# Four\n\nWords of four.");
+      expect(sequenceOf(moved)).toBe(2560);
+      expect([draft, one, two].map(sequenceOf)).toEqual([1024, 2048, 3072]);
+      // Whoever keeps an order of the folder hears it stood in the manuscript already.
+      expect(placed).toEqual([{ path: moved, place: { beside: one, side: "after" }, standing: true }]);
+    });
+
+    it("leaves its heading as the author wrote it when only its folder changes", async () => {
+      // A name the vault numbered apart from another: the heading says what the author wrote.
+      const numbered = `${folder}/Four (2).md`;
+      await file(numbered, 5120, "# Four\n\nSecond words of four.\n");
+      const writes: string[] = [];
+      service.repository.onBodyWrite = (path) => {
+        writes.push(path);
+      };
+      const moved = `${folder}/Vol 1/Four (2).md`;
+      const outcome = await setDown([{ move: numbered }], { after: one });
+      expect(outcome.moved).toEqual([{ from: numbered, to: moved }]);
+      expect(await paths()).toEqual([draft, one, moved, two, four]);
+      // The note went to another folder under the name it had: none of its words are touched.
+      expect(bodyOf(moved)).toBe("# Four\n\nSecond words of four.");
+      expect(writes).toEqual([]);
+    });
+
+    it("keeps its folder at either end, and is told of there as a note that stood", async () => {
+      await setDown([{ move: one }], { atEnd: true });
+      expect(await paths()).toEqual([draft, two, four, one]);
+      expect(sequenceOf(one)).toBe(5120);
+      await setDown([{ move: two }], { atStart: true });
+      expect(await paths()).toEqual([two, draft, four, one]);
+      expect(sequenceOf(two)).toBe(0);
+      expect(placed).toEqual([
+        { path: one, place: { last: true }, standing: true },
+        { path: two, place: { first: true }, standing: true },
+      ]);
+    });
+
+    it("keeps its folder where the neighbour's holds its name, and takes the place all the same", async () => {
+      // A note of the author's own, unlisted, holds the name in the volume's folder.
+      await service.repository.createPlainFile(`${folder}/Vol 1/Four.md`, "Not a chapter.\n");
+      const outcome = await setDown([{ move: four }], { after: one });
+      expect(outcome.moved).toEqual([{ from: four, to: four }]);
+      expect(await paths()).toEqual([draft, one, four, two]);
+      expect(fakeVault.contents.get(`${folder}/Vol 1/Four.md`)).toBe("Not a chapter.\n");
+    });
+
+    it("stays where it is when set down where it stood, and lands before a note as well as after one", async () => {
+      await setDown([{ move: two }], { after: one });
+      expect(await paths()).toEqual([draft, one, two, four]);
+      await setDown([{ move: four }], { before: one });
+      expect(await paths()).toEqual([draft, `${folder}/Vol 1/Four.md`, one, two]);
+      expect(placed[1]).toEqual({
+        path: `${folder}/Vol 1/Four.md`,
+        place: { beside: one, side: "before" },
+        standing: true,
+      });
+    });
+
+    it("lands with new notes in the run's order, each told beside the one before it in its folder", async () => {
+      const outcome = await setDown(
+        [{ move: four }, { draft: { title: "A", body: "Words of A.\n" } }, { move: draft }],
+        { after: one },
+      );
+      const [first, second, third] = [`${folder}/Vol 1/Four.md`, `${folder}/Vol 1/A.md`, `${folder}/Vol 1/Draft.md`];
+      expect(outcome.paths).toEqual([first, second, third]);
+      expect(outcome.made).toEqual([second]);
+      expect(outcome.moved).toEqual([
+        { from: four, to: first },
+        { from: draft, to: third },
+      ]);
+      expect(await paths()).toEqual([one, first, second, third, two]);
+      expect(placed).toEqual([
+        { path: first, place: { beside: one, side: "after" }, standing: true },
+        { path: second, place: { beside: first, side: "after" }, standing: false },
+        { path: third, place: { beside: second, side: "after" }, standing: true },
+      ]);
+    });
+
+    it("is refused before anything is written: named twice, set down beside itself, not the manuscript's, or not the plugin's to write", async () => {
+      const locked = `${folder}/Locked.md`;
+      await file(locked, 8192, "# Locked\n", 99);
+      const before = await paths();
+      await expect(setDown([{ move: four }, { move: four }], { after: one })).rejects.toThrow(/twice/u);
+      await expect(setDown([{ move: one }], { after: one })).rejects.toThrow(/beside itself/u);
+      await expect(setDown([{ move: `${folder}/Nowhere.md` }], { after: one })).rejects.toThrow(/Nowhere\.md/u);
+      await expect(setDown([{ move: locked }], { after: one })).rejects.toThrow(/Locked\.md/u);
+      expect(await paths()).toEqual(before);
+      expect([draft, one, two, four].map(sequenceOf)).toEqual([1024, 2048, 3072, 4096]);
+      expect(placed).toEqual([]);
+    });
+
+    it("has its place put back, and every name, when it cannot be written", async () => {
+      const update = service.repository.updateFrontmatter.bind(service.repository);
+      vi.spyOn(service.repository, "updateFrontmatter").mockImplementation((path, patch) =>
+        path.endsWith("/Four.md") ? Promise.reject(new Error("locked")) : update(path, patch),
+      );
+      const told: string[] = [];
+      await expect(
+        setDown([{ move: draft }, { move: four }], { after: one }, () => [], (path) => told.push(path)),
+      ).rejects.toThrow("locked");
+      // The first note had taken its place and gone into the volume: both are undone.
+      expect(await paths()).toEqual([draft, one, two, four]);
+      expect([draft, one, two, four].map(sequenceOf)).toEqual([1024, 2048, 3072, 4096]);
+      expect(told).toEqual([]);
+      expect(placed).toEqual([]);
+    });
+  });
+
+  describe("a note lying in the manuscript folder that the manuscript does not list", () => {
+    beforeEach(async () => {
+      await service.repository.createPlainFile(stray, "# Stray\n\nFound words.\n");
+    });
+
+    it("is read as a note to take in, beside a copy from elsewhere and a note to move, and what cannot come is passed over", async () => {
+      const outside = "Inbox/Idea.md";
+      const text = `${folder}/notes.txt`;
+      const record = `${folder}/Card.md`;
+      const locked = `${folder}/Locked.md`;
+      await service.repository.createPlainFile(outside, "---\ntags: [x]\n---\nAn idea.\n");
+      await service.repository.createPlainFile(text, "Plain words.\n");
+      await service.repository.createPlainFile(
+        record,
+        `---\n${JSON.stringify({ "snowflake-schema": 1, "snowflake-document": "scene-card", "snowflake-project-id": "other" })}\n---\nA card.\n`,
+      );
+      await file(locked, 8192, "# Locked\n", 99);
+
+      const run = await service.manuscript.readImportRun(project, [
+        { copy: outside },
+        { held: four },
+        { held: stray },
+        // No Markdown note, some project's record, a note the plugin may not write, a note that has gone,
+        // and a note outside the manuscript folder: none of these can come as itself.
+        { held: text },
+        { held: record },
+        { held: locked },
+        { held: `${folder}/Gone.md` },
+        { held: outside },
+        { copy: "Inbox/Gone.md" },
+      ]);
+      expect(run).toEqual([
+        { draft: { title: "Idea", body: "An idea.\n" } },
+        { move: four },
+        { join: stray, title: "Stray" },
+      ]);
+    });
+
+    it("is taken in as itself where it lies: stamped, placed, its words untouched, and no copy made", async () => {
+      const made = vi.spyOn(service.repository, "createManagedFile");
+      const told: string[] = [];
+      const outcome = await setDown([{ join: stray, title: "Stray" }], { after: one }, () => [], (path) => told.push(path));
+
+      expect(outcome).toEqual({
+        paths: [stray],
+        made: [],
+        moved: [],
+        joined: [{ from: stray, to: stray }],
+        renumbered: { renamed: [], skipped: [] },
+      });
+      expect(told).toEqual([stray]);
+      expect(made).not.toHaveBeenCalled();
+      expect(await paths()).toEqual([draft, one, stray, two, four]);
+      expect(bodyOf(stray)).toBe("# Stray\n\nFound words.");
+      expect(stampOf(stray)).toMatchObject({
+        [FRONTMATTER_KEYS.document]: "draft",
+        [FRONTMATTER_KEYS.projectId]: project.id,
+        [FRONTMATTER_KEYS.manuscriptSequence]: 2560,
+      });
+      // The history and the sessions hear of a note that came with its words.
+      expect(adopted).toEqual([stray]);
+      expect(placed).toEqual([{ path: stray, place: { beside: one, side: "after" }, standing: true }]);
+    });
+
+    it("keeps what its own frontmatter held, follows its neighbour's folder, and takes the name given with its heading", async () => {
+      const tagged = `${folder}/Vol 1/Tagged.md`;
+      // Properties of the author's own, in the fake vault's dialect.
+      await service.repository.createPlainFile(tagged, '---\n{"tags":["night"]}\n---\n# Tagged\n\nRain.\n');
+      const outcome = await setDown([{ join: tagged, title: "Chapter 2 Tagged" }], { after: draft });
+      const landed = `${folder}/Chapter 2 Tagged.md`;
+      expect(outcome.joined).toEqual([{ from: tagged, to: landed }]);
+      expect(fakeVault.getFileByPath(tagged)).toBeNull();
+      expect(await paths()).toEqual([draft, landed, one, two, four]);
+      expect(stampOf(landed)).toMatchObject({ tags: ["night"], [FRONTMATTER_KEYS.projectId]: project.id });
+      // The heading that was the note's name follows the new one, as a renamed note's does.
+      expect(bodyOf(landed)).toBe("# Chapter 2 Tagged\n\nRain.");
+    });
+
+    it("is refused before anything is written where it cannot come as itself", async () => {
+      const outside = "Inbox/Idea.md";
+      const record = `${folder}/Card.md`;
+      await service.repository.createPlainFile(outside, "An idea.\n");
+      await service.repository.createPlainFile(
+        record,
+        `---\n${JSON.stringify({ "snowflake-schema": 1, "snowflake-document": "scene-card", "snowflake-project-id": "other" })}\n---\nA card.\n`,
+      );
+      // One the manuscript lists already, one outside its folder, and one some project has claimed.
+      await expect(setDown([{ join: four, title: "Four" }], { after: one })).rejects.toThrow(/Four\.md/u);
+      await expect(setDown([{ join: outside, title: "Idea" }], { after: one })).rejects.toThrow(/Idea\.md/u);
+      await expect(setDown([{ join: record, title: "Card" }], { after: one })).rejects.toThrow(/already belongs/u);
+      expect(await paths()).toEqual([draft, one, two, four]);
+      expect(stampOf(stray)).toEqual({});
+      expect(adopted).toEqual([]);
+    });
+
+    it("goes back where it lay when the run stops before it lands, and what landed stays", async () => {
+      vi.spyOn(service.repository, "adoptManagedFile").mockRejectedValue(new Error("disk full"));
+      const told: string[] = [];
+      await expect(
+        setDown(
+          [{ draft: { title: "A", body: "Words of A.\n" } }, { join: stray, title: "Chapter 9 Stray" }],
+          { after: draft },
+          () => [],
+          (path) => told.push(path),
+        ),
+      ).rejects.toThrow("disk full");
+      // The new note landed; the stray one had been renamed into the top folder, and is back as it was.
+      expect(told).toEqual([`${folder}/A.md`]);
+      expect(await paths()).toEqual([draft, `${folder}/A.md`, one, two, four]);
+      expect(fakeVault.getFileByPath(`${folder}/Chapter 9 Stray.md`)).toBeNull();
+      expect(fakeVault.contents.get(stray)).toBe("# Stray\n\nFound words.\n");
+      expect(placed).toEqual([{ path: `${folder}/A.md`, place: { beside: draft, side: "after" }, standing: false }]);
+    });
+  });
+});
+
+describe("moving a note among the notes its renumbering renames", () => {
+  let fakeVault: FakeVault;
+  let service: SnowflakeProjectService;
+  let project: ProjectSnapshot;
+  const folder = "Snowflake Projects/Novel/50_Manuscript";
+  const chapter = (n: number): string => `${folder}/Chapter ${n}.md`;
+
+  const titles = async (): Promise<string[]> =>
+    (await service.manuscript.listSegments(project)).map(({ title }) => title);
+  const bodyOf = (path: string): string =>
+    parseMarkdownFrontmatter(fakeVault.contents.get(path) ?? "").body.trim();
+  const sequenceOf = (path: string): unknown =>
+    parseMarkdownFrontmatter(fakeVault.contents.get(path) ?? "").frontmatter[
+      FRONTMATTER_KEYS.manuscriptSequence
+    ];
+  const rename = (from: number, to: number): { path: string; title: string } => ({
+    path: chapter(from),
+    title: `Chapter ${to}`,
+  });
+  /** The vault's files under the manuscript folder, by name. */
+  const filesThere = (): string[] =>
+    [...fakeVault.contents.keys()]
+      .filter((path) => path.startsWith(`${folder}/`))
+      .map((path) => path.slice(folder.length + 1))
+      .sort();
+
+  beforeEach(async () => {
+    const environment = createFakeEnvironment();
+    fakeVault = environment.fakeVault;
+    service = new SnowflakeProjectService(
+      environment.vault,
+      environment.fileManager,
+      environment.metadataCache,
+    );
+    project = await service.createProject({ title: "Novel", locale: "en" });
+    for (const title of ["Chapter 3", "Chapter 4", "Chapter 5"]) {
+      await service.manuscript.appendSegment(project, title);
+    }
+  });
+
+  it("lets the notes trade names: the one moved ahead takes the first number, and the ones it passed each take the next", async () => {
+    const placed: Array<{ path: string; place: unknown; standing: boolean }> = [];
+    service.manuscript.onSegmentPlaced = (path, place, standing) => {
+      placed.push({ path, place, standing });
+    };
+    // Which note is which, by the place each holds before the move.
+    const [third, fourth, fifth] = [chapter(3), chapter(4), chapter(5)].map(sequenceOf);
+    const outcome = await service.manuscript.setRunDownAt(
+      project,
+      [{ move: chapter(5) }],
+      { before: chapter(3) },
+      () => [rename(5, 3), rename(3, 4), rename(4, 5)],
+      { userInput: false },
+    );
+
+    // Three notes each wanted a name another held: none was refused, and none was lost.
+    expect(await titles()).toEqual(["Draft", "Chapter 3", "Chapter 4", "Chapter 5"]);
+    expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Draft.md"]);
+    expect(outcome.moved).toEqual([{ from: chapter(5), to: chapter(3) }]);
+    expect(outcome.paths).toEqual([chapter(3)]);
+    // Only the notes outside the run are a renumbering's to report.
+    expect(outcome.renumbered.renamed.map(({ from, to }) => `${from} > ${to}`).sort()).toEqual([
+      `${chapter(3)} > ${chapter(4)}`,
+      `${chapter(4)} > ${chapter(5)}`,
+    ]);
+    // The old third and fourth kept their places under their new names; the old fifth stands ahead of them.
+    expect(sequenceOf(chapter(4))).toBe(third);
+    expect(sequenceOf(chapter(5))).toBe(fourth);
+    expect(sequenceOf(chapter(3))).not.toBe(fifth);
+    expect(sequenceOf(chapter(3)) as number).toBeLessThan(third as number);
+    // Every heading that was its note's name follows the name, the one that stepped aside among them.
+    for (const n of [3, 4, 5]) expect(bodyOf(chapter(n))).toContain(`# Chapter ${n}`);
+    // The neighbour is found under the name it took.
+    expect(placed).toEqual([{ path: chapter(3), place: { beside: chapter(4), side: "before" }, standing: true }]);
+  });
+
+  it("swaps two notes' names when one moves ahead of the other", async () => {
+    const [fourth, fifth] = [chapter(4), chapter(5)].map(sequenceOf);
+    await service.manuscript.setRunDownAt(
+      project,
+      [{ move: chapter(5) }],
+      { after: chapter(3) },
+      () => [rename(5, 4), rename(4, 5)],
+      { userInput: false },
+    );
+    expect(await titles()).toEqual(["Draft", "Chapter 3", "Chapter 4", "Chapter 5"]);
+    expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Draft.md"]);
+    expect(sequenceOf(chapter(5))).toBe(fourth);
+    expect(sequenceOf(chapter(4))).not.toBe(fifth);
+  });
+
+  it("still refuses two notes after one name, with nothing renamed and nothing moved", async () => {
+    const before = [chapter(3), chapter(4), chapter(5)].map(sequenceOf);
+    await expect(
+      service.manuscript.setRunDownAt(
+        project,
+        [{ move: chapter(5) }],
+        { before: chapter(3) },
+        // The moved note is sent to a name its neighbour keeps.
+        () => [rename(5, 4)],
+        { userInput: false },
+      ),
+    ).rejects.toThrow(/Chapter 4\.md/u);
+    expect(await titles()).toEqual(["Draft", "Chapter 3", "Chapter 4", "Chapter 5"]);
+    expect([chapter(3), chapter(4), chapter(5)].map(sequenceOf)).toEqual(before);
+  });
+
+  it("leaves the names where a run of what landed leaves them when it stops after the moved note took its place", async () => {
+    const create = service.repository.createManagedFile.bind(service.repository);
+    let made = 0;
+    vi.spyOn(service.repository, "createManagedFile").mockImplementation((input) => {
+      made += 1;
+      // The first new note lands; the disk refuses the second.
+      return made === 2 ? Promise.reject(new Error("disk full")) : create(input);
+    });
+    const told: string[] = [];
+    // The old fifth goes ahead of the third, with two new notes after it: with both it is 3, 4, 5, then 6 and 7.
+    const renames = (count: number): { path: string; title: string }[] => [
+      rename(5, 3),
+      rename(3, 4 + count),
+      rename(4, 5 + count),
+    ];
+    await expect(
+      service.manuscript.setRunDownAt(
+        project,
+        [
+          { move: chapter(5) },
+          { draft: { title: "Chapter 4", body: "New four.\n" } },
+          { draft: { title: "Chapter 5", body: "New five.\n" } },
+        ],
+        { before: chapter(3) },
+        renames,
+        { userInput: false, onLanded: (path) => told.push(path) },
+      ),
+    ).rejects.toThrow("disk full");
+
+    // The moved note and one new note landed, so the old third and fourth stand one further on, not two.
+    expect(told).toEqual([chapter(3), chapter(4)]);
+    expect(await titles()).toEqual(["Draft", "Chapter 3", "Chapter 4", "Chapter 5", "Chapter 6"]);
+    expect(bodyOf(chapter(4))).toBe("New four.");
+    expect(bodyOf(chapter(5))).toContain("# Chapter 5");
+    expect(bodyOf(chapter(6))).toContain("# Chapter 6");
+    expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Chapter 6.md", "Draft.md"]);
   });
 });
 

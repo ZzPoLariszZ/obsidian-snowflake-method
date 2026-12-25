@@ -7,6 +7,7 @@ import {
 	forgetOrder,
 	moveBeside,
 	moveByStep,
+	moveInOrders,
 	moveToIndex,
 	orderKeyOf,
 	placeInOrders,
@@ -128,10 +129,59 @@ describe('the explorer order record', () => {
 			'Vol',
 			'Ch 2.md',
 		]);
+		// After them all, for an entry that stood elsewhere and is set down last.
+		expect(placeInOrders(orders, 'Book/New.md', { last: true }).Book).toEqual([
+			'Ch 3.md',
+			'Ch 1.md',
+			'Vol',
+			'Ch 2.md',
+			'New.md',
+		]);
 		// An entry at the Vault root is written into the root's list.
 		expect(placeInOrders(orders, 'New.md', { beside: 'Book', side: 'after' })['']).toEqual(['Book', 'New.md', 'Inbox']);
 		// The record handed in is never written to.
 		expect(orders.Book).toEqual(['Ch 3.md', 'Ch 1.md', 'Vol', 'Ch 2.md']);
+	});
+
+	it('sets an entry the list names already down again at its place, and one it does not name as a new one', () => {
+		const orders: ExplorerOrders = { Book: ['Ch 3.md', 'Ch 1.md', 'Vol', 'Ch 2.md'], '': ['Book', 'Inbox'] };
+		// Taken from where it stood and written beside its new neighbour: named once.
+		expect(moveInOrders(orders, 'Book/Ch 2.md', { beside: 'Book/Ch 3.md', side: 'after' })).toEqual({
+			Book: ['Ch 3.md', 'Ch 2.md', 'Ch 1.md', 'Vol'],
+			'': ['Book', 'Inbox'],
+		});
+		expect(moveInOrders(orders, 'Book/Ch 3.md', { beside: 'Book/Vol', side: 'before' }).Book).toEqual([
+			'Ch 1.md',
+			'Ch 3.md',
+			'Vol',
+			'Ch 2.md',
+		]);
+		expect(moveInOrders(orders, 'Book/Ch 1.md', { first: true }).Book).toEqual(['Ch 1.md', 'Ch 3.md', 'Vol', 'Ch 2.md']);
+		expect(moveInOrders(orders, 'Book/Ch 3.md', { last: true }).Book).toEqual(['Ch 1.md', 'Vol', 'Ch 2.md', 'Ch 3.md']);
+		// An entry that came from another folder is new to this list, and is written like one.
+		expect(moveInOrders(orders, 'Book/Ch 9.md', { beside: 'Book/Ch 1.md', side: 'after' }).Book).toEqual([
+			'Ch 3.md',
+			'Ch 1.md',
+			'Ch 9.md',
+			'Vol',
+			'Ch 2.md',
+		]);
+		// The record handed in is never written to.
+		expect(orders.Book).toEqual(['Ch 3.md', 'Ch 1.md', 'Vol', 'Ch 2.md']);
+	});
+
+	it('keeps an entry where the author put it when its new place means nothing in the folder, or is where it stands', () => {
+		const orders: ExplorerOrders = { Book: ['Ch 2.md', 'Ch 1.md'], Solo: ['Only.md'] };
+		// No list for the folder, a neighbour in another folder, and one the list does not name.
+		expect(moveInOrders(orders, 'Other/Ch 1.md', { first: true })).toBe(orders);
+		expect(moveInOrders(orders, 'Book/Ch 1.md', { beside: 'Book/Vol/Ch 9.md', side: 'after' })).toBe(orders);
+		expect(moveInOrders(orders, 'Book/Ch 1.md', { beside: 'Book/Ch 7.md', side: 'after' })).toBe(orders);
+		// Set down where it stands already: the same record, so nothing is saved.
+		expect(moveInOrders(orders, 'Book/Ch 1.md', { beside: 'Book/Ch 2.md', side: 'after' })).toBe(orders);
+		expect(moveInOrders(orders, 'Book/Ch 2.md', { first: true })).toBe(orders);
+		expect(moveInOrders(orders, 'Book/Ch 1.md', { last: true })).toBe(orders);
+		// The only name of its list has nowhere else to stand.
+		expect(moveInOrders(orders, 'Solo/Only.md', { first: true })).toBe(orders);
 	});
 
 	it('leaves the record as it is where the author arranged nothing, or the place means nothing there', () => {

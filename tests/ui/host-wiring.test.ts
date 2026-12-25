@@ -34,14 +34,27 @@ describe('what the plugin hangs on the app as it starts', () => {
 
 	it('writes a note made beside another into the order its folder was dragged into, and has the rows sorted again', () => {
 		// A record left as it was means the folder was never arranged, or the
-		// place means nothing there: nothing is saved and nothing sorted.
+		// place means nothing there: nothing is saved and nothing sorted. A
+		// note that stood in the folder already is taken from where it stood,
+		// so it is never named twice.
 		expect(main).toContain(
-			'\t\tthis.projects.manuscript.onSegmentPlaced = (path, place) => {\n' +
-				'\t\t\tconst orders = placeInOrders(this.settings.explorerOrders, path, place);\n' +
+			'\t\tthis.projects.manuscript.onSegmentPlaced = (path, place, standing) => {\n' +
+				'\t\t\tconst orders = (standing ? moveInOrders : placeInOrders)(this.settings.explorerOrders, path, place);\n' +
 				'\t\t\tif (orders === this.settings.explorerOrders) return;\n' +
 				'\t\t\tthis.settings.explorerOrders = orders;\n' +
 				'\t\t\tthis.armSettingsSave();\n' +
 				'\t\t\tthis.explorer?.ordersChanged();\n' +
+				'\t\t};',
+		);
+	});
+
+	it('tells the sessions and the history of a note taken into a project where it lay', () => {
+		// The sessions read it afresh, so its first keystroke is not credited
+		// with the whole note, and the history says it came by the plugin's hand.
+		expect(main).toContain(
+			'\t\tthis.projects.repository.onManagedFileAdopted = (path, content) => {\n' +
+				'\t\t\tthis.sessions.noteAdopted(path);\n' +
+				'\t\t\tthis.history.noteCreated(path, content, false);\n' +
 				'\t\t};',
 		);
 	});

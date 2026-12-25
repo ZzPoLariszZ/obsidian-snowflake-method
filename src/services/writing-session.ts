@@ -908,6 +908,43 @@ export class WritingSessionService {
 	}
 
 	/**
+	 * A note the plugin has just taken into the project where it lay: one
+	 * the author made by hand, which now declares itself the project's. Its
+	 * words were written before it was, so nothing is credited. The verdict
+	 * that it stood outside goes, and its baseline is read from the disk at
+	 * the next drain, ahead of any delta for it.
+	 *
+	 * A stranger's write waits on an open editor, because a rebase there
+	 * could swallow what was typed since the last count. This one does not:
+	 * a note that was outside had nothing counted, so there is nothing typed
+	 * to swallow. Left to the editor, a note already judged to stand outside
+	 * would stay there with none of its later words counted, and one never
+	 * judged would have no baseline, so its first keystroke would be
+	 * credited with the whole note.
+	 */
+	noteAdopted(path: string): void {
+		const live = this.liveState;
+		if (live !== null && !live.stopping && this.worthReading(live, path)) {
+			live.outside.delete(path);
+			if (live.tracker?.currentPhase() !== "paused") {
+				live.rebase.add(path);
+				this.armDebounce();
+				return;
+			}
+			// Frozen: the untimed day below is the one measuring, and the
+			// thaw settles the session's own reading of the note.
+			if (!live.dirtyWhilePaused.has(path)) {
+				live.dirtyWhilePaused.set(path, undefined);
+			}
+		}
+		const state = this.untimedFor(path);
+		if (state === null) return;
+		state.outside.delete(path);
+		state.rebase.add(path);
+		this.armDebounce();
+	}
+
+	/**
 	 * A vault write by somebody else's hand: sync, a script, another plugin.
 	 * Never credited -- the words are not this device's writing -- but never
 	 * ignored either, because a baseline left stale would hand the foreign

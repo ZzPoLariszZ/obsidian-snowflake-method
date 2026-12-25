@@ -443,6 +443,16 @@ export class VaultRepository {
     | ((path: string, content: string, userInput: boolean) => void)
     | null = null;
 
+  /**
+   * Told when a note that stood in the vault already is taken into the
+   * plugin's keeping where it lies, with the note as it stands afterwards.
+   * Its words were written before it was the plugin's, so it is told apart
+   * from a body write: whoever counts writing takes the note in at what it
+   * holds, and whoever keeps a history writes down a note the project
+   * gained by the plugin's hand.
+   */
+  onManagedFileAdopted: ((path: string, content: string) => void) | null = null;
+
   private async withWriteMark<T>(
     path: string,
     write: () => Promise<T>,
@@ -603,6 +613,31 @@ export class VaultRepository {
       this.onManagedFileCreated?.(file.path, content, options.userInput);
     }
     return { path: file.path, file, created: true, frontmatterRepaired: false };
+  }
+
+  /**
+   * Takes a note the author made by hand into the plugin's keeping where it
+   * lies. The frontmatter given is written among whatever properties the
+   * note has, and its words are left as they are. A note that already says
+   * which project it belongs to is some project's record, and is refused
+   * with nothing written.
+   */
+  async adoptManagedFile(path: string, frontmatter: ManagedFrontmatter): Promise<void> {
+    const normalized = this.normalize(path);
+    const file = this.getFile(normalized);
+    if (!file) throw new ManagedFileNotFoundError(normalized);
+    await this.updateFrontmatterAtomic(normalized, (current) => {
+      if (projectIdOf(current) !== null) {
+        throw new InvalidManagedDocumentError(
+          `"${normalized}" already belongs to a project.`,
+          normalized,
+        );
+      }
+      return { ...frontmatter, "snowflake-schema": SCHEMA_VERSION };
+    });
+    if (this.onManagedFileAdopted !== null) {
+      this.onManagedFileAdopted(normalized, await this.vault.read(file));
+    }
   }
 
   /** Rewrites a plain generated file, such as a base view, atomically. */

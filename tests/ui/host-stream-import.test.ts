@@ -106,48 +106,78 @@ class CapturingMenu {
 
 const PROJECT = 'Novel/00_System/001_Project_Metadata.md';
 const IMPORT = 'en:manuscript.menu.importToStream';
+const MOVE = 'en:manuscript.menu.moveInStream';
 const HEADING = 'en:plugin.name';
 
 interface Draft {
 	title: string;
 	body: string;
 }
+/** One note of a run as the service takes it: made new, moved as itself, or taken in where it lies. */
+type Item = { draft: Draft } | { move: string } | { join: string; title: string };
+type Source = { copy: string } | { held: string };
 type Renames = (count: number) => readonly { path: string; title: string }[];
-type InsertAt = (
+type SetDown = (
 	project: unknown,
-	drafts: readonly Draft[],
+	items: readonly Item[],
 	placement: unknown,
 	renames: Renames,
-	options: { userInput: boolean; onCreated?: (path: string) => void },
-) => Promise<{ paths: string[]; renumbered: { renamed: { from: string; to: string }[]; skipped: string[] } }>;
+	options: { userInput: boolean; onLanded?: (path: string) => void },
+) => Promise<{
+	paths: string[];
+	made: string[];
+	moved: { from: string; to: string }[];
+	joined: { from: string; to: string }[];
+	renumbered: { renamed: { from: string; to: string }[]; skipped: string[] };
+}>;
+
+const nameOf = (path: string): string =>
+	path.slice(path.lastIndexOf('/') + 1).replace(/\.(md|txt)$/iu, '');
 
 /** A source as the service would bring it: named after its file, its words standing in. */
-const draftOf = (source: string): Draft => ({
-	title: source.slice(source.lastIndexOf('/') + 1).replace(/\.(md|txt)$/iu, ''),
-	body: `words of ${source}`,
-});
+const draftOf = (source: string): Draft => ({ title: nameOf(source), body: `words of ${source}` });
 
-/** Where the fake import lands each note: under its name in the manuscript folder. */
-const landing = (drafts: readonly Draft[]): string[] =>
-	drafts.map((draft) => `Novel/50_Manuscript/${draft.title}.md`);
+/** Where the fake import lands a note: a new one under its name in the manuscript folder, any other where it is. */
+const landingOf = (item: Item): string =>
+	'draft' in item ? `Novel/50_Manuscript/${item.draft.title}.md` : 'move' in item ? item.move : item.join;
 
-/** An import that lands the notes given, telling `onCreated` of each and renaming what it was asked to. */
-const inserting =
-	(lands: (drafts: readonly Draft[]) => string[] = landing): InsertAt =>
-	(_project, drafts, _placement, renames, options) => {
-		const paths = lands(drafts);
-		for (const path of paths) options.onCreated?.(path);
-		return Promise.resolve({
-			paths,
-			renumbered: {
-				renamed: renames(drafts.length).map(({ path, title }) => ({
+/** A run as its notes, each with what it comes as. */
+const named = (items: readonly Item[] | undefined): string[] =>
+	(items ?? []).map((item) =>
+		'draft' in item ? item.draft.title : 'move' in item ? `move ${item.move}` : `join ${item.join} as ${item.title}`,
+	);
+
+/** The sources a run was read from, each with whether it is copied or comes as itself. */
+const sourced = (sources: readonly Source[] | undefined): string[] =>
+	(sources ?? []).map((source) => ('copy' in source ? `copy ${source.copy}` : `held ${source.held}`));
+
+/**
+ * An import that lands the run given as the service does: the stream's own
+ * notes first, then the rest in order, each told to `onLanded`. The notes
+ * outside the run are renamed as asked.
+ */
+const settingDown = (): SetDown => (_project, items, _placement, renames, options) => {
+	const moves = items.filter((item) => 'move' in item);
+	const rest = items.filter((item) => !('move' in item));
+	for (const item of [...moves, ...rest]) options.onLanded?.(landingOf(item));
+	const held = new Set(items.flatMap((item) => ('move' in item ? [item.move] : 'join' in item ? [item.join] : [])));
+	const same = (path: string): { from: string; to: string } => ({ from: path, to: path });
+	return Promise.resolve({
+		paths: items.map(landingOf),
+		made: items.filter((item) => 'draft' in item).map(landingOf),
+		moved: items.flatMap((item) => ('move' in item ? [same(item.move)] : [])),
+		joined: items.flatMap((item) => ('join' in item ? [same(item.join)] : [])),
+		renumbered: {
+			renamed: renames(rest.length)
+				.filter(({ path }) => !held.has(path))
+				.map(({ path, title }) => ({
 					from: path,
 					to: `${path.slice(0, path.lastIndexOf('/'))}/${title}.md`,
 				})),
-				skipped: [],
-			},
-		});
-	};
+			skipped: [],
+		},
+	});
+};
 
 function pluginWith(options: {
 	current?: string | null;
@@ -157,6 +187,10 @@ function pluginWith(options: {
 	localeOf?: (path: string) => string;
 	/** The notes that carry a project's stamp, besides the metadata note. */
 	stamped?: readonly string[];
+	/** The notes the index shows as chapters of the project's stream. */
+	chapters?: readonly string[];
+	/** Markdown notes lying in the stream's folder that the stream does not list. */
+	unlisted?: readonly string[];
 	/** The chapter numbering the settings ask for; off when left out. */
 	numbering?: 'off' | 'english';
 }) {
@@ -177,19 +211,31 @@ function pluginWith(options: {
 		worldbuildingKinds: [],
 	};
 	const stamped = new Set([PROJECT, ...(options.stamped ?? [])]);
+	const chapters = new Set(options.chapters ?? []);
+	const unlisted = new Set(options.unlisted ?? []);
+	// The stream as it reads: the Markdown notes under its folder that it lists, by name.
+	const listed = (): string[] =>
+		options.paths
+			.filter((path) => path.startsWith('Novel/50_Manuscript/') && path.endsWith('.md') && !unlisted.has(path))
+			.sort();
 	const manuscript = {
 		inManuscriptFolderOf: () => (path: string) => path.startsWith('Novel/50_Manuscript/'),
-		// The stream as it reads: the notes under its folder, by name.
 		listSegmentsFromFiles: vi.fn(() =>
+			Promise.resolve(listed().map((path) => ({ path, title: nameOf(path) }))),
+		),
+		// What each source can still come as: a copy made new, the stream's own
+		// note moved, and a note it does not list taken in under its name.
+		readImportRun: vi.fn((_project: unknown, sources: readonly Source[]) =>
 			Promise.resolve(
-				options.paths
-					.filter((path) => path.startsWith('Novel/50_Manuscript/') && path.endsWith('.md'))
-					.sort()
-					.map((path) => ({ path, title: draftOf(path).title })),
+				sources.map((source): Item => {
+					if ('copy' in source) return { draft: draftOf(source.copy) };
+					return listed().includes(source.held)
+						? { move: source.held }
+						: { join: source.held, title: nameOf(source.held) };
+				}),
 			),
 		),
-		readImportDrafts: vi.fn((sources: readonly string[]) => Promise.resolve(sources.map(draftOf))),
-		insertSegmentsAt: vi.fn(inserting()),
+		setRunDownAt: vi.fn(settingDown()),
 	};
 	// The section draws what is handed to it for the place before File recovery.
 	const addProjectMenuSection = vi.fn(
@@ -212,8 +258,12 @@ function pluginWith(options: {
 			vault: { getRoot: () => files.root },
 			metadataCache: {
 				// The metadata note carries the project's stamp; the author's own notes carry none.
-				getFileCache: (file: TAbstractFile) =>
-					stamped.has(file.path) ? { frontmatter: { 'snowflake-project-id': 'novel' } } : null,
+				getFileCache: (file: TAbstractFile) => {
+					if (chapters.has(file.path)) {
+						return { frontmatter: { 'snowflake-project-id': 'novel', 'snowflake-document': 'draft' } };
+					}
+					return stamped.has(file.path) ? { frontmatter: { 'snowflake-project-id': 'novel' } } : null;
+				},
 			},
 		},
 		registerEvent: () => undefined,
@@ -359,7 +409,7 @@ describe('the explorer’s import into the stream', () => {
 		expect(pluginWith({ paths: PATHS, readOnly: true }).over('Inbox').titles()).toEqual([]);
 	});
 
-	it('asks first, saying the project, the stream and what the selection holds, then copies the notes in the explorer’s order and says what landed', async () => {
+	it('asks first, saying the project, the stream and what the selection holds, then brings the notes in the explorer’s order and says what landed', async () => {
 		const { overAll, manuscript, refreshManuscriptStreams, showError } = pluginWith({ paths: PATHS });
 		// Picked out of order, with a picture and a stream note among them.
 		overAll(['Novel/50_Manuscript/Draft.md', 'Inbox/Sub/c.md', 'Inbox/pic.png', 'Inbox']).press(IMPORT);
@@ -368,29 +418,33 @@ describe('the explorer’s import into the stream', () => {
 		expect(asked[0]?.project).toBe('Novel');
 		expect(asked[0]?.notes).toEqual([{ path: 'Novel/50_Manuscript/Draft.md', title: 'Draft' }]);
 		expect(asked[0]?.numbering).toBeNull();
-		// The stream's own note was picked by name, so it comes too, as a copy.
+		// The stream's own note was picked by name, so it comes too: as itself, and no copy of it.
 		expect(told()).toEqual([
 			'loose Inbox/Sub/c.md',
 			'loose Inbox/a.md',
 			'loose Inbox/b.md',
-			'picked Novel/50_Manuscript/Draft.md',
+			'stream Novel/50_Manuscript/Draft.md',
 		]);
-		expect(manuscript.readImportDrafts.mock.calls[0]?.[0]).toEqual([
-			'Inbox/Sub/c.md',
-			'Inbox/a.md',
-			'Inbox/b.md',
-			'Novel/50_Manuscript/Draft.md',
+		expect(sourced(manuscript.readImportRun.mock.calls[0]?.[1])).toEqual([
+			'copy Inbox/Sub/c.md',
+			'copy Inbox/a.md',
+			'copy Inbox/b.md',
+			'held Novel/50_Manuscript/Draft.md',
 		]);
-		expect(manuscript.insertSegmentsAt).toHaveBeenCalledTimes(1);
-		const [, drafts, placement, renames, options] = manuscript.insertSegmentsAt.mock.calls[0] ?? [];
-		expect(drafts?.map((draft) => draft.title)).toEqual(['c', 'a', 'b', 'Draft']);
+		expect(manuscript.setRunDownAt).toHaveBeenCalledTimes(1);
+		const [, items, placement, renames, options] = manuscript.setRunDownAt.mock.calls[0] ?? [];
+		expect(named(items)).toEqual(['c', 'a', 'b', 'move Novel/50_Manuscript/Draft.md']);
 		expect(placement).toEqual({ atEnd: true });
-		// With the switch off no note after the run is renamed, whatever its length.
-		expect(renames?.(4)).toEqual([]);
+		// With the switch off no note is renamed, whatever the run's length.
+		expect(renames?.(3)).toEqual([]);
 		// The words are the plugin's to have written, as an import's are.
 		expect(options?.userInput).toBe(false);
 		expect(refreshManuscriptStreams).toHaveBeenCalledTimes(1);
-		expect(notices).toEqual(['en:messages.streamImportedSkipped{"count":4,"project":"Novel","skipped":1}']);
+		// The note moved is said apart from the notes brought in, and what was left behind is said once.
+		expect(notices).toEqual([
+			'en:messages.streamMovedOne{"count":1,"project":"Novel","skipped":1}',
+			'en:messages.streamImportedSkipped{"count":3,"project":"Novel","skipped":1}',
+		]);
 		expect(showError).not.toHaveBeenCalled();
 	});
 
@@ -407,11 +461,11 @@ describe('the explorer’s import into the stream', () => {
 		answer.value = { placement: { after: 'Novel/50_Manuscript/Draft.md' }, records: false, renumber: false };
 		over('Inbox/a.md').press(IMPORT);
 		await settle();
-		expect(manuscript.insertSegmentsAt.mock.calls[0]?.[2]).toEqual({ after: 'Novel/50_Manuscript/Draft.md' });
+		expect(manuscript.setRunDownAt.mock.calls[0]?.[2]).toEqual({ after: 'Novel/50_Manuscript/Draft.md' });
 		answer.value = { placement: { atStart: true }, records: false, renumber: false };
 		over('Inbox/a.md').press(IMPORT);
 		await settle();
-		expect(manuscript.insertSegmentsAt.mock.calls[1]?.[2]).toEqual({ atStart: true });
+		expect(manuscript.setRunDownAt.mock.calls[1]?.[2]).toEqual({ atStart: true });
 	});
 
 	it('leaves a folder’s records and the stream’s own notes where they are, and brings the records when asked', async () => {
@@ -430,9 +484,9 @@ describe('the explorer’s import into the stream', () => {
 			'manuscript Other/50_Manuscript/Two.md',
 		]);
 		expect((asked[0]?.plan as StreamImportPlan).inStream).toBe(1);
-		expect(manuscript.readImportDrafts.mock.calls[0]?.[0]).toEqual([
-			'Novel/80_Material/Idea.md',
-			'Other/50_Manuscript/Two.md',
+		expect(sourced(manuscript.readImportRun.mock.calls[0]?.[1])).toEqual([
+			'copy Novel/80_Material/Idea.md',
+			'copy Other/50_Manuscript/Two.md',
 		]);
 		// Three records and the stream's own note stayed behind.
 		expect(notices).toEqual(['en:messages.streamImportedSkipped{"count":2,"project":"Novel","skipped":4}']);
@@ -441,12 +495,12 @@ describe('the explorer’s import into the stream', () => {
 		answer.value = { placement: { atEnd: true }, records: true, renumber: false };
 		overAll(['Novel', 'Other']).press(IMPORT);
 		await settle();
-		expect(manuscript.readImportDrafts.mock.calls[1]?.[0]).toEqual([
-			PROJECT,
-			'Novel/40_Scene/Card.md',
-			'Novel/80_Material/Idea.md',
-			'Other/00_System/051_Template_Draft.md',
-			'Other/50_Manuscript/Two.md',
+		expect(sourced(manuscript.readImportRun.mock.calls[1]?.[1])).toEqual([
+			`copy ${PROJECT}`,
+			'copy Novel/40_Scene/Card.md',
+			'copy Novel/80_Material/Idea.md',
+			'copy Other/00_System/051_Template_Draft.md',
+			'copy Other/50_Manuscript/Two.md',
 		]);
 		expect(notices).toEqual(['en:messages.streamImportedSkipped{"count":5,"project":"Novel","skipped":1}']);
 	});
@@ -467,21 +521,21 @@ describe('the explorer’s import into the stream', () => {
 			renumber: true,
 		};
 		// The first note opens with a heading that is its own name, the second with one of the author's.
-		manuscript.readImportDrafts.mockImplementationOnce(() =>
+		manuscript.readImportRun.mockImplementationOnce(() =>
 			Promise.resolve([
-				{ title: 'Chapter 7 Calm', body: '# Chapter 7 Calm\n\nStill water.\n' },
-				{ title: 'Storm', body: '# A night of rain\n\nWind.\n' },
+				{ draft: { title: 'Chapter 7 Calm', body: '# Chapter 7 Calm\n\nStill water.\n' } },
+				{ draft: { title: 'Storm', body: '# A night of rain\n\nWind.\n' } },
 			]),
 		);
 		over('Inbox').press(IMPORT);
 		await settle();
 		expect(asked[0]?.numbering).not.toBeNull();
-		const [, drafts, , renames] = manuscript.insertSegmentsAt.mock.calls[0] ?? [];
+		const [, items, , renames] = manuscript.setRunDownAt.mock.calls[0] ?? [];
 		// A name with a number of its own has it rewritten; any other takes its number's head.
 		// A heading that named the note follows the name, and no other heading is touched.
-		expect(drafts).toEqual([
-			{ title: 'Chapter 2 Calm', body: '# Chapter 2 Calm\n\nStill water.\n' },
-			{ title: 'Chapter 3 Storm', body: '# A night of rain\n\nWind.\n' },
+		expect(items).toEqual([
+			{ draft: { title: 'Chapter 2 Calm', body: '# Chapter 2 Calm\n\nStill water.\n' } },
+			{ draft: { title: 'Chapter 3 Storm', body: '# A night of rain\n\nWind.\n' } },
 		]);
 		expect(renames?.(2)).toEqual([
 			{ path: 'Novel/50_Manuscript/Chapter 2 Noon.md', title: 'Chapter 4 Noon' },
@@ -508,8 +562,8 @@ describe('the explorer’s import into the stream', () => {
 		const kept = pluginWith({ paths, numbering: 'english' });
 		kept.over('Inbox').press(IMPORT);
 		await settle();
-		expect(kept.manuscript.insertSegmentsAt.mock.calls[0]?.[1].map((draft) => draft.title)).toEqual(['Storm']);
-		expect(kept.manuscript.insertSegmentsAt.mock.calls[0]?.[3](1)).toEqual([]);
+		expect(named(kept.manuscript.setRunDownAt.mock.calls[0]?.[1])).toEqual(['Storm']);
+		expect(kept.manuscript.setRunDownAt.mock.calls[0]?.[3](1)).toEqual([]);
 
 		// A count that skips a number has no place to take a run in, so nothing is numbered even when asked.
 		const broken = pluginWith({
@@ -519,13 +573,13 @@ describe('the explorer’s import into the stream', () => {
 		answer.value = { placement: { atEnd: true }, records: false, renumber: true };
 		broken.over('Inbox').press(IMPORT);
 		await settle();
-		expect(broken.manuscript.insertSegmentsAt.mock.calls[0]?.[1].map((draft) => draft.title)).toEqual(['Storm']);
-		expect(broken.manuscript.insertSegmentsAt.mock.calls[0]?.[3](1)).toEqual([]);
+		expect(named(broken.manuscript.setRunDownAt.mock.calls[0]?.[1])).toEqual(['Storm']);
+		expect(broken.manuscript.setRunDownAt.mock.calls[0]?.[3](1)).toEqual([]);
 	});
 
 	it('says a renumbering it cannot finish in the plugin’s own words', async () => {
 		const { over, manuscript, showError } = pluginWith({ paths: PATHS });
-		manuscript.insertSegmentsAt.mockImplementationOnce(() =>
+		manuscript.setRunDownAt.mockImplementationOnce(() =>
 			Promise.reject(new PathConflictError('Novel/50_Manuscript/Chapter 2.md')),
 		);
 		over('Inbox').press(IMPORT);
@@ -542,29 +596,29 @@ describe('the explorer’s import into the stream', () => {
 		files.file('Inbox/late.md');
 		menu.press(IMPORT);
 		await settle();
-		expect(manuscript.readImportDrafts.mock.calls[0]?.[0]).toEqual([
-			'Inbox/Sub/c.md',
-			'Inbox/a.md',
-			'Inbox/b.md',
-			'Inbox/late.md',
+		expect(sourced(manuscript.readImportRun.mock.calls[0]?.[1])).toEqual([
+			'copy Inbox/Sub/c.md',
+			'copy Inbox/a.md',
+			'copy Inbox/b.md',
+			'copy Inbox/late.md',
 		]);
 	});
 
 	it('counts a note gone before the import among the skipped', async () => {
 		const { over, manuscript } = pluginWith({ paths: PATHS });
 		// The first of the three notes planned has gone by the time the import runs.
-		manuscript.readImportDrafts.mockImplementationOnce((sources) =>
-			Promise.resolve(sources.slice(1).map(draftOf)),
+		manuscript.readImportRun.mockImplementationOnce((_project, sources) =>
+			Promise.resolve(sources.slice(1).map((source): Item => ({ draft: draftOf('copy' in source ? source.copy : source.held) }))),
 		);
 		over('Inbox').press(IMPORT);
 		await settle();
-		expect(manuscript.insertSegmentsAt.mock.calls[0]?.[1]).toHaveLength(2);
+		expect(manuscript.setRunDownAt.mock.calls[0]?.[1]).toHaveLength(2);
 		expect(notices).toEqual(['en:messages.streamImportedSkipped{"count":2,"project":"Novel","skipped":2}']);
 	});
 
 	it('says nothing landed when every note chosen had gone', async () => {
 		const { over, manuscript, refreshManuscriptStreams } = pluginWith({ paths: PATHS });
-		manuscript.readImportDrafts.mockImplementationOnce(() => Promise.resolve([]));
+		manuscript.readImportRun.mockImplementationOnce(() => Promise.resolve([]));
 		over('Inbox').press(IMPORT);
 		await settle();
 		expect(refreshManuscriptStreams).toHaveBeenCalledTimes(1);
@@ -574,8 +628,8 @@ describe('the explorer’s import into the stream', () => {
 	it('tells the streams and says what landed when the import stops partway', async () => {
 		const { over, manuscript, refreshManuscriptStreams, showError } = pluginWith({ paths: PATHS });
 		// The first note lands, then the disk refuses the second.
-		manuscript.insertSegmentsAt.mockImplementationOnce((_project, drafts, _placement, _renames, options) => {
-			for (const path of landing(drafts.slice(0, 1))) options.onCreated?.(path);
+		manuscript.setRunDownAt.mockImplementationOnce((_project, items, _placement, _renames, options) => {
+			for (const item of items.slice(0, 1)) options.onLanded?.(landingOf(item));
 			return Promise.reject(new Error('disk full'));
 		});
 		over('Inbox').press(IMPORT);
@@ -588,7 +642,7 @@ describe('the explorer’s import into the stream', () => {
 
 	it('says nothing of what landed when the import stops before its first note', async () => {
 		const { over, manuscript, refreshManuscriptStreams, showError } = pluginWith({ paths: PATHS });
-		manuscript.insertSegmentsAt.mockImplementationOnce(() => Promise.reject(new Error('locked')));
+		manuscript.setRunDownAt.mockImplementationOnce(() => Promise.reject(new Error('locked')));
 		over('Inbox').press(IMPORT);
 		await settle();
 		expect(refreshManuscriptStreams).toHaveBeenCalledTimes(1);
@@ -602,9 +656,137 @@ describe('the explorer’s import into the stream', () => {
 		over('Inbox').press(IMPORT);
 		await settle();
 		expect(asked).toHaveLength(1);
-		expect(manuscript.readImportDrafts).not.toHaveBeenCalled();
-		expect(manuscript.insertSegmentsAt).not.toHaveBeenCalled();
+		expect(manuscript.readImportRun).not.toHaveBeenCalled();
+		expect(manuscript.setRunDownAt).not.toHaveBeenCalled();
 		expect(refreshManuscriptStreams).not.toHaveBeenCalled();
 		expect(notices).toEqual([]);
+	});
+
+	describe('a note lying in the stream’s folder', () => {
+		const DAWN = 'Novel/50_Manuscript/Chapter 1 Dawn.md';
+		const NOON = 'Novel/50_Manuscript/Chapter 2 Noon.md';
+		const DUSK = 'Novel/50_Manuscript/Chapter 3 Dusk.md';
+		const STORM = 'Novel/50_Manuscript/Storm.md';
+		const CHAPTERS = [DAWN, NOON, DUSK, 'Inbox/a.md', 'Inbox/pic.png', PROJECT];
+
+		it('words the item as a move over the stream’s own notes alone, going by the stamp the index holds', () => {
+			const { over, overAll } = pluginWith({ paths: CHAPTERS, chapters: [DAWN, NOON, DUSK] });
+			const menu = over(DUSK);
+			expect(menu.titles()).toEqual([MOVE]);
+			expect(menu.items[0]?.icon).toBe('corner-down-right');
+			expect(overAll([DAWN, DUSK]).titles()).toEqual([HEADING, MOVE]);
+			// Anything else among them is brought in, and the item says so.
+			expect(overAll([DUSK, 'Inbox/a.md']).titles()).toEqual([HEADING, IMPORT]);
+			expect(over('Novel/50_Manuscript').titles()).toEqual([HEADING, IMPORT]);
+			// A note in the folder that the index does not show as a chapter is no note of the stream yet.
+			expect(pluginWith({ paths: CHAPTERS, chapters: [DAWN] }).over(DUSK).titles()).toEqual([IMPORT]);
+		});
+
+		it('moves the stream’s own note to the place instead of copying it, and says it moved', async () => {
+			const { over, manuscript, refreshManuscriptStreams } = pluginWith({ paths: CHAPTERS, chapters: [DAWN, NOON, DUSK] });
+			answer.value = { placement: { after: DAWN }, records: false, renumber: false };
+			over(DUSK).press(MOVE);
+			await settle();
+			expect(told()).toEqual([`stream ${DUSK}`]);
+			expect(sourced(manuscript.readImportRun.mock.calls[0]?.[1])).toEqual([`held ${DUSK}`]);
+			const [, items, placement, renames] = manuscript.setRunDownAt.mock.calls[0] ?? [];
+			expect(named(items)).toEqual([`move ${DUSK}`]);
+			expect(placement).toEqual({ after: DAWN });
+			expect(renames?.(0)).toEqual([]);
+			expect(refreshManuscriptStreams).toHaveBeenCalledTimes(1);
+			expect(notices).toEqual(['en:messages.streamMovedOne{"count":1,"project":"Novel","skipped":0}']);
+		});
+
+		it('says what a move left behind where nothing was brought in', async () => {
+			const { overAll } = pluginWith({ paths: CHAPTERS, chapters: [DAWN, NOON, DUSK] });
+			overAll([DAWN, DUSK, 'Inbox/pic.png']).press(IMPORT);
+			await settle();
+			expect(notices).toEqual(['en:messages.streamMovedSkipped{"count":2,"project":"Novel","skipped":1}']);
+		});
+
+		it('gives a moved note the number of its new place and its neighbours theirs, when asked', async () => {
+			const { over, manuscript } = pluginWith({
+				paths: CHAPTERS,
+				chapters: [DAWN, NOON, DUSK],
+				numbering: 'english',
+			});
+			answer.value = { placement: { after: DAWN }, records: false, renumber: true };
+			over(DUSK).press(MOVE);
+			await settle();
+			const [, items, , renames] = manuscript.setRunDownAt.mock.calls[0] ?? [];
+			// The note is the service's to rename, like its neighbour: it is handed over as it is.
+			expect(named(items)).toEqual([`move ${DUSK}`]);
+			// The third chapter goes second, so the old second is the third: the neighbours first, then the note moved.
+			expect(renames?.(0)).toEqual([
+				{ path: NOON, title: 'Chapter 3 Noon' },
+				{ path: DUSK, title: 'Chapter 2 Dusk' },
+			]);
+			expect(notices).toEqual([
+				'en:messages.streamMovedOne{"count":1,"project":"Novel","skipped":0}',
+				'en:messages.segmentsRenumbered{"count":1}',
+			]);
+		});
+
+		it('takes in a note the stream does not list as itself, under its number where the count takes it in', async () => {
+			const paths = [...CHAPTERS, STORM];
+			const plain = pluginWith({ paths, unlisted: [STORM] });
+			plain.over(STORM).press(IMPORT);
+			await settle();
+			expect(told()).toEqual([`unlisted ${STORM}`]);
+			expect(sourced(plain.manuscript.readImportRun.mock.calls[0]?.[1])).toEqual([`held ${STORM}`]);
+			expect(named(plain.manuscript.setRunDownAt.mock.calls[0]?.[1])).toEqual([`join ${STORM} as Storm`]);
+			// It was brought into the stream, and is said with the notes that are.
+			expect(notices).toEqual(['en:messages.streamImportedOne{"count":1,"project":"Novel","skipped":0}']);
+
+			notices.length = 0;
+			const numbered = pluginWith({ paths, unlisted: [STORM], numbering: 'english' });
+			answer.value = { placement: { after: DAWN }, records: false, renumber: true };
+			numbered.over(STORM).press(IMPORT);
+			await settle();
+			const [, items, , renames] = numbered.manuscript.setRunDownAt.mock.calls[0] ?? [];
+			expect(named(items)).toEqual([`join ${STORM} as Chapter 2 Storm`]);
+			expect(renames?.(1)).toEqual([
+				{ path: NOON, title: 'Chapter 3 Noon' },
+				{ path: DUSK, title: 'Chapter 4 Dusk' },
+			]);
+			// Had it not landed, the notes after it would stay as they are.
+			expect(renames?.(0)).toEqual([]);
+		});
+
+		it('numbers a run of a moved note and a new one together, and where a stop partway leaves the count', async () => {
+			const { overAll, manuscript } = pluginWith({
+				paths: CHAPTERS,
+				chapters: [DAWN, NOON, DUSK],
+				numbering: 'english',
+			});
+			answer.value = { placement: { after: DAWN }, records: false, renumber: true };
+			overAll(['Inbox/a.md', DUSK]).press(IMPORT);
+			await settle();
+			const [, items, , renames] = manuscript.setRunDownAt.mock.calls[0] ?? [];
+			// In the explorer's order the new note comes first: it is the second chapter, and the moved one the third.
+			expect(named(items)).toEqual(['Chapter 2 a', `move ${DUSK}`]);
+			expect(renames?.(1)).toEqual([{ path: NOON, title: 'Chapter 4 Noon' }]);
+			// With the new note not landed the moved one is the second, and its neighbour the third.
+			expect(renames?.(0)).toEqual([
+				{ path: NOON, title: 'Chapter 3 Noon' },
+				{ path: DUSK, title: 'Chapter 2 Dusk' },
+			]);
+		});
+
+		it('says what moved and what was brought in when the import stops partway', async () => {
+			const { overAll, manuscript, showError } = pluginWith({ paths: CHAPTERS, chapters: [DAWN, NOON, DUSK] });
+			// The stream's own note takes its place and the first new note lands, then the disk refuses.
+			manuscript.setRunDownAt.mockImplementationOnce((_project, items, _placement, _renames, options) => {
+				for (const item of items) options.onLanded?.(landingOf(item));
+				return Promise.reject(new Error('disk full'));
+			});
+			overAll(['Inbox/a.md', DUSK]).press(IMPORT);
+			await settle();
+			expect(notices).toEqual([
+				'en:messages.streamMovedOne{"count":1,"project":"Novel"}',
+				'en:messages.streamImportStoppedOne{"count":1,"project":"Novel"}',
+			]);
+			expect((showError.mock.calls[0]?.[0] as Error).message).toBe('disk full');
+		});
 	});
 });

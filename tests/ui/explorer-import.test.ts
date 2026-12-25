@@ -4,8 +4,10 @@ import type { App, TAbstractFile, TFile, TFolder } from 'obsidian';
 
 import {
 	explorerOrder,
+	importEntries,
 	importFiles,
 	importRecordCount,
+	isHeldKind,
 	offersStreamImport,
 	planStreamImport,
 	type StreamImportDeps,
@@ -34,22 +36,34 @@ function listedBy(files: FakeFiles): (folder: TFolder) => TAbstractFile[] {
 /**
  * A vault with one project the notes land in, `Novel`, and any others under
  * the names given: each keeps its prose under `50_Manuscript` and stamps
- * every other note it holds outside `Loose`.
+ * every other note it holds outside `Loose`. The stream lists every
+ * Markdown note under its folder but the ones named as `unlisted`, which
+ * lie there unstamped, and a note under a `Stamped` folder is a record
+ * wherever it lies.
  */
-function depsOf(files: FakeFiles, projects: readonly string[] = ['Novel']): StreamImportDeps {
+function depsOf(
+	files: FakeFiles,
+	projects: readonly string[] = ['Novel'],
+	unlisted: readonly string[] = [],
+): StreamImportDeps {
 	const projectOf = (path: string): string | null =>
 		projects.find((root) => path.startsWith(`${root}/`)) ?? null;
 	const inManuscript = (path: string): boolean => {
 		const root = projectOf(path);
 		return root !== null && path.startsWith(`${root}/50_Manuscript/`);
 	};
+	const inStreamFolder = (path: string): boolean => path.startsWith('Novel/50_Manuscript/');
+	const stamped = (path: string): boolean => path.includes('/Stamped/');
 	return {
 		children: listedBy(files),
 		root: () => files.root,
-		inStream: (path) => path.startsWith('Novel/50_Manuscript/'),
+		inStream: (path) =>
+			inStreamFolder(path) && /\.md$/iu.test(path) && !unlisted.includes(path) && !stamped(path),
+		inStreamFolder,
 		inManuscript,
 		isRecord: (file: TFile) =>
-			projectOf(file.path) !== null && !inManuscript(file.path) && !file.path.includes('/Loose/'),
+			stamped(file.path) ||
+			(projectOf(file.path) !== null && !inManuscript(file.path) && !file.path.includes('/Loose/')),
 	};
 }
 
@@ -139,17 +153,55 @@ describe('planning an import from the explorer', () => {
 		]);
 	});
 
-	it('brings a note picked by name whatever it is: a record, and a note the stream holds, as a copy', () => {
+	it('brings a note picked by name whatever it is: a record as a copy, and a note the stream holds as itself', () => {
 		const files = vaultOf(['Novel/50_Manuscript/One.md', 'Novel/40_Scene/Card.md', 'Novel/50_Manuscript/Two.md']);
 		const plan = planStreamImport(
 			pick(files, 'Novel/50_Manuscript/One.md', 'Novel/40_Scene/Card.md'),
 			depsOf(files),
 		);
-		expect(told(plan)).toEqual(['picked Novel/40_Scene/Card.md', 'picked Novel/50_Manuscript/One.md']);
+		// The stream's own note is no copy to be made: it is the note itself that comes.
+		expect(told(plan)).toEqual(['picked Novel/40_Scene/Card.md', 'stream Novel/50_Manuscript/One.md']);
 		expect(plan.inStream).toBe(0);
 		// The pick is the say-so: no switch holds a picked record back.
 		expect(paths(importFiles(plan, false))).toEqual(['Novel/40_Scene/Card.md', 'Novel/50_Manuscript/One.md']);
 		expect(importRecordCount(plan)).toBe(0);
+		// What comes as itself is told apart from what is copied.
+		expect(importEntries(plan, false).map((entry) => isHeldKind(entry.kind))).toEqual([false, true]);
+	});
+
+	it('takes a Markdown note lying in the stream’s folder unlisted as itself, picked by name or under a folder', () => {
+		const stray = 'Novel/50_Manuscript/Vol/Stray.md';
+		const files = vaultOf(['Novel/50_Manuscript/One.md', stray, 'Novel/Loose/Idea.md']);
+		const deps = depsOf(files, ['Novel'], [stray]);
+		expect(told(planStreamImport(pick(files, stray), deps))).toEqual([`unlisted ${stray}`]);
+		// Under a folder it is no longer counted with the stream's own notes and left: it is not one of them yet.
+		const folder = planStreamImport(pick(files, 'Novel'), deps);
+		expect(told(folder)).toEqual([`unlisted ${stray}`, 'loose Novel/Loose/Idea.md']);
+		expect(folder.inStream).toBe(1);
+		expect(importEntries(folder, false).map((entry) => isHeldKind(entry.kind))).toEqual([true, false]);
+		// No switch holds it back, and it is no record to be counted.
+		expect(importRecordCount(folder)).toBe(0);
+	});
+
+	it('copies what lies in the stream’s folder and cannot join as itself: plain text, and a project’s record', () => {
+		const files = vaultOf([
+			'Novel/50_Manuscript/One.md',
+			'Novel/50_Manuscript/notes.txt',
+			'Novel/50_Manuscript/Stamped/Card.md',
+		]);
+		const deps = depsOf(files);
+		// Picked by name each comes as a copy, like any other pick.
+		expect(
+			told(planStreamImport(pick(files, 'Novel/50_Manuscript/notes.txt', 'Novel/50_Manuscript/Stamped/Card.md'), deps)),
+		).toEqual(['picked Novel/50_Manuscript/Stamped/Card.md', 'picked Novel/50_Manuscript/notes.txt']);
+		// Under a folder the record waits on its switch and the text comes as a loose note.
+		const folder = planStreamImport(pick(files, 'Novel/50_Manuscript'), deps);
+		expect(told(folder)).toEqual([
+			'record Novel/50_Manuscript/Stamped/Card.md',
+			'loose Novel/50_Manuscript/notes.txt',
+		]);
+		expect(folder.inStream).toBe(1);
+		expect(paths(importFiles(folder, false))).toEqual(['Novel/50_Manuscript/notes.txt']);
 	});
 
 	it('leaves the stream’s own notes alone under a picked folder, and counts them', () => {

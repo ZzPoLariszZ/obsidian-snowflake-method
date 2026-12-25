@@ -67,13 +67,14 @@ export type SegmentPlacement =
   | { atEnd: true };
 
 /**
- * Where a new note stands among the entries of its folder, for whoever
- * keeps an order of them: beside the note it was set down next to, or
- * ahead of them all.
+ * Where a note stands among the entries of its folder, for whoever keeps
+ * an order of them: beside the note it was set down next to, ahead of them
+ * all, or after them all.
  */
 export type SegmentNeighbour =
   | { beside: string; side: "before" | "after" }
-  | { first: true };
+  | { first: true }
+  | { last: true };
 
 /** A note about to be made: its name, and the words it starts with. */
 export interface SegmentDraft {
@@ -94,6 +95,38 @@ export function retitledDraft(draft: SegmentDraft, title: string): SegmentDraft 
   if (!headingNamesStem(firstHeading(draft.body), draft.title)) return { ...draft, title: name };
   // A function, so a name holding a dollar sign is written as it stands.
   return { title: name, body: draft.body.replace(/^#(?:[ \t]+).*$/mu, () => `# ${name}`) };
+}
+
+/**
+ * One source of an import: a note from elsewhere, which is copied, or a
+ * note held in the manuscript folder already, which comes as itself.
+ */
+export type ImportSource = { copy: string } | { held: string };
+
+/**
+ * One note of a run about to be set down together. A draft is made new.
+ * A note the manuscript lists is moved: it is the same note at a new
+ * place, and its name is the renumbering's to say. A note lying in the
+ * manuscript folder that the manuscript does not list is joined: taken in
+ * where it lies, under the name given.
+ */
+export type SegmentRunItem =
+  | { draft: SegmentDraft }
+  | { move: string }
+  | { join: string; title: string };
+
+/** What setting a run down did, each note by where it stands now. */
+export interface SegmentRunOutcome {
+  /** Every note of the run, in the run's order. */
+  paths: string[];
+  /** The notes made new. */
+  made: string[];
+  /** The manuscript's own notes set down again, each by the path it had. */
+  moved: { from: string; to: string }[];
+  /** The notes taken in where they lay, each by the path it had. */
+  joined: { from: string; to: string }[];
+  /** The notes outside the run that a renumbering renamed. */
+  renumbered: SegmentRenameOutcome;
 }
 
 /** The note a placement names, which the new note is made beside, or null at either end. */
@@ -128,6 +161,15 @@ export interface SegmentRenameOutcome {
   skipped: string[];
 }
 
+/** One rename asked of a batch: a note, the name it takes, and the folder it lands in where it leaves its own. */
+interface RenameRequest {
+  path: string;
+  title: string;
+  folder?: string;
+  /** A note the manuscript does not list, taken on the caller's word by its file. */
+  unlisted?: boolean;
+}
+
 /** One rename of a batch, settled and ready to run. */
 interface RenameStep {
   from: string;
@@ -135,6 +177,14 @@ interface RenameStep {
   title: string;
   /** The name the note carries now, for the heading guard. */
   stem: string;
+  /**
+   * A note stepping aside under a name of no meaning, so that the notes
+   * trading names with it can take theirs: its heading waits for the step
+   * that lands it.
+   */
+  parking?: true;
+  /** For the step that lands a note that stepped aside: where it started. */
+  origin?: string;
 }
 
 /** A batch settled before its first rename, in the order the renames run. */
@@ -149,6 +199,10 @@ interface RenameDone {
   to: string;
   /** The heading as it stood when the rename rewrote it; null when it was left alone. */
   heading: string | null;
+  /** Where the note started, for a rename that landed one that had stepped aside. */
+  origin?: string;
+  /** A step aside, which is no rename to report. */
+  parking?: true;
 }
 
 export interface ManuscriptSegmentContent {
@@ -255,13 +309,17 @@ export class ManuscriptService {
     | null = null;
 
   /**
-   * Told when a note is made at a place of the author's choosing rather
-   * than at the manuscript's end: beside the note it was set down next to,
-   * in that note's folder, or ahead of everything. The file explorer's own
-   * order of a folder listens, so a note made beside another shows beside
-   * it there too, in a folder the author arranged by hand.
+   * Told when a note is set down at a place of the author's choosing rather
+   * than made at the manuscript's end: beside the note it was set down next
+   * to, in that note's folder, or ahead of everything. The file explorer's
+   * own order of a folder listens, so a note made beside another shows
+   * beside it there too, in a folder the author arranged by hand.
+   * `standing` says the note stood in its folder already, moved or taken in
+   * as it was, so its name may be one the folder's order holds.
    */
-  onSegmentPlaced: ((path: string, place: SegmentNeighbour) => void) | null = null;
+  onSegmentPlaced:
+    | ((path: string, place: SegmentNeighbour, standing: boolean) => void)
+    | null = null;
 
   /**
    * Told after a note's body reaches the file, with the body written. The
@@ -464,109 +522,394 @@ export class ManuscriptService {
   }
 
   /**
-   * Sets a run of notes down together where `placement` says, in the order
-   * given, each holding the words handed in: a batch's way of bringing
-   * chapters to a place of the author's choosing. The run goes between the
-   * two notes at that place and moves neither; beside a note it is made in
-   * that note's folder, and at either end at the top of the manuscript
-   * folder. Answers the paths made, in order, and tells each to
-   * `onCreated` as its note lands.
+   * What each source of an import can still come as, in the order asked
+   * for. A note from elsewhere comes as a draft, as `readImportDrafts`
+   * reads it. A note held in the manuscript folder comes as itself: one
+   * the manuscript lists is moved, and a Markdown note of no project that
+   * it does not list is joined under the name it has. A source gone since
+   * it was chosen is passed over, and so is a held note that can no longer
+   * come as itself: one the plugin may not write to, one that will not
+   * read, and one some project has claimed since.
    */
-  async insertSegments(
+  async readImportRun(
     project: ProjectRef,
-    drafts: readonly SegmentDraft[],
-    placement: SegmentPlacement,
-    options: { userInput: boolean; onCreated?: (path: string) => void },
-  ): Promise<string[]> {
-    if (drafts.length === 0) return [];
-    const beside = besideOf(placement);
-    const sequences = await this.roomForRun(project, placement, drafts.length);
-    let place: SegmentNeighbour | null =
-      beside !== null
-        ? { beside, side: "before" in placement ? "before" : "after" }
-        : "atStart" in placement
-          ? { first: true }
-          : null;
-    const paths: string[] = [];
-    for (const [index, draft] of drafts.entries()) {
-      const sequence = sequences[index];
-      if (sequence === undefined) throw new Error("Cannot place a segment here.");
-      const path = await this.createSegment(
-        project,
-        draft.title,
-        sequence,
-        { body: draft.body, userInput: options.userInput },
-        beside,
-      );
-      // Each note of the run stands after the one made before it.
-      if (place !== null) {
-        this.onSegmentPlaced?.(path, place);
-        place = { beside: path, side: "after" };
+    sources: readonly ImportSource[],
+  ): Promise<SegmentRunItem[]> {
+    const items: SegmentRunItem[] = [];
+    let listed: Map<string, ManuscriptSegmentRecord> | null = null;
+    for (const source of sources) {
+      if ("copy" in source) {
+        const [draft] = await this.readImportDrafts([source.copy]);
+        if (draft !== undefined) items.push({ draft });
+        continue;
       }
-      paths.push(path);
-      options.onCreated?.(path);
+      const path = normalizePath(source.held);
+      listed ??= new Map(
+        (await this.listSegmentsFromFiles(project)).map((segment) => [segment.path, segment]),
+      );
+      const segment = listed.get(path);
+      if (segment !== undefined) {
+        if (!segment.readOnly) items.push({ move: path });
+        continue;
+      }
+      if (!isMarkdownPath(path) || !this.isInManuscriptFolder(project, path)) continue;
+      const record = await this.repository.tryReadManaged(path);
+      if (record === null || projectIdOf(record.frontmatter) !== null) continue;
+      items.push({ join: path, title: fileStem(path) });
     }
-    return paths;
+    return items;
   }
 
   /**
-   * `insertSegments` with the renumbering that makes room for the run in
-   * the count: `renames(count)` is what the numbered notes after the run
-   * are renamed to for a run of that many notes. The batch is settled
-   * first, the run's own names counted as names no rename may take; then
-   * the notes move, and the run is made among them. A run of which nothing
-   * landed puts every rename back. One that stops partway keeps what
-   * landed, and the notes after it are brought to where a run of that
-   * length leaves them, so the count is left without a hole; the stop is
-   * still reported as the failure it was.
+   * Sets a run of notes down together where `placement` says, in the order
+   * given: a batch's way of bringing chapters to a place of the author's
+   * choosing. A draft is made new, holding the words handed in. A note the
+   * manuscript lists is moved there as itself, and a note lying in the
+   * manuscript folder unlisted is taken in as itself, so neither is ever
+   * doubled. The run goes between the two notes at that place and moves no
+   * note outside it.
+   *
+   * Beside a note, a new note is made in that note's folder, and a note
+   * that came as itself follows into it where its name is free there. At
+   * either end a new note is made at the top of the manuscript folder, and
+   * a note that came as itself stays in the folder it has.
+   *
+   * `renames(made)` is the renumbering that makes room for the run in the
+   * count: what the notes the manuscript lists are renamed to, the moved
+   * ones among them, once the first `made` of the run's drafts and joined
+   * notes have landed. The whole batch is settled before anything is
+   * written, the run's own names counted as names no rename may take. Then
+   * the notes are renamed, the moved notes take their places, and the rest
+   * of the run is made among them.
+   *
+   * A run of which nothing landed puts every name back. One that stops
+   * after its moved notes took their places keeps what landed, and the
+   * names are brought to where a run of that length leaves them, so the
+   * count is left without a hole. The stop is still reported as the
+   * failure it was. Each note is told to `onLanded` as it lands.
    */
-  async insertSegmentsAt(
+  async setRunDownAt(
     project: ProjectRef,
-    drafts: readonly SegmentDraft[],
+    items: readonly SegmentRunItem[],
     placement: SegmentPlacement,
-    renames: (count: number) => readonly { path: string; title: string }[],
-    options: { userInput: boolean; onCreated?: (path: string) => void },
-  ): Promise<{ paths: string[]; renumbered: SegmentRenameOutcome }> {
+    renames: (made: number) => readonly { path: string; title: string }[],
+    options: { userInput: boolean; onLanded?: (path: string) => void },
+  ): Promise<SegmentRunOutcome> {
+    if (items.length === 0) {
+      return { paths: [], made: [], moved: [], joined: [], renumbered: { renamed: [], skipped: [] } };
+    }
     const beside = besideOf(placement);
+    const moves = items.flatMap((item) => ("move" in item ? [normalizePath(item.move)] : []));
+    const joins = items.flatMap((item) => ("join" in item ? [normalizePath(item.join)] : []));
+    const held = new Set([...moves, ...joins]);
+    await this.assertHeldCanLand(project, moves, joins, beside);
+
+    // The batch: the notes outside the run that the count renames, then the
+    // run's own notes that came as themselves, each with the folder it lands in.
+    const full = titlesByPath(renames(items.length - moves.length));
+    const others: RenameRequest[] = [...full]
+      .filter(([path]) => !held.has(path))
+      .map(([path, title]) => ({ path, title }));
+    const reserving = items.flatMap((item) =>
+      "draft" in item ? [this.plannedSegmentPath(project, item.draft.title, beside)] : [],
+    );
     const run = await this.runRenames(
       await this.planRenames(
         project,
-        renames(drafts.length),
+        [...others, ...this.heldRequests(project, items, full, beside, others, reserving)],
         [],
-        drafts.map((draft) => this.plannedSegmentPath(project, draft.title, beside)),
+        reserving,
+        true,
       ),
       options,
     );
-    const landed: string[] = [];
+    const went = new Map(run.outcome.renamed.map(({ from, to }) => [from, to] as const));
+    const standing = (path: string): string => went.get(path) ?? path;
+
+    /** Where each note of the run stands once it has landed, by its place in the run. */
+    const at: (string | undefined)[] = items.map(() => undefined);
+    const written: { path: string; previous: unknown }[] = [];
+    let movesLanded = moves.length === 0;
+    let made = 0;
+    // The neighbour may have just been renamed: it is found where it went.
+    const placed = carriedPlacement(placement, run.outcome.renamed);
     try {
-      // The neighbour may have just been renamed: it is found where it went.
-      const placed = carriedPlacement(placement, run.outcome.renamed);
-      const paths = await this.insertSegments(project, drafts, placed, {
-        userInput: options.userInput,
-        onCreated: (path) => {
-          landed.push(path);
-          options.onCreated?.(path);
-        },
-      });
-      return { paths, renumbered: run.outcome };
-    } catch (error) {
-      if (landed.length === 0) {
-        await this.undoRenames(run.done, options);
-      } else if (run.done.length > 0) {
-        // The notes after the run moved up for all of it; they are named
-        // by where they went, and moved to where what landed leaves them.
-        const moved = new Map(run.done.map(({ from, to }) => [from, to]));
-        const settled = renames(landed.length).map((rename) => ({
-          path: moved.get(normalizePath(rename.path)) ?? rename.path,
-          title: rename.title,
-        }));
-        try {
-          await this.runRenames(await this.planRenames(project, settled), options);
-        } catch {
-          // The stop itself is what the caller hears of.
+      const sequences = await this.roomForRun(project, placed, items.length);
+      const sequenceAt = (index: number): number => {
+        const sequence = sequences[index];
+        if (sequence === undefined) throw new Error("Cannot place a segment here.");
+        return sequence;
+      };
+      // The manuscript's own notes first. A position is all that is written
+      // of them, and a position can be put back.
+      for (const [index, item] of items.entries()) {
+        if (!("move" in item)) continue;
+        const path = standing(normalizePath(item.move));
+        const record = await this.repository.readManaged(path);
+        written.push({
+          path,
+          previous: record.frontmatter[FRONTMATTER_KEYS.manuscriptSequence],
+        });
+        await this.repository.updateFrontmatter(path, {
+          [FRONTMATTER_KEYS.manuscriptSequence]: sequenceAt(index),
+        });
+        at[index] = path;
+      }
+      movesLanded = true;
+      for (const path of at) {
+        if (path !== undefined) options.onLanded?.(path);
+      }
+      for (const [index, item] of items.entries()) {
+        if ("move" in item) continue;
+        let path: string;
+        if ("draft" in item) {
+          path = await this.createSegment(
+            project,
+            item.draft.title,
+            sequenceAt(index),
+            { body: item.draft.body, userInput: options.userInput },
+            besideOf(placed),
+          );
+        } else {
+          path = standing(normalizePath(item.join));
+          await this.repository.adoptManagedFile(path, {
+            [FRONTMATTER_KEYS.schema]: SCHEMA_VERSION,
+            [FRONTMATTER_KEYS.document]: "draft",
+            [FRONTMATTER_KEYS.projectId]: project.id,
+            [FRONTMATTER_KEYS.manuscriptSequence]: sequenceAt(index),
+          });
         }
+        at[index] = path;
+        made += 1;
+        options.onLanded?.(path);
+      }
+    } catch (error) {
+      if (!movesLanded) {
+        await this.restoreSequences(written);
+        await this.undoRenames(run.done, options);
+      } else if (made === 0 && moves.length === 0) {
+        await this.undoRenames(run.done, options);
+      } else {
+        this.tellRunPlaces(items, at, placed);
+        await this.settleStoppedRun(
+          project,
+          run.done,
+          standing,
+          new Set(
+            items.flatMap((item, index) =>
+              "join" in item && at[index] === undefined ? [normalizePath(item.join)] : [],
+            ),
+          ),
+          [...others.map((request) => normalizePath(request.path)), ...moves],
+          titlesByPath(renames(made)),
+          options,
+        );
       }
       throw error;
+    }
+    this.tellRunPlaces(items, at, placed);
+    const landed = (index: number): string[] => {
+      const path = at[index];
+      return path === undefined ? [] : [path];
+    };
+    return {
+      paths: items.flatMap((_item, index) => landed(index)),
+      made: items.flatMap((item, index) => ("draft" in item ? landed(index) : [])),
+      moved: moves.map((from) => ({ from, to: standing(from) })),
+      joined: joins.map((from) => ({ from, to: standing(from) })),
+      renumbered: {
+        renamed: run.outcome.renamed.filter(({ from }) => !held.has(from)),
+        skipped: run.outcome.skipped,
+      },
+    };
+  }
+
+  /**
+   * Refuses, before anything is written, a run that names a note twice, a
+   * run set down beside one of its own notes, and a note that cannot come
+   * as itself: one to move that the manuscript does not list or the plugin
+   * may not write to, and one to join that is listed already, lies outside
+   * the manuscript folder, will not read, or is some project's record.
+   */
+  private async assertHeldCanLand(
+    project: ProjectRef,
+    moves: readonly string[],
+    joins: readonly string[],
+    beside: string | null,
+  ): Promise<void> {
+    const held = new Set([...moves, ...joins]);
+    if (held.size === 0) return;
+    if (held.size !== moves.length + joins.length) {
+      throw new Error("A note is named twice in the run.");
+    }
+    if (beside !== null && held.has(beside)) {
+      throw new Error("A note cannot be set down beside itself.");
+    }
+    const listed = new Map(
+      (await this.listSegmentsFromFiles(project)).map((segment) => [segment.path, segment]),
+    );
+    for (const path of moves) {
+      const segment = listed.get(path);
+      if (segment === undefined) throw new ManagedFileNotFoundError(path);
+      if (segment.readOnly) {
+        throw new UnsupportedSchemaError(path, SCHEMA_VERSION + 1, SCHEMA_VERSION);
+      }
+    }
+    for (const path of joins) {
+      if (listed.has(path) || !isMarkdownPath(path) || !this.isInManuscriptFolder(project, path)) {
+        throw new InvalidManagedDocumentError(
+          `"${path}" cannot be taken into the manuscript as it is.`,
+          path,
+        );
+      }
+      const record = await this.repository.readManaged(path);
+      if (projectIdOf(record.frontmatter) !== null) {
+        throw new InvalidManagedDocumentError(`"${path}" already belongs to a project.`, path);
+      }
+    }
+  }
+
+  /**
+   * The renames of a run's own notes that came as themselves, in the run's
+   * order: each under the name it takes, in the folder it lands in. Beside
+   * a note that is the neighbour's folder, as a new note's is, wherever the
+   * name is free there: not held by a note that stays, and not taken by
+   * the batch. Where it is not free the note keeps its folder, and only
+   * its place in the manuscript changes. At either end it keeps its folder.
+   */
+  private heldRequests(
+    project: ProjectRef,
+    items: readonly SegmentRunItem[],
+    titles: ReadonlyMap<string, string>,
+    beside: string | null,
+    others: readonly RenameRequest[],
+    reserving: readonly string[],
+  ): RenameRequest[] {
+    const follow = beside === null ? null : this.segmentFolder(project, beside);
+    const notes = items.flatMap((item) => {
+      if ("move" in item) {
+        const path = normalizePath(item.move);
+        return [{ path, title: titles.get(path) ?? fileStem(path), unlisted: false }];
+      }
+      if ("join" in item) {
+        return [{ path: normalizePath(item.join), title: item.title, unlisted: true }];
+      }
+      return [];
+    });
+    const claimed = new Set([...reserving.map((path) => normalizePath(path)), ...others.map(destinationOf)]);
+    // A note that takes a new name leaves the one it has, wherever it lands.
+    const vacated = new Set(
+      [...others, ...notes]
+        .filter((request) => safeFileName(request.title) !== fileStem(request.path))
+        .map((request) => normalizePath(request.path)),
+    );
+    const requests: RenameRequest[] = [];
+    for (const note of notes) {
+      let folder = parentOf(note.path);
+      if (follow !== null && follow !== folder) {
+        const there = normalizePath(`${follow}/${safeFileName(note.title)}.md`);
+        const free =
+          !claimed.has(there) && (this.repository.get(there) === null || vacated.has(there));
+        if (free) folder = follow;
+      }
+      const request: RenameRequest = {
+        path: note.path,
+        title: note.title,
+        folder,
+        ...(note.unlisted ? { unlisted: true } : {}),
+      };
+      const destination = destinationOf(request);
+      claimed.add(destination);
+      if (destination !== note.path) vacated.add(note.path);
+      requests.push(request);
+    }
+    return requests;
+  }
+
+  /** Puts back the positions a stopped run wrote, the last first. A note that cannot be put back is left. */
+  private async restoreSequences(
+    written: readonly { path: string; previous: unknown }[],
+  ): Promise<void> {
+    for (const { path, previous } of [...written].reverse()) {
+      try {
+        await this.repository.updateFrontmatter(path, {
+          [FRONTMATTER_KEYS.manuscriptSequence]: previous,
+        });
+      } catch {
+        // The stop itself is what the caller hears of.
+      }
+    }
+  }
+
+  /**
+   * Brings the names level with a run that stopped partway. The notes that
+   * were to be joined and never landed go back where they lay, under the
+   * names they had. The manuscript's own notes, named here by where they
+   * started, take the names a run of what landed leaves them: `names` says
+   * which, and a note it does not name goes back to the name it had.
+   * Whatever cannot be put right is left, since the stop itself is what
+   * the caller hears of.
+   */
+  private async settleStoppedRun(
+    project: ProjectRef,
+    done: readonly RenameDone[],
+    standing: (path: string) => string,
+    unlanded: ReadonlySet<string>,
+    listed: readonly string[],
+    names: ReadonlyMap<string, string>,
+    origin: WriteOrigin,
+  ): Promise<void> {
+    const back = new Set([...unlanded].map((path) => standing(path)));
+    for (const step of [...done].reverse()) {
+      if (!back.has(step.to)) continue;
+      back.delete(step.to);
+      try {
+        await this.undoRenames([step], origin);
+        back.add(step.from);
+      } catch {
+        // Its old name is taken: it stays under the one it has, unlisted.
+      }
+    }
+    const settled: RenameRequest[] = [...new Set([...listed, ...names.keys()])].map((path) => ({
+      path: standing(path),
+      title: names.get(path) ?? fileStem(path),
+    }));
+    try {
+      await this.runRenames(await this.planRenames(project, settled, [], [], true), origin);
+    } catch {
+      // As above.
+    }
+  }
+
+  /**
+   * Tells whoever keeps an order of the folders where each landed note of
+   * a run stands, in the run's order: the first of a folder at the place
+   * the run was set down, and each next one after the one before it. A run
+   * of new notes alone at the manuscript's end is told of nowhere, since a
+   * new note there falls after everything the author placed as it is.
+   */
+  private tellRunPlaces(
+    items: readonly SegmentRunItem[],
+    at: readonly (string | undefined)[],
+    placed: SegmentPlacement,
+  ): void {
+    const tell = this.onSegmentPlaced;
+    if (tell === null) return;
+    const beside = besideOf(placed);
+    const atEnd = beside === null && !("atStart" in placed);
+    if (atEnd && items.every((item) => "draft" in item)) return;
+    const lastIn = new Map<string, string>();
+    for (const [index, item] of items.entries()) {
+      const path = at[index];
+      if (path === undefined) continue;
+      const folder = parentOf(path);
+      const previous = lastIn.get(folder);
+      let place: SegmentNeighbour;
+      if (previous !== undefined) place = { beside: previous, side: "after" };
+      else if (beside !== null) place = { beside, side: "before" in placed ? "before" : "after" };
+      else place = atEnd ? { last: true } : { first: true };
+      tell(path, place, !("draft" in item));
+      lastIn.set(folder, path);
     }
   }
 
@@ -581,7 +924,7 @@ export class ManuscriptService {
     const sequence = sequenceBetween(null, segments[0]?.sequence);
     if (sequence === null) throw new Error("Cannot place a segment here.");
     const created = await this.createSegment(project, title, sequence, start);
-    this.onSegmentPlaced?.(created, { first: true });
+    this.onSegmentPlaced?.(created, { first: true }, false);
     return created;
   }
 
@@ -610,7 +953,7 @@ export class ManuscriptService {
     // Made beside the note it follows, in that note's folder: a chapter
     // added to a volume stays in the volume.
     const created = await this.createSegment(project, title, sequence, start, target);
-    this.onSegmentPlaced?.(created, { beside: target, side: "after" });
+    this.onSegmentPlaced?.(created, { beside: target, side: "after" }, false);
     return created;
   }
 
@@ -642,7 +985,7 @@ export class ManuscriptService {
     );
     if (sequence === null) throw new Error("Cannot place a segment here.");
     const created = await this.createSegment(project, title, sequence, start, target);
-    this.onSegmentPlaced?.(created, { beside: target, side: "before" });
+    this.onSegmentPlaced?.(created, { beside: target, side: "before" }, false);
     return created;
   }
 
@@ -1111,16 +1454,27 @@ export class ManuscriptService {
    * run. A note taking a name another note in the batch is giving up runs
    * after that note has given it up -- the last note first when the numbers
    * move up, the first note first when they move down -- which is read off
-   * the names rather than told, so the same batch serves both. Two notes
-   * trading names have no such order and refuse the batch. `freeing` names
-   * paths the caller is about to vacate, counted as free here; `reserving`
-   * names paths the caller is about to take itself, which no rename may.
+   * the names rather than told, so the same batch serves both. `freeing`
+   * names paths the caller is about to vacate, counted as free here;
+   * `reserving` names paths the caller is about to take itself, which no
+   * rename may.
+   *
+   * Notes trading names have no such order. A renumbering that only makes
+   * room or closes a gap never asks for it, and refuses such a batch as a
+   * clash. A note moved among numbered ones does ask: the note that goes
+   * ahead of its neighbours takes a number one of them is taking from
+   * another. With `trading`, one note of the ring steps aside under a name
+   * nothing holds, the rest take theirs, and it lands on the name left for
+   * it.
+   *
+   * A note leaves its folder only where its rename says which it lands in.
    */
   private async planRenames(
     project: ProjectRef,
-    renames: readonly { path: string; title: string }[],
+    renames: readonly RenameRequest[],
     freeing: readonly string[] = [],
     reserving: readonly string[] = [],
+    trading = false,
   ): Promise<RenamePlan> {
     const skipped: string[] = [];
     const steps: RenameStep[] = [];
@@ -1129,15 +1483,18 @@ export class ManuscriptService {
     const pending: RenameStep[] = [];
     for (const rename of renames) {
       const from = normalizePath(rename.path);
+      const to = destinationOf(rename);
+      if (rename.unlisted === true) {
+        if (this.repository.getFile(from) === null) throw new ManagedFileNotFoundError(from);
+        if (to !== from) pending.push({ from, to, title: rename.title, stem: fileStem(from) });
+        continue;
+      }
       const segment = ordered.find((entry) => entry.path === from);
       if (segment === undefined) throw new ManagedFileNotFoundError(from);
       if (segment.readOnly) {
         skipped.push(from);
         continue;
       }
-      const to = normalizePath(
-        `${parentOf(from)}/${safeFileName(rename.title)}.md`,
-      );
       if (to === from) continue;
       pending.push({ from, to, title: rename.title, stem: segment.title });
     }
@@ -1146,15 +1503,39 @@ export class ManuscriptService {
     // takes; the chain from a step to what it waits on runs deepest first.
     const bySource = new Map(pending.map((step) => [step.from, step]));
     const placed = new Set<RenameStep>();
+    const spoken = new Set([
+      ...pending.flatMap((step) => [step.from, step.to]),
+      ...reserving.map((path) => normalizePath(path)),
+    ]);
     for (const start of pending) {
       const trail: RenameStep[] = [];
       const onTrail = new Set<RenameStep>();
       let step: RenameStep | undefined = start;
+      let ring = false;
       while (step !== undefined && !placed.has(step)) {
-        if (onTrail.has(step)) throw new PathConflictError(step.to);
+        if (onTrail.has(step)) {
+          // A chain that comes back to where it began is notes trading
+          // names. One that comes back anywhere else is two notes after
+          // one name, which the check below refuses.
+          if (!trading || step !== start) throw new PathConflictError(step.to);
+          ring = true;
+          break;
+        }
         onTrail.add(step);
         trail.push(step);
         step = bySource.get(step.to);
+      }
+      if (ring) {
+        const aside = this.parkingPath(start, spoken);
+        spoken.add(aside);
+        placed.add(start);
+        steps.push({ from: start.from, to: aside, title: start.title, stem: start.stem, parking: true });
+        for (const queued of trail.slice(1).reverse()) {
+          placed.add(queued);
+          steps.push(queued);
+        }
+        steps.push({ ...start, from: aside, origin: start.from });
+        continue;
       }
       for (const queued of trail.reverse()) {
         placed.add(queued);
@@ -1185,6 +1566,20 @@ export class ManuscriptService {
     if (first !== undefined) this.repository.assertRenameCanFinish(first.from);
   }
 
+  /**
+   * Where a note steps aside to while the notes it trades names with take
+   * theirs: the name it is bound for with a number after it, in the folder
+   * it is bound for, at the first such path that nothing holds and the
+   * batch does not speak for.
+   */
+  private parkingPath(step: RenameStep, spoken: ReadonlySet<string>): string {
+    const base = step.to.replace(/\.md$/iu, "");
+    for (let count = 2; ; count += 1) {
+      const path = `${base} (${count}).md`;
+      if (!spoken.has(path) && this.repository.get(path) === null) return path;
+    }
+  }
+
   private async runRenames(
     plan: RenamePlan,
     origin: WriteOrigin = {},
@@ -1193,9 +1588,22 @@ export class ManuscriptService {
     for (const step of plan.steps) {
       const record = await this.repository.readManaged(step.from);
       const to = await this.repository.renameFile(step.from, step.to);
-      const heading = firstHeading(record.body);
+      // A note stepping aside keeps its heading for the step that lands it.
+      if (step.parking === true) {
+        done.push({ from: step.from, to, heading: null, parking: true });
+        continue;
+      }
+      // A note that only changes its folder keeps the name it had, and its
+      // heading with it, whatever the heading says.
+      const renamed = fileStem(step.to) !== fileStem(step.origin ?? step.from);
+      const heading = renamed ? firstHeading(record.body) : null;
       const own = headingNamesStem(heading, step.stem);
-      done.push({ from: step.from, to, heading: own ? heading : null });
+      done.push({
+        from: step.from,
+        to,
+        heading: own ? heading : null,
+        ...(step.origin === undefined ? {} : { origin: step.origin }),
+      });
       if (own) {
         await this.repository.updateFirstHeading(to, step.title, {
           userInput: origin.userInput ?? true,
@@ -1204,7 +1612,10 @@ export class ManuscriptService {
     }
     return {
       outcome: {
-        renamed: done.map(({ from, to }) => ({ from, to })),
+        // A note that stepped aside is reported once, from where it began.
+        renamed: done
+          .filter((step) => step.parking !== true)
+          .map(({ from, to, origin: began }) => ({ from: began ?? from, to })),
         skipped: plan.skipped,
       },
       done,
@@ -1271,16 +1682,22 @@ export class ManuscriptService {
   ): string {
     const name = title.trim();
     if (!name) throw new Error("Segment title is required.");
+    return normalizePath(`${this.segmentFolder(project, beside)}/${safeFileName(name)}.md`);
+  }
+
+  /** The folder a note set down beside `beside` belongs in, as `plannedSegmentPath` says it. */
+  private segmentFolder(
+    project: Pick<ProjectRef, "rootPath" | "locale">,
+    beside: string | null,
+  ): string {
     const layout = getProjectPathLayout(project.locale);
-    let folder = normalizePath(`${project.rootPath}/${layout.directories.draft}`);
-    if (beside !== null) {
-      const parent = parentOf(normalizePath(beside));
-      const within = draftFolders(project).some(
-        (root) => parent === root || parent.startsWith(`${root}/`),
-      );
-      if (within) folder = parent;
-    }
-    return normalizePath(`${folder}/${safeFileName(name)}.md`);
+    const top = normalizePath(`${project.rootPath}/${layout.directories.draft}`);
+    if (beside === null) return top;
+    const parent = parentOf(normalizePath(beside));
+    const within = draftFolders(project).some(
+      (root) => parent === root || parent.startsWith(`${root}/`),
+    );
+    return within ? parent : top;
   }
 
   /**
@@ -1486,6 +1903,19 @@ function asStored(record: ManagedEntryRecord): StoredSegment {
 
 function isMarkdownPath(path: string): boolean {
   return /\.md$/iu.test(path);
+}
+
+/** A renumbering's renames, each note's new name by its path. */
+function titlesByPath(
+  renames: readonly { path: string; title: string }[],
+): Map<string, string> {
+  return new Map(renames.map((rename) => [normalizePath(rename.path), rename.title] as const));
+}
+
+/** Where a rename asked of a batch takes its note: its own folder unless the rename names another. */
+function destinationOf(request: RenameRequest): string {
+  const folder = request.folder ?? parentOf(normalizePath(request.path));
+  return normalizePath(`${folder}/${safeFileName(request.title)}.md`);
 }
 
 /** The imported note's title: the file's name without its Markdown or plain-text extension. */

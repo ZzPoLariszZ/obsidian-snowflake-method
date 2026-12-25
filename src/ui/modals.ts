@@ -16,10 +16,10 @@ import {
 import {
 	CHAPTER_RULE_KINDS,
 	chapterRuleProblem,
-	proposeChapterRunPlacement,
+	proposeChapterArrangementPlacement,
+	type ChapterArrangementProposal,
 	type ChapterNumbering,
 	type ChapterPlacement,
-	type ChapterRunProposal,
 	type NumberedNote,
 	type MacaronColor,
 	SCENE_POV_MULTIPLE,
@@ -60,7 +60,13 @@ import {
 	PROJECT_LANGUAGES,
 } from '../domain';
 import type { MemberUsage, ProjectSeries } from '../services';
-import { importFiles, type StreamImportKind, type StreamImportPlan } from './explorer-import';
+import {
+	importEntries,
+	isHeldKind,
+	type StreamImportEntry,
+	type StreamImportKind,
+	type StreamImportPlan,
+} from './explorer-import';
 import { FieldSuggest } from './field-suggest';
 import { GalleryField, galleryFieldState, type GalleryFieldState, type GallerySource } from './gallery-field';
 import { submitOnModEnter } from './modal-keys';
@@ -7135,18 +7141,37 @@ const IMPORT_PLACE_AFTER = 'after:';
 /** How many places the list shows before it asks for a few letters: a long book has thousands. */
 const IMPORT_PLACE_ROWS = 200;
 
-/** The kinds of note a selection holds, in the order the dialog counts them. */
+/**
+ * The kinds of note a selection holds, in the order the dialog counts them:
+ * the notes that come as themselves first, then the copies.
+ */
 const IMPORT_COMING_KINDS: readonly Exclude<StreamImportKind, 'record'>[] = [
+	'stream',
+	'unlisted',
 	'picked',
 	'manuscript',
 	'loose',
 ];
 
 /**
+ * Whether a selection holds the stream's own notes and nothing else that
+ * could come: then nothing is brought in, and the dialog moves.
+ */
+function movesOnly(plan: StreamImportPlan): boolean {
+	return plan.entries.length > 0 && plan.entries.every((entry) => entry.kind === 'stream');
+}
+
+/**
  * An import from the file explorer, before it runs: where the notes go in
  * the stream, what the selection holds, and what of it comes. Offered on
  * every folder and note, so it is also where a selection with nothing to
  * bring says so, with its button dimmed, instead of the menu saying nothing.
+ *
+ * A note that lies in the stream's folder already comes as itself: the
+ * stream's own note is moved to the place chosen, and a note the stream
+ * does not list is added where it lies. The dialog counts these apart from
+ * the copies, and a selection of the stream's own notes alone is a move in
+ * its title and on its button.
  *
  * Nothing but the place and the two switches is the author's to change:
  * the project is the current one, shown and not chosen, and the counts are
@@ -7160,6 +7185,9 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 	private placeField: OptionPicker | null = null;
 	private numberingEl: HTMLElement | null = null;
 	private noteEl: HTMLElement | null = null;
+	private readonly moving: boolean;
+	/** The stream's own notes that are being moved, which are no place to move them to. */
+	private readonly moved: ReadonlySet<string>;
 
 	constructor(
 		app: App,
@@ -7168,7 +7196,17 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 		onSubmit: SubmitHandler<StreamImportChoice>,
 		private readonly settle: () => void,
 	) {
-		super(app, t, t('modal.streamImport.title'), onSubmit, 'modal.streamImport.confirm');
+		super(
+			app,
+			t,
+			t(movesOnly(prompt.plan) ? 'modal.streamImport.moveTitle' : 'modal.streamImport.title'),
+			onSubmit,
+			movesOnly(prompt.plan) ? 'modal.streamImport.moveConfirm' : 'modal.streamImport.confirm',
+		);
+		this.moving = movesOnly(prompt.plan);
+		this.moved = new Set(
+			prompt.plan.entries.filter((entry) => entry.kind === 'stream').map((entry) => entry.file.path),
+		);
 		this.modalEl.addClass(
 			'snowflake-method-project-modal',
 			'snowflake-method-compact-form-modal',
@@ -7229,15 +7267,21 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 		this.refreshSubmit();
 	}
 
-	/** Every place the run can go: either end, then after each note of the stream as it reads. */
+	/**
+	 * Every place the run can go: either end, then after each note of the
+	 * stream as it reads. A note that is itself being moved is no place for
+	 * the run, since it goes where the run goes.
+	 */
 	private placeOptions(): PickerOption[] {
 		return [
 			{ value: IMPORT_PLACE_START, label: this.t('modal.streamImport.place.start') },
 			{ value: IMPORT_PLACE_END, label: this.t('modal.streamImport.place.end') },
-			...this.prompt.notes.map((note) => ({
-				value: `${IMPORT_PLACE_AFTER}${note.path}`,
-				label: this.t('modal.streamImport.place.after', { name: note.title }),
-			})),
+			...this.prompt.notes
+				.filter((note) => !this.moved.has(note.path))
+				.map((note) => ({
+					value: `${IMPORT_PLACE_AFTER}${note.path}`,
+					label: this.t('modal.streamImport.place.after', { name: note.title }),
+				})),
 		];
 	}
 
@@ -7249,37 +7293,50 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 		return { atEnd: true };
 	}
 
-	/** The notes that come as the switches stand, in the explorer's order. */
-	private files(): TFile[] {
-		return importFiles(this.prompt.plan, this.records);
+	/** The notes that come as the switches stand, in the explorer's order, each with what it is. */
+	private entries(): StreamImportEntry[] {
+		return importEntries(this.prompt.plan, this.records);
 	}
 
 	/**
 	 * How the count would take the run in, at the place chosen: null with
 	 * numbering off, with nothing to bring, and in a manuscript whose count
-	 * is broken, where no numbers are offered at all.
+	 * is broken, where no numbers are offered at all. Null as well for a run
+	 * that leaves every number as it is: an unnumbered note moved, or a note
+	 * set down where it stood.
 	 */
-	private run(): ChapterRunProposal | null {
+	private run(): ChapterArrangementProposal | null {
 		const numbering = this.prompt.numbering;
-		const files = this.files();
-		if (numbering === null || files.length === 0) return null;
-		return proposeChapterRunPlacement(
+		const entries = this.entries();
+		if (numbering === null || entries.length === 0) return null;
+		const proposal = proposeChapterArrangementPlacement(
 			this.prompt.notes,
 			this.placement(),
-			files.map((file) => file.basename),
+			// The stream's own note keeps what it is; every other note comes
+			// in new to the count, the ones added where they lay among them.
+			entries.map((entry) =>
+				entry.kind === 'stream' ? { held: entry.file.path } : { incoming: entry.file.basename },
+			),
 			numbering,
 		);
+		if (proposal === null || proposal.numbered === 0) return null;
+		const fresh = entries.some((entry) => entry.kind !== 'stream');
+		return fresh || proposal.followers.length > 0 || proposal.moved.length > 0 ? proposal : null;
 	}
 
 	/**
 	 * What the selection holds, counted by what each note is: the notes
 	 * that come first, then what a folder leaves where it is. A lone note
-	 * picked by name is named instead of counted.
+	 * picked by name is named instead of counted, where it comes as a copy:
+	 * a note that comes as itself is told by what becomes of it.
 	 */
 	private buildComing(): void {
 		const t = this.t;
 		const { plan } = this.prompt;
-		const setting = new Setting(this.contentEl).setName(t('modal.streamImport.comes'));
+		// Named for what the dialog does: over the stream's own notes alone nothing comes in.
+		const setting = new Setting(this.contentEl).setName(
+			t(this.moving ? 'modal.streamImport.moveComes' : 'modal.streamImport.comes'),
+		);
 		const list = setting.controlEl.createDiv({ cls: 'snowflake-method-stream-import-comes' });
 		const row = (label: string, count: string, left = false): void => {
 			const el = list.createDiv({
@@ -7324,7 +7381,10 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 	/** Everything a choice changes: the numbering switch and what it would do, the closing line, the button. */
 	private drawOutcome(): void {
 		const t = this.t;
-		const count = this.files().length;
+		const entries = this.entries();
+		const count = entries.length;
+		const copies = entries.filter((entry) => !isHeldKind(entry.kind)).length;
+		const joins = entries.filter((entry) => entry.kind === 'unlisted').length;
 		const numbering = this.numberingEl;
 		if (numbering !== null) {
 			numbering.empty();
@@ -7337,45 +7397,56 @@ class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
 					detail?.toggleClass('is-off', !value);
 				});
 				const taken =
-					count === 1
+					run.numbered === 1
 						? t('modal.streamImport.renumber.takesOne', { first: run.first })
 						: t('modal.streamImport.renumber.takes', { first: run.first, last: run.last });
 				// The numbers the run takes, and after them how many notes
-				// move up: one line, joined the way its language joins two
-				// sentences, which is not always with a space.
+				// move with it: one line, joined the way its language joins
+				// two sentences, which is not always with a space. New notes
+				// alone push the later ones up. A note moved among them may
+				// send its neighbours either way, so those are only counted.
+				const others = this.moved.size > 0 ? 'others' : 'moves';
 				detail = numbering.createDiv({
 					cls: 'snowflake-method-stream-import-option-detail',
 					text:
 						run.followers.length === 0
 							? taken
-							: counted(t, 'modal.streamImport.renumber.moves', run.followers.length, { taken }),
+							: counted(t, `modal.streamImport.renumber.${others}`, run.followers.length, { taken }),
 				});
 				// Said only while the switch stands on: with it off no name
 				// changes, and the line would read as a promise.
 				detail.toggleClass('is-off', !this.renumber);
 			}
 		}
-		this.noteEl?.setText(
-			count === 0
-				? t('modal.streamImport.nothing')
-				: counted(t, 'modal.streamImport.keeps', count),
-		);
+		// Only a copy leaves an original behind. A note taken into the stream
+		// as itself leaves none, and cannot be taken out again either. A note
+		// the stream had already can be set down somewhere else, so a move
+		// alone is said nothing of.
+		let note = '';
+		if (count === 0) note = t('modal.streamImport.nothing');
+		else if (copies > 0) note = counted(t, 'modal.streamImport.keeps', copies);
+		else if (joins > 0) note = counted(t, 'modal.streamImport.joins', joins);
+		this.noteEl?.setText(note);
+		this.noteEl?.toggleClass('is-empty', note.length === 0);
 		this.refreshSubmit();
 	}
 
 	protected submitLabel(): string {
-		const count = this.files().length;
-		return count === 0
-			? this.t('modal.streamImport.confirm')
-			: counted(this.t, 'modal.streamImport.submit', count);
+		const count = this.entries().length;
+		if (count === 0) return this.t('modal.streamImport.confirm');
+		return counted(
+			this.t,
+			this.moving ? 'modal.streamImport.moveSubmit' : 'modal.streamImport.submit',
+			count,
+		);
 	}
 
 	protected canSubmit(): boolean {
-		return this.files().length > 0;
+		return this.entries().length > 0;
 	}
 
 	protected collectValue(): StreamImportChoice | null {
-		if (this.files().length === 0) return null;
+		if (this.entries().length === 0) return null;
 		return {
 			placement: this.placement(),
 			records: this.records,

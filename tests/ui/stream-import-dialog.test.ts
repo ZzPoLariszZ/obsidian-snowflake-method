@@ -530,3 +530,158 @@ describe('the import dialog’s numbering switch', () => {
 		expect(await answer).toBeNull();
 	});
 });
+
+describe('the import dialog over notes that lie in the stream’s folder', () => {
+	const [DAWN, NOON, DUSK] = STREAM.map((note) => note.path) as [string, string, string];
+	const STRAY = 'Novel/50_Manuscript/Stray.md';
+	const detail = (): string => text('snowflake-method-stream-import-option-detail');
+	const offered = (): boolean =>
+		dialog().contentEl.querySelector('.snowflake-method-stream-import-option')?.classList.contains('is-empty') === false;
+	/** The closing line, and whether it takes any room. */
+	const closing = (): { said: string; shown: boolean } => {
+		const el = dialog().contentEl.querySelector('.snowflake-method-stream-import-note');
+		return { said: el?.textContent ?? '', shown: el?.classList.contains('is-empty') === false };
+	};
+
+	it('is a move in its title and on its button over the stream’s own notes alone, with nothing said of originals', async () => {
+		const answer = asking({ plan: planOf([['stream', DUSK]]) });
+		expect(dialog().titleEl.textContent).toBe('modal.streamImport.moveTitle');
+		// The field that counts the notes is named for a move as well.
+		expect(fieldNames()).toEqual([
+			'modal.streamImport.project',
+			'modal.streamImport.place',
+			'modal.streamImport.moveComes',
+		]);
+		// What becomes of the note is said in its row: it is not named as a copy would be.
+		expect(coming()).toEqual(['modal.streamImport.comes.stream | modal.streamImport.count.notesOne {"count":1}']);
+		expect(button('mod-cta').textContent).toBe('modal.streamImport.moveSubmitOne {"count":1}');
+		// Nothing is copied, so no original stays behind and nothing is beyond taking back.
+		expect(closing()).toEqual({ said: '', shown: false });
+		button('mod-cta').click();
+		expect(await answer).toEqual({ placement: { atEnd: true }, records: false, renumber: false });
+
+		const two = asking({ plan: planOf([['stream', DAWN], ['stream', DUSK]], { skipped: 1 }) });
+		expect(dialog().titleEl.textContent).toBe('modal.streamImport.moveTitle');
+		expect(button('mod-cta').textContent).toBe('modal.streamImport.moveSubmit {"count":2}');
+		cancel();
+		expect(await two).toBeNull();
+	});
+
+	it('leaves the notes being moved out of the places to move them to', async () => {
+		const answer = asking({ plan: planOf([['stream', NOON]]) });
+		expect(placeRows().map((row) => row.value)).toEqual(['start', 'end', `after:${DAWN}`, `after:${DUSK}`]);
+		cancel();
+		expect(await answer).toBeNull();
+	});
+
+	it('counts the notes that come as themselves apart from the copies, and says of the copies alone that the originals stay', async () => {
+		const answer = asking({
+			plan: planOf([
+				['stream', DAWN],
+				['unlisted', STRAY],
+				['picked', 'Inbox/One.md'],
+				['loose', 'Inbox/Sub/Idea.md'],
+			]),
+		});
+		// Something is brought in, so it is an import that moves a note along the way.
+		expect(dialog().titleEl.textContent).toBe('modal.streamImport.title');
+		expect(fieldNames()[2]).toBe('modal.streamImport.comes');
+		expect(coming()).toEqual([
+			'modal.streamImport.comes.stream | modal.streamImport.count.notesOne {"count":1}',
+			'modal.streamImport.comes.unlisted | modal.streamImport.count.notesOne {"count":1}',
+			'modal.streamImport.comes.picked | modal.streamImport.count.notesOne {"count":1}',
+			'modal.streamImport.comes.loose | modal.streamImport.count.notesOne {"count":1}',
+		]);
+		expect(button('mod-cta').textContent).toBe('modal.streamImport.submit {"count":4}');
+		expect(closing()).toEqual({ said: 'modal.streamImport.keeps {"count":2}', shown: true });
+		// The note moved is still no place for the run.
+		expect(placeRows().map((row) => row.value)).toEqual(['start', 'end', `after:${NOON}`, `after:${DUSK}`]);
+		cancel();
+		expect(await answer).toBeNull();
+	});
+
+	it('says of a note taken in as itself that it cannot be taken out again, and keeps it an import', async () => {
+		const answer = asking({ plan: planOf([['unlisted', STRAY]]) });
+		expect(dialog().titleEl.textContent).toBe('modal.streamImport.title');
+		expect(coming()).toEqual(['modal.streamImport.comes.unlisted | modal.streamImport.count.notesOne {"count":1}']);
+		expect(button('mod-cta').textContent).toBe('modal.streamImport.submitOne {"count":1}');
+		expect(closing()).toEqual({ said: 'modal.streamImport.joinsOne {"count":1}', shown: true });
+		// Every note of the stream is a place for it: it is none of them yet.
+		expect(placeRows()).toHaveLength(2 + STREAM.length);
+		cancel();
+		expect(await answer).toBeNull();
+
+		const withMove = asking({ plan: planOf([['unlisted', STRAY], ['unlisted', 'Novel/50_Manuscript/Vol/Lost.md'], ['stream', DUSK]]) });
+		expect(closing()).toEqual({ said: 'modal.streamImport.joins {"count":2}', shown: true });
+		cancel();
+		expect(await withMove).toBeNull();
+	});
+
+	it('offers the numbers only where the move changes one, and counts the neighbours without saying which way they go', async () => {
+		const answer = asking({ numbering: english(), plan: planOf([['stream', DUSK]]) });
+		// At the end the third chapter stands where it stood: no name changes, so there is nothing to offer.
+		expect(offered()).toBe(false);
+		expect(ticks()).toEqual([]);
+		choosePlace(`after:${DAWN}`);
+		// There it is the second chapter, and the old second is the third.
+		expect(offered()).toBe(true);
+		expect(tick('modal.streamImport.renumber').on).toBe(true);
+		expect(detail()).toBe(
+			'modal.streamImport.renumber.othersOne {"count":1,"taken":"modal.streamImport.renumber.takesOne {\\"first\\":\\"Chapter 2\\"}"}',
+		);
+		choosePlace('start');
+		expect(detail()).toBe(
+			'modal.streamImport.renumber.others {"count":2,"taken":"modal.streamImport.renumber.takesOne {\\"first\\":\\"Chapter 1\\"}"}',
+		);
+		button('mod-cta').click();
+		expect(await answer).toEqual({ placement: { atStart: true }, records: false, renumber: true });
+
+		// Left where it stood, it is asked to renumber nothing, the switch standing on unseen.
+		const still = asking({ numbering: english(), plan: planOf([['stream', DUSK]]) });
+		button('mod-cta').click();
+		expect(await still).toEqual({ placement: { atEnd: true }, records: false, renumber: false });
+	});
+
+	it('offers no numbers for a note that carries none, wherever it goes', async () => {
+		const interlude = { path: 'Novel/50_Manuscript/Interlude.md', title: 'Interlude' };
+		const answer = asking({
+			numbering: english(),
+			notes: [...STREAM, interlude],
+			plan: planOf([['stream', interlude.path]]),
+		});
+		for (const place of ['start', `after:${DAWN}`, 'end']) {
+			choosePlace(place);
+			expect(offered(), place).toBe(false);
+		}
+		button('mod-cta').click();
+		expect((await answer)?.renumber).toBe(false);
+	});
+
+	it('numbers a moved note and a new one as one run, and a note taken in like a new one', async () => {
+		const answer = asking({
+			numbering: english(),
+			plan: planOf([
+				['loose', 'Inbox/Storm.md'],
+				['stream', DUSK],
+			]),
+		});
+		choosePlace(`after:${DAWN}`);
+		// The new note is the second and the moved one stays the third: only the old second goes on.
+		expect(detail()).toBe(
+			'modal.streamImport.renumber.othersOne {"count":1,"taken":"modal.streamImport.renumber.takes {\\"first\\":\\"Chapter 2\\",\\"last\\":\\"Chapter 3\\"}"}',
+		);
+		cancel();
+		expect(await answer).toBeNull();
+
+		const taken = asking({ numbering: english(), plan: planOf([['unlisted', STRAY]]) });
+		expect(offered()).toBe(true);
+		expect(detail()).toBe('modal.streamImport.renumber.takesOne {"first":"Chapter 4"}');
+		choosePlace(`after:${DAWN}`);
+		// With no note of the stream moved, the notes after it move up, as after any new note.
+		expect(detail()).toBe(
+			'modal.streamImport.renumber.moves {"count":2,"taken":"modal.streamImport.renumber.takesOne {\\"first\\":\\"Chapter 2\\"}"}',
+		);
+		button('mod-cta').click();
+		expect(await taken).toEqual({ placement: { after: DAWN }, records: false, renumber: true });
+	});
+});

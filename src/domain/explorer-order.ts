@@ -178,12 +178,12 @@ export function moveToIndex(
 	return next;
 }
 
-/** Where a new entry stands in its folder: beside another entry of it, or ahead of them all. */
-export type OrderPlace = { beside: string; side: 'before' | 'after' } | { first: true };
+/** Where an entry stands in its folder: beside another entry of it, ahead of them all, or after them all. */
+export type OrderPlace = { beside: string; side: 'before' | 'after' } | { first: true } | { last: true };
 
 /**
  * The record with a new entry written into its folder's list at the place
- * it was made for: beside the entry at `place.beside`, or first. Only a
+ * it was made for: beside the entry at `place.beside`, first, or last. Only a
  * folder the author arranged has a list to write into, so anywhere else the
  * record comes back as it is and the entry falls where Obsidian or the
  * manuscript puts it. The same goes for a neighbour in another folder, a
@@ -201,12 +201,37 @@ export function placeInOrders(
 		return orders;
 	}
 	if ('first' in place) return { ...orders, [key]: [name, ...list] };
+	if ('last' in place) return { ...orders, [key]: [...list, name] };
 	if (parentKeyOf(place.beside) !== key) return orders;
 	const at = list.indexOf(nameOfPath(place.beside));
 	if (at === -1) return orders;
 	const next = [...list];
 	next.splice(at + (place.side === 'after' ? 1 : 0), 0, name);
 	return { ...orders, [key]: next };
+}
+
+/**
+ * The record with an entry set down again in its folder's list: the place
+ * `placeInOrders` gives a new entry, for one the list may name already,
+ * whose name is taken from where it stood first. A note moved in the
+ * manuscript is shown where it went, in a folder the author arranged by
+ * hand. Wherever `placeInOrders` would leave the record alone, so does
+ * this, and the entry keeps the place the author gave it.
+ */
+export function moveInOrders(
+	orders: ExplorerOrders,
+	path: string,
+	place: OrderPlace,
+): ExplorerOrders {
+	const key = parentKeyOf(path);
+	const list = orders[key];
+	const name = nameOfPath(path);
+	if (list === undefined || !list.includes(name)) return placeInOrders(orders, path, place);
+	const rest = list.filter((entry) => entry !== name);
+	const placed = placeInOrders({ ...orders, [key]: rest }, path, place);
+	const next = placed[key];
+	if (next === undefined || !next.includes(name) || sameList(next, list)) return orders;
+	return placed;
 }
 
 /** The record with a folder's whole list written as it is shown. */

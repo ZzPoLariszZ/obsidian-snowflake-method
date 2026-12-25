@@ -3769,12 +3769,18 @@ body.snowflake-method-hide-scrollbars .snowflake-method-prose-box {
 }
 
 /* The closing line: what an import leaves where it was and that it cannot
-   be taken back, or that there is nothing to bring. */
+   be taken back, or that there is nothing to bring. A selection of the
+   stream's own notes alone is a move, which leaves nothing behind and can
+   be made again, so it has no such line and the line takes no room. */
 .snowflake-method-stream-import-note {
 	margin: 0;
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 	line-height: 1.4;
+}
+
+.snowflake-method-stream-import-note.is-empty {
+	display: none;
 }
 
 /* Writable one-liners and dropdowns share the form's full width; a color

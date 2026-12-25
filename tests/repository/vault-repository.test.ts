@@ -106,6 +106,81 @@ describe("VaultRepository", () => {
     expect(record.body).toContain("# One-Sentence Summary");
   });
 
+  describe("taking a note in where it lies", () => {
+    const STRAY = "Projects/Novel/50_Manuscript/Stray.md";
+    const STAMP = {
+      "snowflake-document": "draft",
+      "snowflake-project-id": "project-1",
+      "snowflake-manuscript-sequence": 2048,
+    };
+
+    it("writes the stamp among the note's own properties and leaves its words as they are", async () => {
+      await fakeVault.seedFile(STRAY, '---\n{"tags":["draft-two"],"aliases":["The stray"]}\n---\n# Stray\n\nIts own words.\n');
+      const adopted: [string, string][] = [];
+      const bodies: string[] = [];
+      const created: string[] = [];
+      repository.onManagedFileAdopted = (path, content) => {
+        adopted.push([path, content]);
+      };
+      repository.onBodyWrite = (path) => {
+        bodies.push(path);
+      };
+      repository.onManagedFileCreated = (path) => {
+        created.push(path);
+      };
+
+      await repository.adoptManagedFile(STRAY, STAMP);
+
+      const record = await repository.readManaged(STRAY);
+      expect(record.frontmatter).toEqual({
+        tags: ["draft-two"],
+        aliases: ["The stray"],
+        ...STAMP,
+        "snowflake-schema": SCHEMA_VERSION,
+      });
+      expect(record.body).toBe("# Stray\n\nIts own words.\n");
+      // Told once, with the note as it stands. Nothing was made and no words were written.
+      expect(adopted).toEqual([[STRAY, fakeVault.contents.get(STRAY)]]);
+      expect(parseMarkdownFrontmatter(adopted[0]?.[1] ?? "").frontmatter["snowflake-document"]).toBe("draft");
+      expect(bodies).toEqual([]);
+      expect(created).toEqual([]);
+    });
+
+    it("gives a note that has no properties at all its first ones", async () => {
+      await fakeVault.seedFile(STRAY, "Only words.\n");
+      await repository.adoptManagedFile(STRAY, STAMP);
+      const record = await repository.readManaged(STRAY);
+      expect(record.frontmatter).toEqual({ ...STAMP, "snowflake-schema": SCHEMA_VERSION });
+      expect(record.body).toBe("Only words.\n");
+    });
+
+    it("refuses a note that already belongs to a project, with nothing written and nobody told", async () => {
+      const other = '---\n{"snowflake-document":"scene","snowflake-project-id":"project-2","snowflake-schema":1}\n---\nA card.\n';
+      await fakeVault.seedFile(STRAY, other);
+      const adopted: string[] = [];
+      repository.onManagedFileAdopted = (path) => {
+        adopted.push(path);
+      };
+
+      const refused = repository.adoptManagedFile(STRAY, STAMP);
+      await expect(refused).rejects.toBeInstanceOf(InvalidManagedDocumentError);
+      await expect(refused).rejects.toMatchObject({ path: STRAY });
+      expect(fakeVault.contents.get(STRAY)).toBe(other);
+      expect(adopted).toEqual([]);
+
+      // The project's own stamp is no better: a note of this stream is moved, never taken in again.
+      const own = '---\n{"snowflake-document":"draft","snowflake-project-id":"project-1"}\n---\nA chapter.\n';
+      fakeVault.write(STRAY, own);
+      await expect(repository.adoptManagedFile(STRAY, STAMP)).rejects.toBeInstanceOf(InvalidManagedDocumentError);
+      expect(fakeVault.contents.get(STRAY)).toBe(own);
+    });
+
+    it("refuses a note that is not there", async () => {
+      await expect(repository.adoptManagedFile(STRAY, STAMP)).rejects.toBeInstanceOf(ManagedFileNotFoundError);
+      expect(fakeVault.contents.has(STRAY)).toBe(false);
+    });
+  });
+
   it("tells a managed note's observers once, with the note as it stands", async () => {
     const created: [string, string, boolean][] = [];
     const bodies: [string, string, string, boolean][] = [];

@@ -46,6 +46,7 @@ import {
 	DEFINITION_FILE_IDS,
 	DIALOGUE_STYLE_TOKENS,
 	deleteFromOrders,
+	moveInOrders,
 	placeInOrders,
 	renameInOrders,
 	parseWikiLink,
@@ -90,9 +91,10 @@ import {
 	parseSensitiveWords,
 	parseStopwords,
 	primaryManagedSectionForStep,
+	proposeChapterArrangementPlacement,
 	proposeChapterPlacement,
-	proposeChapterRunPlacement,
 	proposeChapterRemovalAmong,
+	type PlacedRunItem,
 	rememberFontFamily,
 	sanitizeChapterNumberRules,
 	sanitizeContentWidth,
@@ -256,7 +258,9 @@ import {
 	type CanvasExportPlan,
 	type ManuscriptExportPlan,
 	type ManuscriptExportScope,
+	type ImportSource,
 	type SegmentRenameOutcome,
+	type SegmentRunItem,
 	retitledDraft,
 	ArchiveFolderIsProjectError,
 	DuplicateNameError,
@@ -354,11 +358,11 @@ import {
 } from './ui/file-explorer';
 import {
 	explorerOrder,
-	importFiles,
+	importEntries,
+	isHeldKind,
 	offersStreamImport,
 	planStreamImport,
 	type StreamImportDeps,
-	type StreamImportPlan,
 } from './ui/explorer-import';
 import {
 	DEFAULT_SETTINGS,
@@ -1723,6 +1727,13 @@ export default class SnowflakeMethodPlugin
 		this.projects.repository.onManagedFileCreated = (path, content, userInput) => {
 			this.history.noteCreated(path, content, userInput);
 		};
+		// A note taken into a project where it lay arrives with its words, as
+		// one copied in does, and none of them were typed here: the history
+		// says it came, and the sessions read it afresh and credit nothing.
+		this.projects.repository.onManagedFileAdopted = (path, content) => {
+			this.sessions.noteAdopted(path);
+			this.history.noteCreated(path, content, false);
+		};
 		this.projects.tasks.onEvent = (project, event) => {
 			this.history.taskEvent(project, event);
 		};
@@ -1741,9 +1752,10 @@ export default class SnowflakeMethodPlugin
 		};
 		// A note made beside another, or ahead of them all, is written into
 		// the order the author dragged that folder into, where there is one:
-		// left out, its name would fall after every row they placed.
-		this.projects.manuscript.onSegmentPlaced = (path, place) => {
-			const orders = placeInOrders(this.settings.explorerOrders, path, place);
+		// left out, its name would fall after every row they placed. A note
+		// that stood in the folder already is taken from where it stood.
+		this.projects.manuscript.onSegmentPlaced = (path, place, standing) => {
+			const orders = (standing ? moveInOrders : placeInOrders)(this.settings.explorerOrders, path, place);
 			if (orders === this.settings.explorerOrders) return;
 			this.settings.explorerOrders = orders;
 			this.armSettingsSave();
@@ -13254,11 +13266,14 @@ export default class SnowflakeMethodPlugin
 	/**
 	 * The explorer's way into the stream: the Markdown and plain-text notes
 	 * among the entries under the pointer, folders opened all the way down,
-	 * copied into the current project's manuscript at a place of the
-	 * author's choosing. Offered on every folder and every note while a
-	 * project is current and can be written, so the item is never missing
-	 * where one would look for it: what the selection holds for the stream,
-	 * nothing included, is the dialog's to say.
+	 * brought into the current project's manuscript at a place of the
+	 * author's choosing. A note from elsewhere is copied. A note that lies
+	 * in the manuscript folder already comes as itself, so it is never
+	 * doubled: the stream's own note is moved to the place, and one the
+	 * stream does not list is added where it lies. Offered on every folder
+	 * and every note while a project is current and can be written, so the
+	 * item is never missing where one would look for it: what the selection
+	 * holds for the stream, nothing included, is the dialog's to say.
 	 */
 	private addStreamImportItem(
 		menu: Menu,
@@ -13271,18 +13286,18 @@ export default class SnowflakeMethodPlugin
 		// dialog and the notice after it do, whichever project the entry is in.
 		const t: Translate = (key, vars) => this.translateForProject(target.locale, key, vars);
 		head(t);
+		// Over the stream's own notes alone nothing is brought in, and the
+		// item says what it does there.
+		const moving = this.picksStreamNotesAlone(files, target);
 		menu.addItem((item) =>
 			item
 				.setSection(EXPLORER_MENU_SECTION)
-				.setTitle(t('manuscript.menu.importToStream'))
-				.setIcon('file-input')
+				.setTitle(t(moving ? 'manuscript.menu.moveInStream' : 'manuscript.menu.importToStream'))
+				.setIcon(moving ? 'corner-down-right' : 'file-input')
 				.onClick(() => {
 					// The plan is drawn up when the item is chosen, from the vault
 					// as it stands then.
-					void this.importIntoStream(
-						target.projectFile,
-						planStreamImport(files, this.streamImportDeps(target)),
-					).catch((error: unknown) => {
+					void this.importIntoStream(target.projectFile, files).catch((error: unknown) => {
 						this.showError(error);
 					});
 				}),
@@ -13290,15 +13305,40 @@ export default class SnowflakeMethodPlugin
 	}
 
 	/**
-	 * What telling a selection's notes apart rests on: the explorer's own
-	 * order, the stream the notes land in, every project's manuscript
-	 * folder, and the stamp a project puts on the notes it keeps.
+	 * Whether the entries under the pointer are notes of the project's
+	 * stream and nothing else, going by the stamp the index holds for each.
+	 * It words the menu's item and no more: the dialog reads the stream
+	 * itself, and says what each note comes as.
 	 */
-	private streamImportDeps(target: ProjectRef): StreamImportDeps {
+	private picksStreamNotesAlone(files: readonly TAbstractFile[], target: ProjectRef): boolean {
+		const inFolder = this.projects.manuscript.inManuscriptFolderOf(target);
+		return (
+			files.length > 0 &&
+			files.every((file) => {
+				if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'md') return false;
+				if (!inFolder(file.path)) return false;
+				const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+				return (
+					frontmatter !== undefined &&
+					projectIdOf(frontmatter) === target.id &&
+					documentTypeOf(frontmatter) === 'draft'
+				);
+			})
+		);
+	}
+
+	/**
+	 * What telling a selection's notes apart rests on: the explorer's own
+	 * order, the notes the stream lists as it reads now, the folder it
+	 * keeps them in, every project's manuscript folder, and the stamp a
+	 * project puts on the notes it keeps.
+	 */
+	private streamImportDeps(target: ProjectRef, listed: ReadonlySet<string>): StreamImportDeps {
 		return {
 			children: explorerOrder(this.app),
 			root: () => this.app.vault.getRoot(),
-			inStream: this.projects.manuscript.inManuscriptFolderOf(target),
+			inStream: (path) => listed.has(path),
+			inStreamFolder: this.projects.manuscript.inManuscriptFolderOf(target),
 			// Prose wherever it stands under a project's manuscript folder: a
 			// chapter, whatever it is stamped, and a template is not one.
 			inManuscript: (path) =>
@@ -13319,58 +13359,100 @@ export default class SnowflakeMethodPlugin
 	}
 
 	/**
-	 * Copies a selection's notes into the project's manuscript where the
-	 * author says, once they have agreed to an import that cannot be taken
-	 * back: what comes, where it goes and whether the chapter count takes
-	 * it in are the dialog's three answers. The open streams are told, and
-	 * a notice says what landed and what was left where it was. An import
-	 * that stops partway says what landed before it did, and the streams
-	 * are told all the same.
+	 * Brings a selection's notes into the project's manuscript where the
+	 * author says, once they have agreed: what comes, where it goes and
+	 * whether the chapter count takes it in are the dialog's three answers.
+	 * A note from elsewhere is copied, which cannot be taken back. A note
+	 * lying in the manuscript folder comes as itself: the stream's own is
+	 * moved, and one the stream does not list is added where it lies.
+	 *
+	 * The open streams are told, and a notice says what landed and what was
+	 * left where it was, the notes moved apart from the notes brought in.
+	 * An import that stops partway says what landed before it did, and the
+	 * streams are told all the same.
 	 */
-	async importIntoStream(projectPath: string, plan: StreamImportPlan): Promise<void> {
+	async importIntoStream(projectPath: string, picked: readonly TAbstractFile[]): Promise<void> {
 		const project = await this.projects.loadProject(projectPath);
 		const t = (key: string, vars?: Record<string, string | number>): string =>
 			this.translateForProject(project.locale, key, vars);
 		if (project.readOnly) throw new Error(t('errors.readOnly'));
 		const manuscript = this.projects.manuscript;
 		const numbering = this.chapterNumbering();
+		// The stream as it reads now: the places the dialog offers, and what
+		// tells its own notes from every other note in its folder.
+		const listed = await manuscript.listSegmentsFromFiles(project);
+		const plan = planStreamImport(
+			picked,
+			this.streamImportDeps(project, new Set(listed.map((note) => note.path))),
+		);
 		const choice = await promptForStreamImport(this.app, t, {
 			project: project.title,
-			notes: await manuscript.listSegmentsFromFiles(project),
+			notes: listed,
 			plan,
 			numbering,
 		});
 		if (choice === null) return;
-		const files = importFiles(plan, choice.records);
+		const entries = importEntries(plan, choice.records);
 		const placement = normalizedPlacement(choice.placement);
 		const landed: string[] = [];
+		/** How many of the run's notes are the stream's own: they land first, and all or none. */
+		let moves = 0;
 		let renumbered: SegmentRenameOutcome = { renamed: [], skipped: [] };
 		try {
 			// Read first, so the count is taken over what can still come: a note
 			// gone since the menu opened is passed over, and leaves no hole.
-			const drafts = await manuscript.readImportDrafts(files.map((file) => file.path));
+			const run = await manuscript.readImportRun(
+				project,
+				entries.map(
+					(entry): ImportSource =>
+						isHeldKind(entry.kind) ? { held: entry.file.path } : { copy: entry.file.path },
+				),
+			);
 			// The manuscript as it reads now, which is what the numbers go by.
 			const notes = await manuscript.listSegmentsFromFiles(project);
-			const incoming = drafts.map((draft) => draft.title);
-			const runOf = (count: number): ReturnType<typeof proposeChapterRunPlacement> =>
-				choice.renumber && numbering !== null
-					? proposeChapterRunPlacement(notes, placement, incoming.slice(0, count), numbering)
-					: null;
-			const run = runOf(drafts.length);
+			moves = run.filter((item) => 'move' in item).length;
+			const fresh = run.length - moves;
+			// The count with the stream's own notes set down and the first
+			// `made` of the others among them, which is where a run that stops
+			// partway leaves it.
+			const arranged = (made: number): ReturnType<typeof proposeChapterArrangementPlacement> => {
+				if (!choice.renumber || numbering === null) return null;
+				let taken = 0;
+				const among = run.flatMap((item): PlacedRunItem[] => {
+					if ('move' in item) return [{ held: item.move }];
+					if (taken >= made) return [];
+					taken += 1;
+					return [{ incoming: 'draft' in item ? item.draft.title : item.title }];
+				});
+				return proposeChapterArrangementPlacement(notes, placement, among, numbering);
+			};
+			const whole = arranged(fresh);
+			// Under the number it takes, where the count takes the run in: a
+			// heading that named the note follows its new name. The stream's
+			// own note is named by the renames below, like its neighbours.
+			const items = run.map((item, index): SegmentRunItem => {
+				const title = whole?.titles[index];
+				if (title === undefined || 'move' in item) return item;
+				return 'draft' in item
+					? { draft: retitledDraft(item.draft, title) }
+					: { join: item.join, title };
+			});
 			const made = await this.placeImport(t, () =>
-				manuscript.insertSegmentsAt(
+				manuscript.setRunDownAt(
 					project,
-					// Under the number it takes, where the count takes the run in:
-					// a heading that named the note follows its new name.
-					drafts.map((draft, index) => retitledDraft(draft, run?.titles[index] ?? draft.title)),
+					items,
 					placement,
 					(count) => {
-						const settled = count === drafts.length ? run : runOf(count);
-						return settled === null ? [] : followerRenames(settled);
+						const settled = count === fresh ? whole : arranged(count);
+						if (settled === null) return [];
+						return [
+							...followerRenames(settled),
+							...followerRenames({ followers: settled.moved, paths: settled.paths }),
+						];
 					},
 					{
 						userInput: false,
-						onCreated: (path) => {
+						onLanded: (path) => {
 							landed.push(path);
 						},
 					},
@@ -13379,8 +13461,14 @@ export default class SnowflakeMethodPlugin
 			renumbered = made.renumbered;
 		} catch (error) {
 			// What landed before the stop is in the manuscript to stay, and is said so.
-			if (landed.length > 0) {
-				new Notice(counted(t, 'messages.streamImportStopped', landed.length, { project: project.title }));
+			const shifted = Math.min(moves, landed.length);
+			if (shifted > 0) {
+				new Notice(counted(t, 'messages.streamMoved', shifted, { project: project.title }));
+			}
+			if (landed.length > shifted) {
+				new Notice(
+					counted(t, 'messages.streamImportStopped', landed.length - shifted, { project: project.title }),
+				);
 			}
 			throw error;
 		} finally {
@@ -13394,13 +13482,27 @@ export default class SnowflakeMethodPlugin
 		// A note gone since the menu opened was passed over, and is left behind
 		// like the rest: the records not asked for, and what no import takes.
 		const left =
-			plan.skipped + plan.inStream + (plan.entries.length - files.length) + (files.length - landed.length);
-		new Notice(
-			counted(t, left > 0 ? 'messages.streamImportedSkipped' : 'messages.streamImported', landed.length, {
-				project: project.title,
-				skipped: left,
-			}),
-		);
+			plan.skipped + plan.inStream + (plan.entries.length - entries.length) + (entries.length - landed.length);
+		const shifted = Math.min(moves, landed.length);
+		const brought = landed.length - shifted;
+		// What was left behind is said once: with the notes brought in where
+		// there are any, and with the notes moved where there are none.
+		if (shifted > 0) {
+			new Notice(
+				counted(t, brought === 0 && left > 0 ? 'messages.streamMovedSkipped' : 'messages.streamMoved', shifted, {
+					project: project.title,
+					skipped: left,
+				}),
+			);
+		}
+		if (brought > 0) {
+			new Notice(
+				counted(t, left > 0 ? 'messages.streamImportedSkipped' : 'messages.streamImported', brought, {
+					project: project.title,
+					skipped: left,
+				}),
+			);
+		}
 		this.noticeRenumbered(renumbered, t);
 	}
 

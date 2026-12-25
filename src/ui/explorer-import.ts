@@ -2,9 +2,11 @@
  * What a right-click in the file explorer offers to bring into the current
  * project's manuscript stream: the Markdown and plain-text notes among the
  * entries under the pointer, in the order the explorer shows them, folders opened all the
- * way down, each told apart by what it is. Nothing here writes. The
- * manuscript service sets down what this gathers, and the dialog says what
- * the selection held and lets the author choose what comes.
+ * way down, each told apart by what it is. A note from elsewhere comes as a
+ * copy. A note that lies in the stream's own folder already comes as
+ * itself, and is never doubled. Nothing here writes. The manuscript service
+ * sets down what this gathers, and the dialog says what the selection held
+ * and lets the author choose what comes.
  */
 
 import { TFile, TFolder, type App, type TAbstractFile } from 'obsidian';
@@ -15,12 +17,23 @@ import { isExplorerView } from './file-explorer-shapes';
 
 /**
  * What a note of the selection is to an import, which settles whether it
- * comes. A note the author picked by name always comes, whatever it is: the
- * pick is the say-so. Below a picked folder a manuscript note of another
- * project and a note of no project come too, and a note some project keeps
- * as one of its records comes only when the author asks for those.
+ * comes and how. A note the author picked by name always comes, whatever it
+ * is: the pick is the say-so. Below a picked folder a manuscript note of
+ * another project and a note of no project come too, and a note some project
+ * keeps as one of its records comes only when the author asks for those.
+ * All of these come as copies.
+ *
+ * Two kinds are the note itself. `stream` is a note the stream lists,
+ * picked by name: it is moved to the place chosen. `unlisted` is a Markdown
+ * note of no project lying in the stream's folder, where the stream does
+ * not list it: it is taken in where it lies, picked by name or not.
  */
-export type StreamImportKind = 'picked' | 'manuscript' | 'loose' | 'record';
+export type StreamImportKind = 'picked' | 'manuscript' | 'loose' | 'record' | 'stream' | 'unlisted';
+
+/** The kinds that come as the note itself, and leave no second note behind. */
+export function isHeldKind(kind: StreamImportKind): kind is 'stream' | 'unlisted' {
+	return kind === 'stream' || kind === 'unlisted';
+}
 
 export interface StreamImportEntry {
 	file: TFile;
@@ -33,7 +46,7 @@ export interface StreamImportPlan {
 	entries: StreamImportEntry[];
 	/** Files that are neither Markdown nor plain text, or that no note can be named after. */
 	skipped: number;
-	/** Notes below a picked folder that the stream already holds, which a folder never doubles. */
+	/** Notes below a picked folder that the stream already holds, which a folder leaves where they read. */
 	inStream: number;
 }
 
@@ -42,8 +55,10 @@ export interface StreamImportDeps {
 	children(folder: TFolder): TAbstractFile[];
 	/** The Vault's root, where a walk over the selection begins. */
 	root(): TFolder;
-	/** Whether a note already stands in the stream. */
+	/** Whether the stream the notes land in lists the note at this path. */
 	inStream(path: string): boolean;
+	/** Whether a path lies in the folder that stream is read from, listed there or not. */
+	inStreamFolder(path: string): boolean;
 	/** Whether a note stands in the manuscript folder of any project: prose, whatever it is stamped. */
 	inManuscript(path: string): boolean;
 	/** Whether a note is one a project keeps: a sheet, a card, a template, its metadata note. */
@@ -55,6 +70,11 @@ const NOTE_EXTENSIONS = new Set(['md', 'txt']);
 
 function isNote(file: TFile): boolean {
 	return NOTE_EXTENSIONS.has(file.extension.toLowerCase());
+}
+
+/** The stream holds Markdown alone, so only a Markdown note can be taken in as itself. */
+function isMarkdown(file: TFile): boolean {
+	return file.extension.toLowerCase() === 'md';
 }
 
 /** Whether a note can be named after the file: a name of dots alone cannot. */
@@ -121,8 +141,20 @@ export function planStreamImport(
 	const plan: StreamImportPlan = { entries: [], skipped: 0, inStream: 0 };
 	walkSelection(selection, deps, (file, picked) => {
 		if (!isNote(file) || !nameable(file)) plan.skipped += 1;
-		else if (picked) plan.entries.push({ file, kind: 'picked' });
-		else if (deps.inStream(file.path)) plan.inStream += 1;
+		// The stream's own note is the same note wherever it is set down:
+		// picked by name it moves, and a folder leaves it where it reads.
+		else if (deps.inStream(file.path)) {
+			if (picked) plan.entries.push({ file, kind: 'stream' });
+			else plan.inStream += 1;
+		} else if (deps.inStreamFolder(file.path)) {
+			// What lies in the stream's folder unlisted: a note of the author's
+			// own is taken in as it is. A record that strayed there keeps its
+			// role, and plain text is no note the stream can hold, so both
+			// come as copies, as they would from anywhere.
+			if (isMarkdown(file) && !deps.isRecord(file)) plan.entries.push({ file, kind: 'unlisted' });
+			else if (picked) plan.entries.push({ file, kind: 'picked' });
+			else plan.entries.push({ file, kind: deps.isRecord(file) ? 'record' : 'loose' });
+		} else if (picked) plan.entries.push({ file, kind: 'picked' });
 		else if (deps.inManuscript(file.path)) plan.entries.push({ file, kind: 'manuscript' });
 		else plan.entries.push({ file, kind: deps.isRecord(file) ? 'record' : 'loose' });
 		return true;
@@ -135,11 +167,14 @@ export function importRecordCount(plan: StreamImportPlan): number {
 	return plan.entries.filter((entry) => entry.kind === 'record').length;
 }
 
+/** The notes of a plan that come, in the explorer's order, each with what it is: the records among them only when asked for. */
+export function importEntries(plan: StreamImportPlan, records: boolean): StreamImportEntry[] {
+	return plan.entries.filter((entry) => records || entry.kind !== 'record');
+}
+
 /** The notes of a plan that come, in the explorer's order: the records among them only when asked for. */
 export function importFiles(plan: StreamImportPlan, records: boolean): TFile[] {
-	return plan.entries
-		.filter((entry) => records || entry.kind !== 'record')
-		.map((entry) => entry.file);
+	return importEntries(plan, records).map((entry) => entry.file);
 }
 
 /**

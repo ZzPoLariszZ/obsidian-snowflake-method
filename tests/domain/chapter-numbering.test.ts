@@ -10,6 +10,8 @@ import {
 	formatChapterNumber,
 	isChapterNumberingStyle,
 	parseChineseNumeral,
+	proposeChapterArrangement,
+	proposeChapterArrangementPlacement,
 	proposeChapterNumber,
 	proposeChapterPlacement,
 	proposeChapterRemoval,
@@ -601,6 +603,174 @@ describe('whether a manuscript counts without a break', () => {
 	it('has no count to keep where nothing is numbered, and one to start where there is nothing at all', () => {
 		expect(chapterCountIsContinuous(['Prologue', 'Notes'], english)).toBe(false);
 		expect(chapterCountIsContinuous([], english)).toBe(true);
+	});
+});
+
+describe('proposing the numbers of a run that holds notes of the manuscript’s own', () => {
+	const chinese = rule('chinese');
+	const english = rule('english');
+	const days = ['Chapter 1 Dawn', 'Chapter 2 Noon', 'Chapter 3 Dusk', 'Chapter 4 Night'];
+	const titles = ['第一章 陨落', '第二章 斗气', '番外 回忆', '第三章 客人', '第四章 云岚宗'];
+
+	it('gives a note moved ahead the number of its new place, and each numbered note it passed the next one up', () => {
+		expect(proposeChapterArrangement(days, 1, [{ held: 3 }], english)).toEqual({
+			titles: ['Chapter 2 Night'],
+			first: 'Chapter 2',
+			last: 'Chapter 2',
+			numbered: 1,
+			followers: [
+				{ index: 1, title: 'Chapter 2 Noon', next: 'Chapter 3 Noon' },
+				{ index: 2, title: 'Chapter 3 Dusk', next: 'Chapter 4 Dusk' },
+			],
+			moved: [{ index: 3, title: 'Chapter 4 Night', next: 'Chapter 2 Night' }],
+		});
+	});
+
+	it('gives a note moved back the number of its new place, and each numbered note it passed one lower', () => {
+		// The place is read among the titles as they stand now, the note that moves among them.
+		expect(proposeChapterArrangement(days, 3, [{ held: 0 }], english)).toEqual({
+			titles: ['Chapter 3 Dawn'],
+			first: 'Chapter 3',
+			last: 'Chapter 3',
+			numbered: 1,
+			followers: [
+				{ index: 1, title: 'Chapter 2 Noon', next: 'Chapter 1 Noon' },
+				{ index: 2, title: 'Chapter 3 Dusk', next: 'Chapter 2 Dusk' },
+			],
+			moved: [{ index: 0, title: 'Chapter 1 Dawn', next: 'Chapter 3 Dawn' }],
+		});
+		// To the very end, every other note steps down by one.
+		const last = proposeChapterArrangement(days, days.length, [{ held: 0 }], english);
+		expect(last?.titles).toEqual(['Chapter 4 Dawn']);
+		expect(last?.followers.map((follower) => follower.next)).toEqual([
+			'Chapter 1 Noon',
+			'Chapter 2 Dusk',
+			'Chapter 3 Night',
+		]);
+	});
+
+	it('changes no name for a note set down where it stands', () => {
+		for (const at of [1, 2]) {
+			expect(proposeChapterArrangement(days, at, [{ held: 1 }], english)).toEqual({
+				titles: ['Chapter 2 Noon'],
+				first: 'Chapter 2',
+				last: 'Chapter 2',
+				numbered: 1,
+				followers: [],
+				moved: [],
+			});
+		}
+	});
+
+	it('leaves a note that carries no number outside the count wherever it goes, and moves no number for it', () => {
+		for (let at = 0; at <= titles.length; at += 1) {
+			expect(proposeChapterArrangement(titles, at, [{ held: 2 }], chinese), `at ${at}`).toEqual({
+				titles: ['番外 回忆'],
+				first: '',
+				last: '',
+				numbered: 0,
+				followers: [],
+				moved: [],
+			});
+		}
+	});
+
+	it('numbers a moved note and new ones together, in the run’s order', () => {
+		expect(proposeChapterArrangement(days, 1, [{ incoming: 'Storm' }, { held: 3 }], english)).toEqual({
+			titles: ['Chapter 2 Storm', 'Chapter 3 Night'],
+			first: 'Chapter 2',
+			last: 'Chapter 3',
+			numbered: 2,
+			followers: [
+				{ index: 1, title: 'Chapter 2 Noon', next: 'Chapter 4 Noon' },
+				{ index: 2, title: 'Chapter 3 Dusk', next: 'Chapter 5 Dusk' },
+			],
+			moved: [{ index: 3, title: 'Chapter 4 Night', next: 'Chapter 3 Night' }],
+		});
+		// The other way about, the moved note takes the lower number and the new one the next.
+		expect(proposeChapterArrangement(days, 1, [{ held: 3 }, { incoming: 'Storm' }], english)?.titles).toEqual([
+			'Chapter 2 Night',
+			'Chapter 3 Storm',
+		]);
+		// Two of the manuscript's own, set down in the order asked for and not the one they stood in.
+		const pair = proposeChapterArrangement(days, 0, [{ held: 3 }, { held: 1 }], english);
+		expect(pair?.titles).toEqual(['Chapter 1 Night', 'Chapter 2 Noon']);
+		expect(pair?.followers).toEqual([
+			{ index: 0, title: 'Chapter 1 Dawn', next: 'Chapter 3 Dawn' },
+			{ index: 2, title: 'Chapter 3 Dusk', next: 'Chapter 4 Dusk' },
+		]);
+		expect(pair?.moved).toEqual([{ index: 3, title: 'Chapter 4 Night', next: 'Chapter 1 Night' }]);
+	});
+
+	it('keeps the count’s first number when the first numbered note is the one that leaves', () => {
+		// A volume that begins at twelve keeps beginning at twelve.
+		const volume = ['Chapter 12 A', 'Chapter 13 B', 'Chapter 14 C'];
+		const proposal = proposeChapterArrangement(volume, 3, [{ held: 0 }], english);
+		expect(proposal?.titles).toEqual(['Chapter 14 A']);
+		expect(proposal?.followers.map((follower) => follower.next)).toEqual(['Chapter 12 B', 'Chapter 13 C']);
+	});
+
+	it('offers nothing for a run that names a note twice or one that is not there, and wherever a run of new notes has nothing', () => {
+		expect(proposeChapterArrangement(days, 1, [{ held: 3 }, { held: 3 }], english)).toBeNull();
+		expect(proposeChapterArrangement(days, 1, [{ held: 9 }], english)).toBeNull();
+		expect(proposeChapterArrangement(days, 1, [], english)).toBeNull();
+		expect(proposeChapterArrangement(['Chapter 1', 'Chapter 3'], 1, [{ held: 0 }], english)).toBeNull();
+	});
+
+	it('leaves the count without a break, whichever note moves and wherever it goes, with as many numbered notes as before', () => {
+		for (let held = 0; held < titles.length; held += 1) {
+			for (let at = 0; at <= titles.length; at += 1) {
+				const proposal = proposeChapterArrangement(titles, at, [{ incoming: '甲' }, { held }], chinese);
+				if (proposal === null) throw new Error(`no proposal for ${held} at ${at}`);
+				const named = titles.map(
+					(title, index) => proposal.followers.find((follower) => follower.index === index)?.next ?? title,
+				);
+				const staying = (from: number, to: number): string[] =>
+					named.slice(from, to).filter((_title, index) => from + index !== held);
+				const after = [...staying(0, at), ...proposal.titles, ...staying(at, titles.length)];
+				const label = `note ${held} at ${at}: ${after.join(' | ')}`;
+				expect(after, label).toHaveLength(titles.length + 1);
+				expect(chapterCountIsContinuous(after, chinese), label).toBe(true);
+				// Four numbered notes and the new one, one to five, the side story still unnumbered.
+				const numbers = after.flatMap((title) => chinese.read(title)?.number ?? []);
+				expect(numbers, label).toEqual([1, 2, 3, 4, 5]);
+				expect(after.filter((title) => title.startsWith('番外')), label).toEqual(['番外 回忆']);
+				// What the proposal says of the moved note is what the run's own titles say.
+				const own = proposal.titles[1];
+				expect(proposal.moved, label).toEqual(
+					own === titles[held] ? [] : [{ index: held, title: titles[held], next: own }],
+				);
+			}
+		}
+	});
+
+	it('places the run among notes named by their paths, and answers the moved note’s rename by its path', () => {
+		const notes = days.map((title) => ({ path: `Book/${title}.md`, title }));
+		const proposal = proposeChapterArrangementPlacement(
+			notes,
+			{ after: 'Book/Chapter 1 Dawn.md' },
+			[{ held: 'Book/Chapter 4 Night.md' }, { incoming: 'Storm' }],
+			english,
+		);
+		expect(proposal?.titles).toEqual(['Chapter 2 Night', 'Chapter 3 Storm']);
+		expect(proposal === null ? [] : followerRenames(proposal)).toEqual([
+			{ path: 'Book/Chapter 2 Noon.md', title: 'Chapter 4 Noon' },
+			{ path: 'Book/Chapter 3 Dusk.md', title: 'Chapter 5 Dusk' },
+		]);
+		expect(
+			proposal === null ? [] : followerRenames({ followers: proposal.moved, paths: proposal.paths }),
+		).toEqual([{ path: 'Book/Chapter 4 Night.md', title: 'Chapter 2 Night' }]);
+		// Before a note, at either end, and a note that is not among them.
+		expect(
+			proposeChapterArrangementPlacement(notes, { before: 'Book/Chapter 1 Dawn.md' }, [{ held: 'Book/Chapter 3 Dusk.md' }], english)
+				?.titles,
+		).toEqual(['Chapter 1 Dusk']);
+		expect(
+			proposeChapterArrangementPlacement(notes, { atEnd: true }, [{ held: 'Book/Chapter 1 Dawn.md' }], english)?.titles,
+		).toEqual(['Chapter 4 Dawn']);
+		expect(
+			proposeChapterArrangementPlacement(notes, { atStart: true }, [{ held: 'Book/Gone.md' }], english),
+		).toBeNull();
 	});
 });
 
