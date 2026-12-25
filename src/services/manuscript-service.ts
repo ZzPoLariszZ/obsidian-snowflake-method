@@ -870,7 +870,7 @@ export class ManuscriptService {
       if (!back.has(step.to)) continue;
       back.delete(step.to);
       try {
-        await this.undoRenames([step], origin);
+        await this.undoRename(step, origin);
         back.add(step.from);
       } catch {
         // Its old name is taken: it stays under the one it has, unlisted.
@@ -1645,15 +1645,38 @@ export class ManuscriptService {
     };
   }
 
-  /** Puts a batch back, the last rename first, headings included. */
+  /**
+   * Puts a batch back, the last rename first, headings included. A rename
+   * that cannot be put back is left and the ones before it are still
+   * tried: no name is ever written over a note that holds it, so what
+   * cannot follow stays where it stands. Nothing is thrown, since the
+   * failure that called for the undo is the one the caller has to report.
+   */
   private async undoRenames(done: readonly RenameDone[], origin: WriteOrigin = {}): Promise<void> {
     for (const step of [...done].reverse()) {
-      const from = await this.repository.renameFile(step.to, step.from);
-      if (step.heading !== null) {
-        await this.repository.updateFirstHeading(from, step.heading, {
-          userInput: origin.userInput ?? true,
-        });
+      try {
+        await this.undoRename(step, origin);
+      } catch {
+        // Left under the name it has.
       }
+    }
+  }
+
+  /**
+   * Puts one rename back, and the heading it rewrote. A heading that
+   * cannot be written is left saying the name the batch gave: the note is
+   * back under its own all the same, which is what a caller following it
+   * from name to name has to know.
+   */
+  private async undoRename(step: RenameDone, origin: WriteOrigin): Promise<void> {
+    const from = await this.repository.renameFile(step.to, step.from);
+    if (step.heading === null) return;
+    try {
+      await this.repository.updateFirstHeading(from, step.heading, {
+        userInput: origin.userInput ?? true,
+      });
+    } catch {
+      // The name is back; the heading stays as the batch left it.
     }
   }
 

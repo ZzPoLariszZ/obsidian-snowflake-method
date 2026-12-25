@@ -2973,6 +2973,59 @@ describe("moving a note among the notes its renumbering renames", () => {
     ).rejects.toThrow("file in use");
     expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Draft.md"]);
   });
+
+  it("reports the failure that stopped a run, and puts back what it can, where the undo fails too", async () => {
+    vi.spyOn(service.repository, "createManagedFile").mockRejectedValue(new Error("disk full"));
+    const writeHeading = service.repository.updateFirstHeading.bind(service.repository);
+    let written = 0;
+    vi.spyOn(service.repository, "updateFirstHeading").mockImplementation((path, heading, options) => {
+      written += 1;
+      // Three headings follow their notes' new names; the first one to be put back cannot be written.
+      return written === 4
+        ? Promise.reject(new Error("heading locked"))
+        : writeHeading(path, heading, options);
+    });
+    await expect(
+      service.manuscript.setRunDownAt(
+        project,
+        [{ draft: { title: "Chapter 3", body: "New three.\n" } }],
+        { before: chapter(3) },
+        () => [rename(3, 4), rename(4, 5), rename(5, 6)],
+        { userInput: false },
+      ),
+    ).rejects.toThrow("disk full");
+    // Every note is back under its name, the one whose heading stayed as the run left it among them.
+    expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Draft.md"]);
+    expect(bodyOf(chapter(3))).toContain("# Chapter 4");
+    for (const n of [4, 5]) expect(bodyOf(chapter(n))).toContain(`# Chapter ${n}`);
+  });
+
+  it("reports why a note could not be made or cut, not what then went wrong putting the names back", async () => {
+    const renameFile = service.repository.renameFile.bind(service.repository);
+    let asked = 0;
+    vi.spyOn(service.repository, "renameFile").mockImplementation((from, to) => {
+      asked += 1;
+      // Three notes move up; the first rename back is refused, and the rest find their names still held.
+      return asked === 4 ? Promise.reject(new Error("file in use")) : renameFile(from, to);
+    });
+    vi.spyOn(service.repository, "createManagedFile").mockRejectedValue(new Error("disk full"));
+    const up = [rename(3, 4), rename(4, 5), rename(5, 6)];
+
+    await expect(
+      service.manuscript.createSegmentAt(project, { before: chapter(3) }, "Chapter 3", up, {
+        userInput: false,
+      }),
+    ).rejects.toThrow("disk full");
+    // What could not go back stands where the renumbering left it, and nothing was written over.
+    expect(filesThere()).toEqual(["Chapter 4.md", "Chapter 5.md", "Chapter 6.md", "Draft.md"]);
+
+    asked = 0;
+    await expect(
+      service.manuscript.splitSegmentAt(project, chapter(4), 3, "Chapter 5", [rename(5, 6), rename(6, 7)], {
+        userInput: false,
+      }),
+    ).rejects.toThrow("disk full");
+  });
 });
 
 describe("a draft under the name a renumbering gives it", () => {
