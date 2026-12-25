@@ -12,6 +12,7 @@ import {
 	MANUSCRIPT_GUIDES,
 	MANUSCRIPT_TEXT_ALIGNS,
 	MANUSCRIPT_TINTS,
+	MANUSCRIPT_TITLE_ALIGNS,
 	PARAGRAPH_SPACING_STOPS,
 	PRESENTATION_THEME_VARS,
 	type ManuscriptPresentation,
@@ -229,6 +230,16 @@ export function openPresentationPanel(
 			write({ firstLineIndent: value });
 		},
 	});
+	const titleAlign = addChoicePicker(row(t('settings.manuscriptTitleAlign.name')), {
+		value: look.titleAlign,
+		options: MANUSCRIPT_TITLE_ALIGNS.map((value) => ({
+			value,
+			label: t(`settings.manuscriptTitleAlign.${value}`),
+		})),
+		onPick: (value) => {
+			write({ titleAlign: value });
+		},
+	});
 	const align = addChoicePicker(row(t('settings.manuscriptTextAlign.name')), {
 		value: look.textAlign,
 		options: MANUSCRIPT_TEXT_ALIGNS.map((value) => ({
@@ -324,6 +335,7 @@ export function openPresentationPanel(
 		spacing.sync(next.paragraphSpacing);
 		indent.sync(next.firstLineIndent);
 		enter.sync(deps.enterParagraph());
+		titleAlign.sync(next.titleAlign);
 		align.sync(next.textAlign);
 		hyphens.sync(next.hyphenation);
 		tint.sync(dark ? next.tintDark : next.tintLight);

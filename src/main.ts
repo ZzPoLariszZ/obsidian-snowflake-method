@@ -71,6 +71,7 @@ import {
 	countsCharacters,
 	entityKindIds,
 	fileStem,
+	firstLineIndentOf,
 	followerRenames,
 	formatClock,
 	getFirstIncompleteStep,
@@ -103,6 +104,7 @@ import {
 	sanitizeParagraphSpacing,
 	sanitizeTextAlign,
 	sanitizeTint,
+	sanitizeTitleAlign,
 	sessionPace,
 	tintReach,
 	splitMentionIgnores,
@@ -648,7 +650,6 @@ const FIELDS_RECONCILE_DELAY_MS = 1_000;
 const REDUCE_MOTION_CLASS = 'snowflake-method-reduce-motion';
 const HIDE_SCROLLBARS_CLASS = 'snowflake-method-hide-scrollbars';
 const HIDE_TOOLTIPS_CLASS = 'snowflake-method-hide-tooltips';
-/** Worn by a window's body while the page is justified: the fields follow. */
 /**
  * A box of this plugin's own that holds prose: an input, a textarea, or the
  * editable block the dashboard's steps are written in.
@@ -674,7 +675,13 @@ function fieldSelection(field: WritingField): string | null {
 	return proseBoxSelection(field);
 }
 
-const JUSTIFY_FIELDS_CLASS = 'snowflake-method-justify-fields';
+/**
+ * Worn by a window's body while the typography sets the text anywhere but
+ * at the start of the line, with the alignment beside it in the
+ * stylesheet's own word.
+ */
+const ALIGN_FIELDS_CLASS = 'snowflake-method-align-fields';
+const FIELD_ALIGN_PROPERTY = '--snowflake-method-field-align';
 /** Worn by a window's body while the typography sets first lines in, with the measure beside it. */
 const INDENT_FIELDS_CLASS = 'snowflake-method-indent-fields';
 const FIELD_INDENT_PROPERTY = '--snowflake-method-field-indent';
@@ -1245,9 +1252,10 @@ export default class SnowflakeMethodPlugin
 					REDUCE_MOTION_CLASS,
 					HIDE_SCROLLBARS_CLASS,
 					HIDE_TOOLTIPS_CLASS,
-					JUSTIFY_FIELDS_CLASS,
+					ALIGN_FIELDS_CLASS,
 					INDENT_FIELDS_CLASS,
 				);
+				targetWindow.document.body.style.removeProperty(FIELD_ALIGN_PROPERTY);
 				targetWindow.document.body.style.removeProperty(FIELD_INDENT_PROPERTY);
 				applyTintReach(targetWindow.document, NO_TINT_REACH);
 				this.dressedDocuments.delete(targetWindow.document);
@@ -1415,9 +1423,10 @@ export default class SnowflakeMethodPlugin
 					REDUCE_MOTION_CLASS,
 					HIDE_SCROLLBARS_CLASS,
 					HIDE_TOOLTIPS_CLASS,
-					JUSTIFY_FIELDS_CLASS,
+					ALIGN_FIELDS_CLASS,
 					INDENT_FIELDS_CLASS,
 				);
+				targetDocument.body.style.removeProperty(FIELD_ALIGN_PROPERTY);
 				targetDocument.body.style.removeProperty(FIELD_INDENT_PROPERTY);
 				applyTintReach(targetDocument, NO_TINT_REACH);
 			}
@@ -4904,14 +4913,25 @@ export default class SnowflakeMethodPlugin
 			HIDE_TOOLTIPS_CLASS,
 			this.settings.hideTooltips && !isMobileDevice(),
 		);
-		targetDocument.body.classList.toggle(
-			JUSTIFY_FIELDS_CLASS,
-			this.settings.manuscriptTextAlign === 'justify',
-		);
+		// The text's alignment, for the fields that follow the page. The start
+		// of the line is a field's own and asks for nothing, so the class and
+		// the word are both absent there.
+		const align = this.settings.manuscriptTextAlign;
+		targetDocument.body.classList.toggle(ALIGN_FIELDS_CLASS, align !== 'start');
+		if (align !== 'start') {
+			targetDocument.body.style.setProperty(FIELD_ALIGN_PROPERTY, align);
+		} else {
+			targetDocument.body.style.removeProperty(FIELD_ALIGN_PROPERTY);
+		}
 		// The first-line indent as well, with its measure: a box sets each
 		// paragraph in as the page does, and sets nothing in at an indent of
-		// nothing, when neither the class nor the measure is there.
-		const indent = this.settings.manuscriptFirstLineIndent;
+		// nothing, when neither the class nor the measure is there. The page
+		// takes none while its text is centred or set to the far side, and
+		// neither does a box.
+		const indent = firstLineIndentOf({
+			firstLineIndent: this.settings.manuscriptFirstLineIndent,
+			textAlign: align,
+		});
 		targetDocument.body.classList.toggle(INDENT_FIELDS_CLASS, indent > 0);
 		if (indent > 0) {
 			targetDocument.body.style.setProperty(
@@ -6294,6 +6314,7 @@ export default class SnowflakeMethodPlugin
 		if (look?.contentWidth !== undefined) asked.manuscriptContentWidth = look.contentWidth;
 		if (look?.paragraphSpacing !== undefined) asked.manuscriptParagraphSpacing = look.paragraphSpacing;
 		if (look?.firstLineIndent !== undefined) asked.manuscriptFirstLineIndent = look.firstLineIndent;
+		if (look?.titleAlign !== undefined) asked.manuscriptTitleAlign = look.titleAlign;
 		if (look?.textAlign !== undefined) asked.manuscriptTextAlign = look.textAlign;
 		if (look?.hyphenation !== undefined) asked.manuscriptHyphenation = look.hyphenation;
 		if (look?.tintLight !== undefined) asked.manuscriptTintLight = look.tintLight;
@@ -9573,6 +9594,7 @@ export default class SnowflakeMethodPlugin
 			contentWidth: this.settings.manuscriptContentWidth,
 			paragraphSpacing: this.settings.manuscriptParagraphSpacing,
 			firstLineIndent: this.settings.manuscriptFirstLineIndent,
+			titleAlign: this.settings.manuscriptTitleAlign,
 			textAlign: this.settings.manuscriptTextAlign,
 			hyphenation: this.settings.manuscriptHyphenation,
 			tintLight: this.settings.manuscriptTintLight,
@@ -9628,6 +9650,9 @@ export default class SnowflakeMethodPlugin
 				'manuscriptFirstLineIndent',
 				sanitizeFirstLineIndent(patch.firstLineIndent),
 			);
+		}
+		if (patch.titleAlign !== undefined) {
+			keep('manuscriptTitleAlign', sanitizeTitleAlign(patch.titleAlign));
 		}
 		if (patch.textAlign !== undefined) {
 			keep('manuscriptTextAlign', sanitizeTextAlign(patch.textAlign));

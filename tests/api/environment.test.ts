@@ -42,6 +42,7 @@ describe('the author’s settings', () => {
 					contentWidth: 0,
 					paragraphSpacing: 1,
 					firstLineIndent: 0,
+					titleAlign: 'start',
 					textAlign: 'justify',
 					hyphenation: false,
 					tintLight: '',
@@ -91,6 +92,7 @@ describe('the author’s settings', () => {
 					fontSize: 18,
 					lineHeight: 1.8,
 					firstLineIndent: 2,
+					titleAlign: 'center',
 					textAlign: 'start',
 					tintLight: '#E5D8BE',
 					guide: 'dashed',
@@ -110,6 +112,7 @@ describe('the author’s settings', () => {
 				contentWidth: 0,
 				paragraphSpacing: 1,
 				firstLineIndent: 2,
+				titleAlign: 'center',
 				textAlign: 'start',
 				hyphenation: false,
 				tintLight: '#e5d8be',
@@ -127,6 +130,14 @@ describe('the author’s settings', () => {
 		// Read and sent back whole, they are left as they stand and nothing more is told.
 		await ok(golden, 'updateSettings', {}, back);
 		expect(golden.host.told).toEqual(['settings', 'settings']);
+		// The text takes the middle and the far side as well as the two it always had, and
+		// the titles keep their own side through it. The column goes down to its narrowest.
+		for (const textAlign of ['center', 'end', 'justify', 'start']) {
+			const aligned = await ok(golden, 'updateSettings', {}, { page: { appearance: { textAlign } } });
+			expect(bodyOf(bodyOf(aligned['page'])['appearance'])).toMatchObject({ textAlign, titleAlign: 'center' });
+		}
+		const narrow = await ok(golden, 'updateSettings', {}, { page: { appearance: { titleAlign: 'end', contentWidth: 120 } } });
+		expect(bodyOf(bodyOf(narrow['page'])['appearance'])).toMatchObject({ titleAlign: 'end', textAlign: 'start', contentWidth: 120 });
 	});
 
 	it('are held to what the plugin’s own settings page holds them to', async () => {
@@ -141,6 +152,10 @@ describe('the author’s settings', () => {
 		expect(refusal(await sent({ page: { appearance: { lineHeight: 1 } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { appearance: { contentWidth: 100 } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { appearance: { contentWidth: 2001 } } }))).toEqual([400, 'invalid-request']);
+		// The sides are named as the writing runs, and a title is never justified.
+		expect(refusal(await sent({ page: { appearance: { textAlign: 'right' } } }))).toEqual([400, 'invalid-request']);
+		expect(refusal(await sent({ page: { appearance: { titleAlign: 'justify' } } }))).toEqual([400, 'invalid-request']);
+		expect(refusal(await sent({ page: { appearance: { titleAlign: 'left' } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { appearance: { paragraphSpacing: 0 } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { appearance: { tintDark: 'navy' } } }))).toEqual([400, 'invalid-request']);
 		expect(refusal(await sent({ page: { focus: 'tunnel' } }))).toEqual([400, 'invalid-request']);

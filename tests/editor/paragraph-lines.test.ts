@@ -41,9 +41,24 @@ function editorOf(text: string, ...extensions: Extension[]): EditorView {
 }
 
 describe('paragraphLines', () => {
-	it('marks the paragraph lines and the gaps of the whole note', () => {
+	it('names the heading mark the stylesheet reads', () => {
+		expect(PARAGRAPH_LINE_CLASSES.heading).toBe('snowflake-method-heading-line');
+	});
+
+	it('moves the heading mark as the text becomes a heading and stops being one', () => {
+		const view = editorOf('Plain line.\n\nProse.', paragraphLines);
+		expect(marks(view)[1]).toEqual([PARAGRAPH_LINE_CLASSES.first, PARAGRAPH_LINE_CLASSES.line]);
+		view.dispatch({ changes: { from: 0, insert: '# ' } });
+		expect(marks(view)[1]).toEqual([PARAGRAPH_LINE_CLASSES.heading]);
+		view.dispatch({ changes: { from: 0, to: 2 } });
+		expect(marks(view)[1]).toEqual([PARAGRAPH_LINE_CLASSES.first, PARAGRAPH_LINE_CLASSES.line]);
+		view.destroy();
+	});
+
+	it('marks the paragraph lines, the gaps and the heading of the whole note', () => {
 		const view = editor(paragraphLines);
 		expect(marks(view)).toEqual({
+			1: [PARAGRAPH_LINE_CLASSES.heading],
 			2: [PARAGRAPH_LINE_CLASSES.blank],
 			3: [PARAGRAPH_LINE_CLASSES.first, PARAGRAPH_LINE_CLASSES.line],
 			4: [PARAGRAPH_LINE_CLASSES.blank],
@@ -103,6 +118,7 @@ describe('paragraphLines', () => {
 			vi.advanceTimersByTime(1_000);
 			expect(syntaxTree(view.state).length).toBe(view.state.doc.length);
 			expect(marks(view)).toEqual({
+				1: [PARAGRAPH_LINE_CLASSES.heading],
 				2: [PARAGRAPH_LINE_CLASSES.blank],
 				3: [PARAGRAPH_LINE_CLASSES.first, PARAGRAPH_LINE_CLASSES.line],
 				4: [PARAGRAPH_LINE_CLASSES.blank],
@@ -125,6 +141,10 @@ describe('paragraphLinesWhen', () => {
 		// Nothing has asked yet: the editor goes on as it was.
 		view.dispatch({ changes: { from: doc.length, insert: '!' } });
 		expect(marks(view)).not.toEqual({});
+		// The heading is left to the app, which marks its own heading lines:
+		// the stream's mark is worn in the stream's editor alone.
+		expect(marks(view)[1]).toBeUndefined();
+		expect(view.dom.querySelector(`.${PARAGRAPH_LINE_CLASSES.heading}`)).toBeNull();
 		view.destroy();
 	});
 

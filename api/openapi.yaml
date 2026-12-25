@@ -11849,7 +11849,7 @@ components:
         appearance:
           type: object
           description: The page's dress. A size of 0 is the theme's own, and so is an empty font or tint.
-          required: [fontFamily, fontSize, lineHeight, contentWidth, paragraphSpacing, firstLineIndent, textAlign, hyphenation, tintLight, tintDark, guide]
+          required: [fontFamily, fontSize, lineHeight, contentWidth, paragraphSpacing, firstLineIndent, titleAlign, textAlign, hyphenation, tintLight, tintDark, guide]
           additionalProperties: false
           properties:
             fontFamily:
@@ -11870,9 +11870,14 @@ components:
             firstLineIndent:
               type: number
               description: How far a paragraph's first line is set in, in em, from 0 to 6.
+            titleAlign:
+              type: string
+              enum: [start, center, end]
+              description: Where the headings sit in the column, and a note's name above its text. `start` is the left of text written left to right.
             textAlign:
               type: string
-              enum: [start, justify]
+              enum: [start, center, end, justify]
+              description: Where the paragraphs sit in the column.
             hyphenation:
               type: boolean
               description: Whether a long word is broken at the end of a line.
@@ -11957,9 +11962,12 @@ components:
               type: number
               minimum: 0
               maximum: 6
+            titleAlign:
+              type: string
+              enum: [start, center, end]
             textAlign:
               type: string
-              enum: [start, justify]
+              enum: [start, center, end, justify]
             hyphenation:
               type: boolean
             tintLight:

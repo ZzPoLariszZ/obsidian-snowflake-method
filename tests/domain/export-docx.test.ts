@@ -174,6 +174,27 @@ describe('a Word file', () => {
 		expect(plain).toContain('<w:pPr><w:spacing w:before="270" w:after="0" w:line="540" w:lineRule="exact"/></w:pPr>');
 	});
 
+	it('sits the paragraphs and the headings where the typography sits them, each by its own choice', () => {
+		const stylesFor = (over: Partial<ManuscriptPresentation>): string =>
+			part(docxParts(documentOf(['# Title\n\nWords.\n']), lookOf(over), 'a4'), 'word/styles.xml');
+		/** The alignment each style says: the paragraph's, then the six headings'. */
+		const said = (styles: string): (string | null)[] =>
+			styles
+				.split('<w:style ')
+				.slice(1)
+				.map((style) => /<w:jc w:val="([a-z]+)"\/>/u.exec(style)?.[1] ?? null);
+		const six = (word: string): string[] => Array.from({ length: 6 }, () => word);
+		// The paragraph says nothing at the start of the line, which is Word's own.
+		expect(said(stylesFor({ textAlign: 'start' }))).toEqual([null, ...six('left')]);
+		expect(said(stylesFor({ textAlign: 'center' }))).toEqual(['center', ...six('left')]);
+		expect(said(stylesFor({ textAlign: 'end' }))).toEqual(['right', ...six('left')]);
+		expect(said(stylesFor({ textAlign: 'justify' }))).toEqual(['both', ...six('left')]);
+		// A heading is built on the paragraph's style, so it always says its own.
+		expect(said(stylesFor({ titleAlign: 'center' }))).toEqual(['both', ...six('center')]);
+		expect(said(stylesFor({ titleAlign: 'end', textAlign: 'center' }))).toEqual(['center', ...six('right')]);
+		expect(said(stylesFor({ titleAlign: 'start', textAlign: 'end' }))).toEqual(['right', ...six('left')]);
+	});
+
 	it('names the author\'s first face for every kind of text, and no face where the font is the theme\'s', () => {
 		const named = part(
 			docxParts(documentOf(['Words.\n']), lookOf({ fontFamily: 'Songti SC, Times New Roman, serif' }), 'a4'),

@@ -24,6 +24,7 @@ function pageOf(page: PageSettings): JsonObject {
 			contentWidth: look.contentWidth,
 			paragraphSpacing: look.paragraphSpacing,
 			firstLineIndent: look.firstLineIndent,
+			titleAlign: look.titleAlign,
 			textAlign: look.textAlign,
 			hyphenation: look.hyphenation,
 			tintLight: look.tintLight,

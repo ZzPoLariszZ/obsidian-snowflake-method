@@ -7254,11 +7254,27 @@ body {
 }
 
 /* Every line of a paragraph sits in the column as the page's paragraphs do,
-   and breaks its words the same way; the page's headings, lists and quotes
-   keep the theme's, so their lines here are left alone too. */
+   and breaks its words the same way; the page's lists and quotes keep the
+   theme's, so their lines here are left alone too. */
 .snowflake-method-segment-body .cm-line.snowflake-method-paragraph-line {
 	text-align: var(--snowflake-method-manuscript-align, start);
 	hyphens: var(--snowflake-method-manuscript-hyphens, manual);
+}
+
+/* The titles: the headings of the text, sat in the column as the typography
+   says, in both halves. The page's rule reaches the headings that are the
+   page's own children, and the editor marks the same ones from the
+   grammar, so a heading written inside a quote or a list stays the
+   quote's or the list's in both. Left at the start of the line, the
+   variable is absent and the fallback says the same. */
+.snowflake-method-segment-rendered.markdown-rendered > h1,
+.snowflake-method-segment-rendered.markdown-rendered > h2,
+.snowflake-method-segment-rendered.markdown-rendered > h3,
+.snowflake-method-segment-rendered.markdown-rendered > h4,
+.snowflake-method-segment-rendered.markdown-rendered > h5,
+.snowflake-method-segment-rendered.markdown-rendered > h6,
+.snowflake-method-segment-body .cm-line.snowflake-method-heading-line {
+	text-align: var(--snowflake-method-manuscript-title-align, start);
 }
 
 .snowflake-method-segment-body .cm-line.snowflake-method-blank-line {
@@ -7357,7 +7373,7 @@ body {
 	font-weight: var(--snowflake-method-image-heading-weight, 700);
 	font-style: var(--snowflake-method-image-heading-style, normal);
 	line-height: var(--snowflake-method-image-heading-line, inherit);
-	text-align: start;
+	text-align: var(--snowflake-method-image-title-align, start);
 	hyphens: manual;
 }
 
@@ -20939,20 +20955,22 @@ body.snowflake-method-hide-tooltips .tooltip:not(.snowflake-method-boundary-tool
 
 /* == Field alignment ======================================================= */
 
-/* The typography's alignment, worn by every multi-line field the dashboard
-   and the plugin's dialogs offer, and by the body of every card the boards
-   deal, so a paragraph typed into a box sits as it will on the page. The class rides each window's body, put there with
-   the other dress preferences, and only when the page is justified: a left
-   alignment is the field's own and asks for no rule. The recovered-text
-   boxes are the two dialogs that show drafts back, which open on no form
-   class of their own. */
-body.snowflake-method-justify-fields .snowflake-method-dashboard textarea,
-body.snowflake-method-justify-fields .snowflake-method-form-modal textarea,
-body.snowflake-method-justify-fields .snowflake-method-compact-form-modal textarea,
-body.snowflake-method-justify-fields textarea.snowflake-method-corkboard-recovered-text,
-body.snowflake-method-justify-fields .snowflake-method-prose-box,
-body.snowflake-method-justify-fields .snowflake-method-source-summary-content {
-	text-align: justify;
+/* The typography's text alignment, worn by every multi-line field the
+   dashboard and the plugin's dialogs offer, and by the body of every card
+   the boards deal, so a paragraph typed into a box sits as it will on the
+   page. The class rides each window's body, put there with the other dress
+   preferences, with the alignment beside it in the property, and only when
+   the page is centred, set to the right or justified: the start of the
+   line is the field's own and asks for no rule. The recovered-text boxes
+   are the two dialogs that show drafts back, which open on no form class
+   of their own. */
+body.snowflake-method-align-fields .snowflake-method-dashboard textarea,
+body.snowflake-method-align-fields .snowflake-method-form-modal textarea,
+body.snowflake-method-align-fields .snowflake-method-compact-form-modal textarea,
+body.snowflake-method-align-fields textarea.snowflake-method-corkboard-recovered-text,
+body.snowflake-method-align-fields .snowflake-method-prose-box,
+body.snowflake-method-align-fields .snowflake-method-source-summary-content {
+	text-align: var(--snowflake-method-field-align, start);
 }
 
 /* The typography's first-line indent, on the prose boxes the dashboard's
@@ -21066,6 +21084,22 @@ body.snowflake-method-justify-fields .snowflake-method-source-summary-content {
 .snowflake-method-note-dressed .markdown-source-view .cm-line.snowflake-method-paragraph-line {
 	text-align: var(--snowflake-method-manuscript-align, start);
 	hyphens: var(--snowflake-method-manuscript-hyphens, manual);
+}
+
+/* The titles, as the stream sits its own: the headings of the reading
+   view, each in its block's box, the heading lines of the editor, which
+   the app marks itself, and the note's name above the text, which is the
+   first title a reader meets and would otherwise stand apart from the
+   headings under it. */
+.snowflake-method-note-dressed .markdown-preview-section > div > h1,
+.snowflake-method-note-dressed .markdown-preview-section > div > h2,
+.snowflake-method-note-dressed .markdown-preview-section > div > h3,
+.snowflake-method-note-dressed .markdown-preview-section > div > h4,
+.snowflake-method-note-dressed .markdown-preview-section > div > h5,
+.snowflake-method-note-dressed .markdown-preview-section > div > h6,
+.snowflake-method-note-dressed .markdown-source-view .cm-line.HyperMD-header,
+.snowflake-method-note-dressed .inline-title {
+	text-align: var(--snowflake-method-manuscript-title-align, start);
 }
 
 .snowflake-method-note-dressed .markdown-source-view .cm-line.snowflake-method-blank-line {

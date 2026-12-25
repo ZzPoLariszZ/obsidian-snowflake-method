@@ -9,7 +9,7 @@ import {
 } from '@codemirror/view';
 
 import { isNestedEditor } from './nested-editor';
-import { paragraphLayout, paragraphLayoutByText } from './paragraph-layout';
+import { headingLines, paragraphLayout, paragraphLayoutByText } from './paragraph-layout';
 
 /**
  * The line classes the page's typography is hung on, in the stream's own
@@ -18,16 +18,22 @@ import { paragraphLayout, paragraphLayoutByText } from './paragraph-layout';
  * hyphenation, and a blank line the gap. The stylesheet reads them from the
  * same variables the rendered half reads, so a change of typography is live
  * without an editor reconfiguration, and the two halves cannot drift apart.
+ *
+ * A heading's lines carry the titles' alignment, in the stream's editor
+ * alone: Obsidian's own editor marks its heading lines itself, and the
+ * stylesheet reads that mark there.
  */
 export const PARAGRAPH_LINE_CLASSES = {
 	first: 'snowflake-method-paragraph-first',
 	line: 'snowflake-method-paragraph-line',
 	blank: 'snowflake-method-blank-line',
+	heading: 'snowflake-method-heading-line',
 } as const;
 
 const PARAGRAPH_FIRST = Decoration.line({ class: PARAGRAPH_LINE_CLASSES.first });
 const PARAGRAPH_LINE = Decoration.line({ class: PARAGRAPH_LINE_CLASSES.line });
 const BLANK_LINE = Decoration.line({ class: PARAGRAPH_LINE_CLASSES.blank });
+const HEADING_LINE = Decoration.line({ class: PARAGRAPH_LINE_CLASSES.heading });
 
 /**
  * A paragraph's line that begins with a space, in Obsidian's own editor,
@@ -109,7 +115,11 @@ export function layoutDecorations(state: EditorState): DecorationSet {
 	const { doc } = state;
 	const tree =
 		ensureSyntaxTree(state, doc.length, LAYOUT_PARSE_MS) ?? syntaxTree(state);
-	return decorationsFor(paragraphLayout(state, 0, doc.length, tree));
+	return decorationsFor(
+		paragraphLayout(state, 0, doc.length, tree),
+		[],
+		headingLines(state, 0, doc.length, tree),
+	);
 }
 
 /**
@@ -129,6 +139,7 @@ function decorationsFor(
 		blank: number[];
 	},
 	flush: readonly number[] = [],
+	headings: readonly number[] = [],
 ): DecorationSet {
 	return Decoration.set(
 		[
@@ -136,6 +147,7 @@ function decorationsFor(
 			...layout.lines.map((at) => PARAGRAPH_LINE.range(at)),
 			...flush.map((at) => FLUSH_LINE.range(at)),
 			...layout.blank.map((at) => BLANK_LINE.range(at)),
+			...headings.map((at) => HEADING_LINE.range(at)),
 		],
 		true,
 	);

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import engine from '@xyflow/react/dist/base.css?raw';
 
 import styles from '../styles.css?raw';
-import { TINT_REACH_CLASSES } from '../src/domain';
+import { PRESENTATION_PROPERTIES, TINT_REACH_CLASSES } from '../src/domain';
 import { RAIL_FLOOR, RAIL_ROOM, RAIL_TIGHT_MARGIN, RAIL_WIDTH } from '../src/ui/margin-room';
 import { scopeCss } from './helpers/scope-css';
 
@@ -300,23 +300,27 @@ describe('styles.css', () => {
 	 * The page's alignment reaches the multi-line fields only under the body
 	 * class the plugin puts there, and only as far as the plugin's own
 	 * dashboard and dialogs: a textarea of the app's or another plugin's is
-	 * never justified by this file.
+	 * never moved by this file. The alignment itself rides the body beside
+	 * the class, so centred, set to the right and justified are one rule.
 	 */
-	it('justifies the dashboard’s and the dialogs’ fields under the body class alone', () => {
+	it('aligns the dashboard’s and the dialogs’ fields under the body class alone', () => {
 		const fields = section('Field alignment');
 		expect(fields.includes('!important')).toBe(false);
 		expect(fields.includes(':has(')).toBe(false);
 		for (const selector of [
-			'body.snowflake-method-justify-fields .snowflake-method-dashboard textarea',
-			'body.snowflake-method-justify-fields .snowflake-method-form-modal textarea',
-			'body.snowflake-method-justify-fields .snowflake-method-compact-form-modal textarea',
-			'body.snowflake-method-justify-fields textarea.snowflake-method-corkboard-recovered-text',
+			'body.snowflake-method-align-fields .snowflake-method-dashboard textarea',
+			'body.snowflake-method-align-fields .snowflake-method-form-modal textarea',
+			'body.snowflake-method-align-fields .snowflake-method-compact-form-modal textarea',
+			'body.snowflake-method-align-fields textarea.snowflake-method-corkboard-recovered-text',
 		]) {
-			expect(declarations(selector)).toContain('text-align: justify');
+			expect(declarations(selector)).toContain('text-align: var(--snowflake-method-field-align, start)');
 		}
-		// The prose boxes and the quoted paragraphs are justified with them.
-		expect(fields).toContain('body.snowflake-method-justify-fields .snowflake-method-prose-box');
-		expect(fields).toContain('body.snowflake-method-justify-fields .snowflake-method-source-summary-content');
+		// The prose boxes and the quoted paragraphs are aligned with them.
+		expect(fields).toContain('body.snowflake-method-align-fields .snowflake-method-prose-box');
+		expect(fields).toContain('body.snowflake-method-align-fields .snowflake-method-source-summary-content');
+		// One rule for every alignment: no class is left that says only one.
+		expect(styles).not.toContain('snowflake-method-justify-fields');
+		expect(fields.replace(/\/\*[\s\S]*?\*\//g, ' ')).not.toMatch(/text-align: (?:justify|center|end)/u);
 		// The indent, under its own body class: on the prose boxes alone,
 		// for every paragraph and only where the browser can set every
 		// paragraph in, and on the quoted paragraphs with a box before each.
@@ -340,8 +344,40 @@ describe('styles.css', () => {
 			.filter((one) => one.includes('textarea'));
 		expect(selectors.length).toBeGreaterThan(0);
 		for (const selector of selectors) {
-			expect(selector, selector).toMatch(/^body\.snowflake-method-justify-fields /u);
+			expect(selector, selector).toMatch(/^body\.snowflake-method-align-fields /u);
 		}
+	});
+
+	/**
+	 * The titles sit where the typography says, wherever a heading is drawn:
+	 * the stream's two halves, a dressed note's two views, and the note's
+	 * name above its text. One variable for all of them, the start of the
+	 * line where it is absent, and no heading reached but the page's own.
+	 */
+	it('sits the titles where the typography says, in the stream and in a dressed note', () => {
+		const rule = `text-align: var(${PRESENTATION_PROPERTIES.titleAlign}, start)`;
+		for (const level of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) {
+			expect(declarations(`.snowflake-method-segment-rendered.markdown-rendered > ${level}`)).toContain(rule);
+			expect(declarations(`.snowflake-method-note-dressed .markdown-preview-section > div > ${level}`)).toContain(rule);
+		}
+		// The editors: the stream's own marks its heading lines itself, and
+		// the app's editor marks its own.
+		expect(declarations('.snowflake-method-segment-body .cm-line.snowflake-method-heading-line')).toContain(rule);
+		expect(declarations('.snowflake-method-note-dressed .markdown-source-view .cm-line.HyperMD-header')).toContain(rule);
+		expect(declarations('.snowflake-method-note-dressed .inline-title')).toContain(rule);
+		// A paragraph keeps its own variable: a title's side is not the text's.
+		for (const selector of [
+			'.snowflake-method-segment-rendered.markdown-rendered > p',
+			'.snowflake-method-segment-body .cm-line.snowflake-method-paragraph-line',
+			'.snowflake-method-note-dressed .markdown-preview-section > div > p',
+			'.snowflake-method-note-dressed .markdown-source-view .cm-line.snowflake-method-paragraph-line',
+		]) {
+			expect(declarations(selector)).toContain(`text-align: var(${PRESENTATION_PROPERTIES.align}, start)`);
+		}
+		// The picture of a note sits its headings by the same choice.
+		expect(declarations('.snowflake-method-export-image-heading')).toContain(
+			'text-align: var(--snowflake-method-image-title-align, start)',
+		);
 	});
 
 	/**

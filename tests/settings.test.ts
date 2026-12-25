@@ -401,6 +401,7 @@ describe('settings', () => {
 		// One blank line, which is what the editor has always shown.
 		expect(DEFAULT_SETTINGS.manuscriptParagraphSpacing).toBe(1);
 		expect(DEFAULT_SETTINGS.manuscriptFirstLineIndent).toBe(0);
+		expect(DEFAULT_SETTINGS.manuscriptTitleAlign).toBe('start');
 		expect(DEFAULT_SETTINGS.manuscriptTextAlign).toBe('justify');
 		expect(DEFAULT_SETTINGS.manuscriptHyphenation).toBe(false);
 		expect(DEFAULT_SETTINGS.manuscriptEnterParagraph).toBe(true);
@@ -465,7 +466,16 @@ describe('settings', () => {
 			0,
 		);
 		expect(read({ manuscriptTextAlign: 'justify' }).manuscriptTextAlign).toBe('justify');
-		expect(read({ manuscriptTextAlign: 'center' }).manuscriptTextAlign).toBe('justify');
+		expect(read({ manuscriptTextAlign: 'center' }).manuscriptTextAlign).toBe('center');
+		expect(read({ manuscriptTextAlign: 'end' }).manuscriptTextAlign).toBe('end');
+		expect(read({ manuscriptTextAlign: 'start' }).manuscriptTextAlign).toBe('start');
+		expect(read({ manuscriptTextAlign: 'right' }).manuscriptTextAlign).toBe('justify');
+		// A file written before the titles had a side of their own reads as
+		// the start of the line, where they always sat.
+		expect(read({}).manuscriptTitleAlign).toBe('start');
+		expect(read({ manuscriptTitleAlign: 'center' }).manuscriptTitleAlign).toBe('center');
+		expect(read({ manuscriptTitleAlign: 'end' }).manuscriptTitleAlign).toBe('end');
+		expect(read({ manuscriptTitleAlign: 'justify' }).manuscriptTitleAlign).toBe('start');
 		expect(read({ manuscriptHyphenation: true }).manuscriptHyphenation).toBe(true);
 		expect(read({ manuscriptHyphenation: 'yes' }).manuscriptHyphenation).toBe(false);
 		expect(read({ manuscriptEnterParagraph: false }).manuscriptEnterParagraph).toBe(false);
@@ -532,6 +542,55 @@ describe('settings', () => {
 	});
 
 	/**
+	 * The titles' alignment stands directly above the text's, and each
+	 * offers its sides in the order a word processor's bar does: three for
+	 * a title, and the same three and justified for a paragraph.
+	 */
+	it('asks where the titles sit just above where the text sits', () => {
+		interface AlignRow {
+			name?: unknown;
+			desc?: unknown;
+			control?: { type?: string; key?: string; defaultValue?: unknown; options?: Record<string, string> };
+		}
+		const rowsFor = (locale: 'en' | 'zh-CN'): AlignRow[] =>
+			(settingTabFor(locale).getSettingDefinitions() as { items?: AlignRow[] }[])[2]?.items ?? [];
+		const rows = rowsFor('en');
+		const names = rows.map((row) => row.name);
+		const at = names.indexOf('Text alignment');
+		expect(at).toBeGreaterThan(0);
+		expect(names[at - 1]).toBe('Title alignment');
+		expect(names[at - 2]).toBe('First-line indent');
+		const title = rows[at - 1];
+		const text = rows[at];
+		expect(title?.desc).toBe('Choose how headings are aligned.');
+		expect(title?.control).toEqual({
+			type: 'dropdown',
+			key: 'manuscriptTitleAlign',
+			defaultValue: 'start',
+			options: { start: 'Left', center: 'Center', end: 'Right' },
+		});
+		// A dropdown lists its answers in the order they are written.
+		expect(Object.keys(title?.control?.options ?? {})).toEqual(['start', 'center', 'end']);
+		expect(text?.control).toEqual({
+			type: 'dropdown',
+			key: 'manuscriptTextAlign',
+			defaultValue: 'justify',
+			options: { start: 'Left', center: 'Center', end: 'Right', justify: 'Justified' },
+		});
+		expect(Object.keys(text?.control?.options ?? {})).toEqual(['start', 'center', 'end', 'justify']);
+		const chinese = rowsFor('zh-CN');
+		const zhAt = chinese.findIndex((row) => row.control?.key === 'manuscriptTextAlign');
+		expect([chinese[zhAt - 1]?.name, chinese[zhAt]?.name]).toEqual(['标题对齐', '文本对齐']);
+		expect(chinese[zhAt - 1]?.control?.options).toEqual({ start: '左对齐', center: '居中对齐', end: '右对齐' });
+		expect(chinese[zhAt]?.control?.options).toEqual({
+			start: '左对齐',
+			center: '居中对齐',
+			end: '右对齐',
+			justify: '两端对齐',
+		});
+	});
+
+	/**
 	 * The background scope's row is drawn rather than declared, so the walk
 	 * over the declared rows never reaches it. It is no part of the dress a
 	 * stream wears, so it is saved before it is announced.
@@ -559,7 +618,8 @@ describe('settings', () => {
 			manuscriptContentWidth: 760,
 			manuscriptParagraphSpacing: 0.5,
 			manuscriptFirstLineIndent: 2,
-			manuscriptTextAlign: 'justify',
+			manuscriptTitleAlign: 'center',
+			manuscriptTextAlign: 'end',
 			manuscriptHyphenation: true,
 			manuscriptTintLight: '#e5d8be',
 			manuscriptTintDark: '#202e47',

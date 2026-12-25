@@ -42,6 +42,7 @@ import {
 	isDateFormat,
 	isManuscriptGuide,
 	isManuscriptTextAlign,
+	isManuscriptTitleAlign,
 	isPresentationScope,
 	isTintScope,
 	isDialoguePresentation,
@@ -93,6 +94,7 @@ import {
 	sanitizePresentationScope,
 	sanitizeTextAlign,
 	sanitizeTint,
+	sanitizeTitleAlign,
 	sanitizeTintScope,
 	weekdayLabels,
 	type BandSpan,
@@ -101,6 +103,7 @@ import {
 	type DialoguePresentation,
 	type ManuscriptGuide,
 	type ManuscriptTextAlign,
+	type ManuscriptTitleAlign,
 	type PresentationScope,
 	type TintScope,
 	type ManuscriptTint,
@@ -343,7 +346,9 @@ export interface SnowflakeSettings {
 	manuscriptParagraphSpacing: number;
 	/** How far the first line of a paragraph is set in, in em. */
 	manuscriptFirstLineIndent: number;
-	/** How paragraphs sit in the column: the theme's ragged right, or justified. */
+	/** How the headings sit in the column, and a note's name above its text. */
+	manuscriptTitleAlign: ManuscriptTitleAlign;
+	/** How paragraphs sit in the column: to either side, centred, or justified. */
 	manuscriptTextAlign: ManuscriptTextAlign;
 	/** Which notes wear the dress in tabs of Obsidian's own, besides the stream. */
 	manuscriptPresentationScope: PresentationScope;
@@ -550,6 +555,7 @@ export const DEFAULT_SETTINGS: SnowflakeSettings = {
 	manuscriptContentWidth: DEFAULT_MANUSCRIPT_PRESENTATION.contentWidth,
 	manuscriptParagraphSpacing: DEFAULT_MANUSCRIPT_PRESENTATION.paragraphSpacing,
 	manuscriptFirstLineIndent: DEFAULT_MANUSCRIPT_PRESENTATION.firstLineIndent,
+	manuscriptTitleAlign: DEFAULT_MANUSCRIPT_PRESENTATION.titleAlign,
 	manuscriptTextAlign: DEFAULT_MANUSCRIPT_PRESENTATION.textAlign,
 	manuscriptPresentationScope: DEFAULT_PRESENTATION_SCOPE,
 	manuscriptHyphenation: DEFAULT_MANUSCRIPT_PRESENTATION.hyphenation,
@@ -669,6 +675,7 @@ const SETTINGS_KEYS = new Set<keyof SnowflakeSettings>([
 	'manuscriptContentWidth',
 	'manuscriptParagraphSpacing',
 	'manuscriptFirstLineIndent',
+	'manuscriptTitleAlign',
 	'manuscriptTextAlign',
 	'manuscriptHyphenation',
 	'manuscriptTintLight',
@@ -758,6 +765,7 @@ export const PRESENTATION_SETTINGS_KEYS: Record<
 	contentWidth: 'manuscriptContentWidth',
 	paragraphSpacing: 'manuscriptParagraphSpacing',
 	firstLineIndent: 'manuscriptFirstLineIndent',
+	titleAlign: 'manuscriptTitleAlign',
 	textAlign: 'manuscriptTextAlign',
 	hyphenation: 'manuscriptHyphenation',
 	tintLight: 'manuscriptTintLight',
@@ -1021,6 +1029,7 @@ export function sanitizeSettings(input: unknown): SnowflakeSettings {
 		manuscriptFirstLineIndent: sanitizeFirstLineIndent(
 			raw.manuscriptFirstLineIndent,
 		),
+		manuscriptTitleAlign: sanitizeTitleAlign(raw.manuscriptTitleAlign),
 		manuscriptTextAlign: sanitizeTextAlign(raw.manuscriptTextAlign),
 		manuscriptPresentationScope: sanitizePresentationScope(
 			raw.manuscriptPresentationScope,
@@ -2151,6 +2160,20 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							),
 					},
 					{
+						name: this.t('settings.manuscriptTitleAlign.name'),
+						desc: this.t('settings.manuscriptTitleAlign.desc'),
+						control: {
+							type: 'dropdown',
+							key: 'manuscriptTitleAlign',
+							defaultValue: DEFAULT_SETTINGS.manuscriptTitleAlign,
+							options: {
+								start: this.t('settings.manuscriptTitleAlign.start'),
+								center: this.t('settings.manuscriptTitleAlign.center'),
+								end: this.t('settings.manuscriptTitleAlign.end'),
+							},
+						},
+					},
+					{
 						name: this.t('settings.manuscriptTextAlign.name'),
 						desc: this.t('settings.manuscriptTextAlign.desc'),
 						control: {
@@ -2159,6 +2182,8 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 							defaultValue: DEFAULT_SETTINGS.manuscriptTextAlign,
 							options: {
 								start: this.t('settings.manuscriptTextAlign.start'),
+								center: this.t('settings.manuscriptTextAlign.center'),
+								end: this.t('settings.manuscriptTextAlign.end'),
 								justify: this.t('settings.manuscriptTextAlign.justify'),
 							},
 						},
@@ -4525,6 +4550,11 @@ export class SnowflakeSettingTab extends PluginSettingTab {
 				if (typeof value === 'number') {
 					this.owner.settings.manuscriptFirstLineIndent =
 						sanitizeFirstLineIndent(value);
+				}
+				break;
+			case 'manuscriptTitleAlign':
+				if (isManuscriptTitleAlign(value)) {
+					this.owner.settings.manuscriptTitleAlign = value;
 				}
 				break;
 			case 'manuscriptTextAlign':

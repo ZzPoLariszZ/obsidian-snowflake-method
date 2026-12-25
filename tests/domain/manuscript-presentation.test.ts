@@ -10,12 +10,15 @@ import {
 	MANUSCRIPT_GUIDES,
 	MANUSCRIPT_TEXT_ALIGNS,
 	MANUSCRIPT_TINTS,
+	MANUSCRIPT_TITLE_ALIGNS,
 	PARAGRAPH_SPACING_STOPS,
 	PRESENTATION_LIMITS,
 	PRESENTATION_PROPERTIES,
+	firstLineIndentOf,
 	fontFamilyValue,
 	isManuscriptGuide,
 	isManuscriptTextAlign,
+	isManuscriptTitleAlign,
 	nearestStop,
 	numberIn,
 	presentationShape,
@@ -31,6 +34,7 @@ import {
 	sanitizeRecentFonts,
 	sanitizeTextAlign,
 	sanitizeTint,
+	sanitizeTitleAlign,
 	rememberFontFamily,
 	RECENT_FONT_LIMIT,
 	sizeOrTheme,
@@ -145,6 +149,22 @@ describe('sanitizers', () => {
 		expect(sanitizeFirstLineIndent({})).toBe(0);
 	});
 
+	it('set a paragraph in only where its lines begin at the edge', () => {
+		// Flush and justified text starts every line at the one edge, and the
+		// indent marks the paragraph there.
+		expect(firstLineIndentOf(look({ firstLineIndent: 2, textAlign: 'start' }))).toBe(2);
+		expect(firstLineIndentOf(look({ firstLineIndent: 2, textAlign: 'justify' }))).toBe(2);
+		// Centred, it would push the first line off the middle; set to the far
+		// side, it would only shorten that line. Neither takes it.
+		expect(firstLineIndentOf(look({ firstLineIndent: 2, textAlign: 'center' }))).toBe(0);
+		expect(firstLineIndentOf(look({ firstLineIndent: 2, textAlign: 'end' }))).toBe(0);
+		// Every alignment on offer is answered for, and none invents an indent.
+		for (const textAlign of MANUSCRIPT_TEXT_ALIGNS) {
+			expect(firstLineIndentOf(look({ textAlign }))).toBe(0);
+			expect([0, 1.5]).toContain(firstLineIndentOf(look({ firstLineIndent: 1.5, textAlign })));
+		}
+	});
+
 	it('take a six-digit hex color, lowercased, and nothing else', () => {
 		expect(sanitizeTint('#C7E0C7')).toBe('#c7e0c7');
 		expect(sanitizeTint(' #d3deeb ')).toBe('#d3deeb');
@@ -164,18 +184,38 @@ describe('sanitizers', () => {
 		expect(sanitizeGuide(undefined)).toBe('none');
 	});
 
-	it('know ragged right and justified, and a plain on or off for hyphens', () => {
-		expect(MANUSCRIPT_TEXT_ALIGNS).toEqual(['start', 'justify']);
+	it('know the four ways a paragraph sits, and a plain on or off for hyphens', () => {
+		expect(MANUSCRIPT_TEXT_ALIGNS).toEqual(['start', 'center', 'end', 'justify']);
 		expect(DEFAULT_MANUSCRIPT_PRESENTATION.textAlign).toBe('justify');
 		expect(DEFAULT_MANUSCRIPT_PRESENTATION.hyphenation).toBe(false);
 		for (const align of MANUSCRIPT_TEXT_ALIGNS) {
 			expect(isManuscriptTextAlign(align)).toBe(true);
 			expect(sanitizeTextAlign(align)).toBe(align);
 		}
-		expect(sanitizeTextAlign('center')).toBe('justify');
+		expect(sanitizeTextAlign('center')).toBe('center');
+		expect(sanitizeTextAlign('end')).toBe('end');
+		// The physical sides are the settings' words, never the stored ones.
+		expect(sanitizeTextAlign('right')).toBe('justify');
+		expect(sanitizeTextAlign('left')).toBe('justify');
 		expect(sanitizeTextAlign(undefined)).toBe('justify');
 		expect(sanitizeHyphenation(true)).toBe(true);
 		expect(sanitizeHyphenation('yes')).toBe(false);
+	});
+
+	it('know the three sides a title may sit at, and no justified title', () => {
+		expect(MANUSCRIPT_TITLE_ALIGNS).toEqual(['start', 'center', 'end']);
+		for (const align of MANUSCRIPT_TITLE_ALIGNS) {
+			expect(isManuscriptTitleAlign(align)).toBe(true);
+			expect(sanitizeTitleAlign(align)).toBe(align);
+			// Every side a title takes is a side the text takes too.
+			expect(isManuscriptTextAlign(align)).toBe(true);
+		}
+		expect(DEFAULT_MANUSCRIPT_PRESENTATION.titleAlign).toBe('start');
+		expect(isManuscriptTitleAlign('justify')).toBe(false);
+		expect(sanitizeTitleAlign('justify')).toBe('start');
+		expect(sanitizeTitleAlign('middle')).toBe('start');
+		expect(sanitizeTitleAlign(undefined)).toBe('start');
+		expect(sanitizeTitleAlign(1)).toBe('start');
 	});
 
 	it('clean a font list down to what a font name can carry', () => {
@@ -307,6 +347,7 @@ describe('presentationStyle', () => {
 			[PRESENTATION_PROPERTIES.paragraphSpacing]: '1',
 			[PRESENTATION_PROPERTIES.indent]: '0em',
 			[PRESENTATION_PROPERTIES.align]: 'justify',
+			[PRESENTATION_PROPERTIES.titleAlign]: null,
 			[PRESENTATION_PROPERTIES.hyphens]: null,
 			[PRESENTATION_PROPERTIES.tintLight]: null,
 			[PRESENTATION_PROPERTIES.tintDark]: null,
@@ -337,6 +378,35 @@ describe('presentationStyle', () => {
 		);
 	});
 
+	it('writes the middle and the far side in the stylesheet’s own words', () => {
+		const align = (textAlign: ManuscriptPresentation['textAlign']): string | null =>
+			presentationStyle(look({ textAlign })).properties[PRESENTATION_PROPERTIES.align] ?? null;
+		expect(align('center')).toBe('center');
+		expect(align('end')).toBe('end');
+		expect(align('justify')).toBe('justify');
+		expect(align('start')).toBeNull();
+		// Four alignments, four looks.
+		expect(
+			new Set(MANUSCRIPT_TEXT_ALIGNS.map((textAlign) => presentationShape(look({ textAlign })))).size,
+		).toBe(4);
+	});
+
+	it('writes where the titles sit only when it is not the start of the line', () => {
+		const title = (titleAlign: ManuscriptPresentation['titleAlign']): string | null =>
+			presentationStyle(look({ titleAlign })).properties[PRESENTATION_PROPERTIES.titleAlign] ?? null;
+		expect(PRESENTATION_PROPERTIES.titleAlign).toBe('--snowflake-method-manuscript-title-align');
+		expect(title('start')).toBeNull();
+		expect(title('center')).toBe('center');
+		expect(title('end')).toBe('end');
+		// The titles and the text are set apart: neither moves the other.
+		const centred = presentationStyle(look({ titleAlign: 'center', textAlign: 'end' }));
+		expect(centred.properties[PRESENTATION_PROPERTIES.titleAlign]).toBe('center');
+		expect(centred.properties[PRESENTATION_PROPERTIES.align]).toBe('end');
+		expect(
+			new Set(MANUSCRIPT_TITLE_ALIGNS.map((titleAlign) => presentationShape(look({ titleAlign })))).size,
+		).toBe(3);
+	});
+
 	it('writes each value the way the stylesheet reads it', () => {
 		const style = presentationStyle(
 			look({
@@ -364,6 +434,7 @@ describe('presentationStyle', () => {
 			[PRESENTATION_PROPERTIES.paragraphSpacing]: '0.5',
 			[PRESENTATION_PROPERTIES.indent]: '2em',
 			[PRESENTATION_PROPERTIES.align]: 'justify',
+			[PRESENTATION_PROPERTIES.titleAlign]: null,
 			[PRESENTATION_PROPERTIES.hyphens]: null,
 			[PRESENTATION_PROPERTIES.tintLight]: '#e5d8be',
 			[PRESENTATION_PROPERTIES.tintDark]: '#202e47',
@@ -376,6 +447,21 @@ describe('presentationStyle', () => {
 			'is-guide-solid': true,
 			'is-guide-dashed': false,
 		});
+	});
+
+	it('writes no indent while the text is centred or set to the far side', () => {
+		const indent = (textAlign: ManuscriptPresentation['textAlign']): string | null | undefined =>
+			presentationStyle(look({ firstLineIndent: 2, textAlign })).properties[
+				PRESENTATION_PROPERTIES.indent
+			];
+		expect(indent('start')).toBe('2em');
+		expect(indent('justify')).toBe('2em');
+		expect(indent('center')).toBe('0em');
+		expect(indent('end')).toBe('0em');
+		// The alignment alone still tells two such looks apart.
+		expect(presentationShape(look({ firstLineIndent: 2, textAlign: 'center' }))).not.toBe(
+			presentationShape(look({ firstLineIndent: 2, textAlign: 'end' })),
+		);
 	});
 
 	it('drops a font list nothing usable was typed into', () => {
@@ -409,6 +495,7 @@ describe('presentationShape', () => {
 			['contentWidth', 760],
 			['paragraphSpacing', 0.5],
 			['firstLineIndent', 2],
+			['titleAlign', 'center'],
 			['textAlign', 'start'],
 			['hyphenation', true],
 			['tintLight', '#c7e0c7'],

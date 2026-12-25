@@ -247,13 +247,13 @@ function sheetStyles(look: ExportLook, paper: ExportPaper, watermarked: boolean)
 		// page nothing is clipped, so a letter may still lean past the edge.
 		'main{overflow-y:clip}' +
 		'p,h1,h2,h3,h4,h5,h6{margin:0;white-space:pre-wrap}' +
-		`p{margin-top:${px(look.paragraphGap)};text-align:${look.justify ? 'justify' : 'start'};` +
+		`p{margin-top:${px(look.paragraphGap)};text-align:${look.align};` +
 		`hyphens:${look.hyphenate ? 'auto' : 'manual'}}` +
 		// The first line is set in by a blank box before it, as on the page.
 		`p::before{content:'';display:inline-block;width:${String(look.indent)}em}` +
 		`strong{font-weight:${String(Math.round(look.boldWeight))}}em{font-style:italic}` +
 		// A heading is kept whole and kept with what it heads.
-		'h1,h2,h3,h4,h5,h6{text-align:start;break-after:avoid;break-inside:avoid}' +
+		`h1,h2,h3,h4,h5,h6{text-align:${look.titleAlign};break-after:avoid;break-inside:avoid}` +
 		headings +
 		'.top{margin-top:0}.fresh{break-before:page}' +
 		'.mark{text-align:center}.mark::before{content:none}' +

@@ -84,6 +84,7 @@ describe('measuring the look of a dressed export', () => {
 			[PRESENTATION_PROPERTIES.paragraphSpacing]: '1',
 			[PRESENTATION_PROPERTIES.indent]: '2em',
 			[PRESENTATION_PROPERTIES.align]: 'justify',
+			[PRESENTATION_PROPERTIES.titleAlign]: '',
 			[PRESENTATION_PROPERTIES.hyphens]: '',
 			[PRESENTATION_PROPERTIES.tintLight]: '',
 			[PRESENTATION_PROPERTIES.tintDark]: '',

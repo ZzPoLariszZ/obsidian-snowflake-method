@@ -25,16 +25,42 @@ export function isManuscriptGuide(value: unknown): value is ManuscriptGuide {
 	return (MANUSCRIPT_GUIDES as readonly unknown[]).includes(value);
 }
 
-/** How paragraphs sit in the column: the theme's ragged right, or justified. */
-export type ManuscriptTextAlign = 'start' | 'justify';
+/**
+ * How paragraphs sit in the column: ragged on one side, centred, ragged on
+ * the other, or justified. `start` and `end` are the two sides as the
+ * writing runs, which the settings call left and right: what they are for a
+ * manuscript written left to right, and the other way round for one that is
+ * not.
+ */
+export type ManuscriptTextAlign = 'start' | 'center' | 'end' | 'justify';
 
+/** In the order the settings offer them, as a word processor's bar has them. */
 export const MANUSCRIPT_TEXT_ALIGNS: readonly ManuscriptTextAlign[] = [
 	'start',
+	'center',
+	'end',
 	'justify',
 ];
 
 export function isManuscriptTextAlign(value: unknown): value is ManuscriptTextAlign {
 	return (MANUSCRIPT_TEXT_ALIGNS as readonly unknown[]).includes(value);
+}
+
+/**
+ * How a title sits in the column: a heading of the text, and the name a
+ * note shows above it. A title is a line or two, which justifying would
+ * leave as it stands, so the three sides are all there is to choose.
+ */
+export type ManuscriptTitleAlign = 'start' | 'center' | 'end';
+
+export const MANUSCRIPT_TITLE_ALIGNS: readonly ManuscriptTitleAlign[] = [
+	'start',
+	'center',
+	'end',
+];
+
+export function isManuscriptTitleAlign(value: unknown): value is ManuscriptTitleAlign {
+	return (MANUSCRIPT_TITLE_ALIGNS as readonly unknown[]).includes(value);
 }
 
 /**
@@ -162,6 +188,8 @@ export interface ManuscriptPresentation {
 	paragraphSpacing: number;
 	/** How far the first line of a paragraph is set in, in em. */
 	firstLineIndent: number;
+	/** How the headings sit in the column, and a note's name above its text. */
+	titleAlign: ManuscriptTitleAlign;
 	textAlign: ManuscriptTextAlign;
 	/** Long words broken at line ends with a hyphen, from the browser's dictionary. */
 	hyphenation: boolean;
@@ -182,6 +210,9 @@ export const DEFAULT_MANUSCRIPT_PRESENTATION: Readonly<ManuscriptPresentation> =
 	// round, because the editor is where the author feels a jump.
 	paragraphSpacing: 1,
 	firstLineIndent: 0,
+	// Where every theme puts a heading, so a page nobody has touched reads
+	// as it always did.
+	titleAlign: 'start',
 	textAlign: 'justify',
 	hyphenation: false,
 	tintLight: '',
@@ -361,6 +392,23 @@ export function sanitizeFirstLineIndent(value: unknown): number {
 	);
 }
 
+/**
+ * The first-line indent a page of this alignment wears. An indent marks a
+ * paragraph's start along the edge its lines begin at, so it belongs to
+ * text that begins there, flush or justified. Centred, the same blank
+ * measure pushes the first line off the middle, by half its width and in
+ * plain sight under a centred title; set to the far side it only shortens
+ * that line. Both take none, and the setting keeps its number for the day
+ * the text goes back.
+ */
+export function firstLineIndentOf(
+	look: Pick<ManuscriptPresentation, 'firstLineIndent' | 'textAlign'>,
+): number {
+	return look.textAlign === 'center' || look.textAlign === 'end'
+		? 0
+		: look.firstLineIndent;
+}
+
 const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
 
 /** A six-digit hex color, lowercased; anything else is the theme's own. */
@@ -378,6 +426,12 @@ export function sanitizeTextAlign(value: unknown): ManuscriptTextAlign {
 	return isManuscriptTextAlign(value)
 		? value
 		: DEFAULT_MANUSCRIPT_PRESENTATION.textAlign;
+}
+
+export function sanitizeTitleAlign(value: unknown): ManuscriptTitleAlign {
+	return isManuscriptTitleAlign(value)
+		? value
+		: DEFAULT_MANUSCRIPT_PRESENTATION.titleAlign;
 }
 
 export function sanitizeHyphenation(value: unknown): boolean {
@@ -503,6 +557,7 @@ export const PRESENTATION_PROPERTIES = {
 	paragraphSpacing: '--snowflake-method-manuscript-paragraph-spacing',
 	indent: '--snowflake-method-manuscript-indent',
 	align: '--snowflake-method-manuscript-align',
+	titleAlign: '--snowflake-method-manuscript-title-align',
 	hyphens: '--snowflake-method-manuscript-hyphens',
 	tintLight: '--snowflake-method-manuscript-tint-light',
 	tintDark: '--snowflake-method-manuscript-tint-dark',
@@ -537,11 +592,15 @@ export function presentationStyle(look: ManuscriptPresentation): PresentationSty
 			[PRESENTATION_PROPERTIES.width]:
 				look.contentWidth > 0 ? `${String(look.contentWidth)}px` : null,
 			[PRESENTATION_PROPERTIES.paragraphSpacing]: String(look.paragraphSpacing),
-			[PRESENTATION_PROPERTIES.indent]: `${String(look.firstLineIndent)}em`,
-			// The stylesheet falls back to the theme's ragged right and to manual
-			// hyphens, so both are only ever written when they say something.
+			[PRESENTATION_PROPERTIES.indent]: `${String(firstLineIndentOf(look))}em`,
+			// The stylesheet falls back to the start of the line for the text and
+			// for the titles, and to manual hyphens, so each is only ever written
+			// when it says something else. The values are the stylesheet's own
+			// words for the four alignments.
 			[PRESENTATION_PROPERTIES.align]:
-				look.textAlign === 'justify' ? 'justify' : null,
+				look.textAlign === 'start' ? null : look.textAlign,
+			[PRESENTATION_PROPERTIES.titleAlign]:
+				look.titleAlign === 'start' ? null : look.titleAlign,
 			[PRESENTATION_PROPERTIES.hyphens]: look.hyphenation ? 'auto' : null,
 			[PRESENTATION_PROPERTIES.tintLight]:
 				look.tintLight.length > 0 ? look.tintLight : null,

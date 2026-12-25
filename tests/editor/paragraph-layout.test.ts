@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 
-import { MARKDOWN_LANGUAGE, paragraphLayout } from '../../src/editor';
+import { MARKDOWN_LANGUAGE, headingLines, paragraphLayout } from '../../src/editor';
 
 /**
  * The layout of a document as line numbers, which is how a reader sees it,
@@ -254,5 +254,71 @@ describe('paragraphLayout', () => {
 			lines: [5],
 			blank: [4],
 		});
+	});
+});
+
+/** The lines of the document's own headings, by number, off a tree parsed to the end. */
+function headingsOf(doc: string, range?: { from: number; to: number }): number[] {
+	const state = EditorState.create({ doc, extensions: MARKDOWN_LANGUAGE });
+	const tree = ensureSyntaxTree(state, state.doc.length, Number.POSITIVE_INFINITY);
+	if (tree === null) throw new Error('The grammar did not read the document to its end');
+	return headingLines(state, range?.from ?? 0, range?.to ?? state.doc.length, tree).map(
+		(at) => state.doc.lineAt(at).number,
+	);
+}
+
+describe('headingLines', () => {
+	it('finds every level a number sign opens', () => {
+		const doc = ['# One', '## Two', '### Three', '#### Four', '##### Five', '###### Six', '####### Seven'].join('\n');
+		// Seven number signs open no heading: the line is a paragraph's.
+		expect(headingsOf(doc)).toEqual([1, 2, 3, 4, 5, 6]);
+	});
+
+	it('takes an underlined heading whole, its rule with it', () => {
+		const doc = ['Chapter One', '===========', '', 'Prose.', '', 'A scene', 'in two lines', '---', '', 'More prose.'].join('\n');
+		expect(headingsOf(doc)).toEqual([1, 2, 6, 7, 8]);
+	});
+
+	it('leaves the paragraphs, the tags and the code that only look like headings', () => {
+		const doc = [
+			'#tag opens a paragraph',
+			'',
+			'```',
+			'# a comment in code',
+			'```',
+			'',
+			'    # set in as code',
+			'',
+			'# Real',
+		].join('\n');
+		expect(headingsOf(doc)).toEqual([9]);
+	});
+
+	it('leaves a heading inside a quote or a list to the quote or the list', () => {
+		const doc = ['> # Quoted', '', '- # Listed', '', '1. ## Numbered', '', '## Own'].join('\n');
+		expect(headingsOf(doc)).toEqual([7]);
+	});
+
+	it('marks a heading with nothing after its number sign, and one with a closing run', () => {
+		const doc = ['#', '', '## Closed ##', '', 'Prose.'].join('\n');
+		expect(headingsOf(doc)).toEqual([1, 3]);
+	});
+
+	it('answers for the range it is asked about', () => {
+		const doc = ['# First', '', 'Prose.', '', '## Second', '', 'More.', '', '### Third'].join('\n');
+		const state = EditorState.create({ doc });
+		const second = state.doc.line(5);
+		expect(headingsOf(doc, { from: second.from, to: second.to })).toEqual([5]);
+		expect(headingsOf(doc, { from: state.doc.line(3).from, to: state.doc.line(3).to })).toEqual([]);
+		expect(headingsOf(doc)).toEqual([1, 5, 9]);
+	});
+
+	it('and the paragraph lines never share a line', () => {
+		const doc = ['# Title', '', 'First paragraph', 'on two lines.', '', 'Underlined', '---', '', 'Last.'].join('\n');
+		const layout = layoutOf(doc);
+		const headings = headingsOf(doc);
+		expect(headings).toEqual([1, 6, 7]);
+		expect(layout.lines).toEqual([3, 4, 9]);
+		expect(headings.filter((line) => layout.lines.includes(line))).toEqual([]);
 	});
 });

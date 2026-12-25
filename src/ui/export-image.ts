@@ -305,7 +305,8 @@ function standSheet(
 	set('line', px(look.lineHeight));
 	set('gap', px(look.paragraphGap));
 	set('indent', `${String(look.indent)}em`);
-	set('align', look.justify ? 'justify' : 'start');
+	set('align', look.align);
+	set('title-align', look.titleAlign);
 	set('hyphens', look.hyphenate ? 'auto' : 'manual');
 	set('bold', String(Math.round(look.boldWeight)));
 	const blocks: StoodBlock[] = [];
@@ -735,10 +736,11 @@ async function layOut(
 		if (pen === null) throw new Error('This page has no canvas to draw on.');
 		const faces = measureFaces(root, look, specs, range, pen);
 		const placed = blocks.map((block) => placeBlock(range, block, faces, origin, pen));
-		if (look.justify) askNaturals(root, range, placed, origin);
+		const justified = look.align === 'justify';
+		if (justified) askNaturals(root, range, placed, origin);
 		const alone = new Map<string, number>();
 		blocks.forEach((block, at) => {
-			const strokes = strokesOf(placed[at] ?? [], !block.heading, look.justify, faces, pen, alone);
+			const strokes = strokesOf(placed[at] ?? [], !block.heading, justified, faces, pen, alone);
 			for (const stroke of strokes) pieceAt(pieces, stroke.y)?.strokes.push(stroke);
 		});
 		return laid;

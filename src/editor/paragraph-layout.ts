@@ -129,6 +129,54 @@ export function paragraphLayout(
 	return { first, lines, blank };
 }
 
+/** The grammar's names for a heading: the six a number sign opens, and the two a rule underlines. */
+const HEADING_BLOCKS = new Set([
+	'ATXHeading1',
+	'ATXHeading2',
+	'ATXHeading3',
+	'ATXHeading4',
+	'ATXHeading5',
+	'ATXHeading6',
+	'SetextHeading1',
+	'SetextHeading2',
+]);
+
+/**
+ * Start offsets of every line of a heading that is the document's own,
+ * within a range of it: the lines the typography sits as titles.
+ *
+ * An underlined heading is all of its lines, the underline with them, so
+ * the rule under a centred title is centred too. A heading written inside
+ * a quote or a list is the quote's or the list's, as a paragraph there is,
+ * and the page's own rule reaches only the headings that are the page's
+ * children: the walk stops at every block that is not a heading, and never
+ * goes down into one.
+ */
+export function headingLines(
+	state: EditorState,
+	from: number,
+	to: number,
+	tree: ReturnType<typeof syntaxTree> = syntaxTree(state),
+): number[] {
+	const doc = state.doc;
+	const lines: number[] = [];
+	tree.iterate({
+		from,
+		to,
+		enter: (node) => {
+			if (node.name === 'Document') return true;
+			if (HEADING_BLOCKS.has(node.name)) {
+				const last = doc.lineAt(node.to).number;
+				for (let number = doc.lineAt(node.from).number; number <= last; number += 1) {
+					lines.push(doc.line(number).from);
+				}
+			}
+			return false;
+		},
+	});
+	return lines;
+}
+
 /**
  * What each line of the text is, read off the text alone: the kinds the
  * layout tells apart, and the kinds Enter asks about. An opaque block and a

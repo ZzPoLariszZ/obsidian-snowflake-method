@@ -59,7 +59,8 @@ describe('the look of a dressed export', () => {
 		// One line between paragraphs, which is the setting's own default.
 		expect(look.paragraphGap).toBe(24);
 		expect(look.indent).toBe(0);
-		expect(look.justify).toBe(true);
+		expect(look.align).toBe('justify');
+		expect(look.titleAlign).toBe('start');
 		expect(look.hyphenate).toBe(false);
 		expect(look.width).toBe(700);
 		expect(look.headings).toHaveLength(6);
@@ -121,12 +122,32 @@ describe('the look of a dressed export', () => {
 		expect(look.paragraphGap).toBe(18);
 		expect(look.width).toBe(520);
 		expect(look.indent).toBe(2);
-		expect(look.justify).toBe(false);
+		expect(look.align).toBe('start');
 		expect(look.hyphenate).toBe(true);
 		// The list a page draws with is the one the window resolved, and the
 		// face another program is told is the author's first.
 		expect(look.fontFamily).toBe('"Songti SC", "Fallback", sans-serif');
 		expect(look.faces).toEqual(['Songti SC']);
+	});
+
+	it('sits the paragraphs and the headings where the typography sits them', () => {
+		for (const textAlign of ['start', 'center', 'end', 'justify'] as const) {
+			for (const titleAlign of ['start', 'center', 'end'] as const) {
+				const look = resolveExportLook(dress({ textAlign, titleAlign }), null);
+				expect([look.align, look.titleAlign]).toEqual([textAlign, titleAlign]);
+			}
+		}
+	});
+
+	it('sets a paragraph in only where the page does', () => {
+		// The page takes no first-line indent while its text is centred or set
+		// to the far side, and a file made from it takes none either.
+		const indent = (textAlign: 'start' | 'center' | 'end' | 'justify'): number =>
+			resolveExportLook(dress({ firstLineIndent: 2, textAlign }), null).indent;
+		expect(indent('start')).toBe(2);
+		expect(indent('justify')).toBe(2);
+		expect(indent('center')).toBe(0);
+		expect(indent('end')).toBe(0);
 	});
 
 	it('takes the theme\'s measures from the window for what is left at the theme\'s', () => {

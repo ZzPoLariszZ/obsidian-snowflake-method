@@ -19,9 +19,12 @@ import {
 	type ExportSeparator,
 } from './export-prose';
 import {
+	firstLineIndentOf,
 	fontFamilyValue,
 	namedFontFaces,
 	type ManuscriptPresentation,
+	type ManuscriptTextAlign,
+	type ManuscriptTitleAlign,
 } from './manuscript-presentation';
 import type { ProjectLanguage } from './types';
 
@@ -120,7 +123,10 @@ export interface ExportLook {
 	paragraphGap: number;
 	/** How far a paragraph's first line is set in, in em. */
 	indent: number;
-	justify: boolean;
+	/** Where a paragraph's lines sit in the column. */
+	align: ManuscriptTextAlign;
+	/** Where a heading's lines sit in it. */
+	titleAlign: ManuscriptTitleAlign;
 	hyphenate: boolean;
 	/** The width of the text column, for a format with no sheet of paper. */
 	width: number;
@@ -244,8 +250,10 @@ export function resolveExportLook(
 		fontSize,
 		lineHeight,
 		paragraphGap,
-		indent: presentation.firstLineIndent,
-		justify: presentation.textAlign === 'justify',
+		// The page's own rule: centred and far-side text takes no indent.
+		indent: firstLineIndentOf(presentation),
+		align: presentation.textAlign,
+		titleAlign: presentation.titleAlign,
 		hyphenate: presentation.hyphenation,
 		width:
 			presentation.contentWidth > 0

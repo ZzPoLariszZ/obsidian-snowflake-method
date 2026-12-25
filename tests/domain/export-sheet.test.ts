@@ -193,6 +193,24 @@ describe('a sheet that prints', () => {
 		expect(dressed).toContain('.blank{height:32.4px}');
 	});
 
+	it('sits the paragraphs and the headings where the typography sits them, each by its own choice', () => {
+		const stylesFor = (over: Partial<ManuscriptPresentation>): string =>
+			stylesOf(exportSheet(documentOf(['x\n']), lookOf(over), 'a4'));
+		for (const textAlign of ['start', 'center', 'end', 'justify'] as const) {
+			const styles = stylesFor({ textAlign });
+			expect(styles).toContain(`p{margin-top:24px;text-align:${textAlign};hyphens:manual}`);
+			// The headings keep their own side whatever the paragraphs do.
+			expect(styles).toContain('h1,h2,h3,h4,h5,h6{text-align:start;break-after:avoid;break-inside:avoid}');
+		}
+		for (const titleAlign of ['start', 'center', 'end'] as const) {
+			const styles = stylesFor({ titleAlign });
+			expect(styles).toContain(`h1,h2,h3,h4,h5,h6{text-align:${titleAlign};break-after:avoid;break-inside:avoid}`);
+			expect(styles).toContain('p{margin-top:24px;text-align:justify;hyphens:manual}');
+		}
+		// The mark between two notes stands in the middle whatever either says.
+		expect(stylesFor({ titleAlign: 'end', textAlign: 'end' })).toContain('.mark{text-align:center}');
+	});
+
 	it('lets no font name close the styles early', () => {
 		const look = { ...lookOf(), fontFamily: '"A</style><script>x</script>",\nserif' };
 		const sheet = exportSheet(documentOf(['x\n']), look, 'a4');

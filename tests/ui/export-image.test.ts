@@ -411,7 +411,8 @@ describe('drawing a document as pictures', () => {
 			lineHeight: 20,
 			paragraphGap: 10,
 			indent: 2,
-			justify: true,
+			align: 'justify',
+			titleAlign: 'start',
 			hyphenate: true,
 			width: COLUMN * WIDE,
 			boldWeight: 600,
@@ -614,6 +615,7 @@ describe('drawing a document as pictures', () => {
 			'--snowflake-method-image-gap': '10px',
 			'--snowflake-method-image-indent': '2em',
 			'--snowflake-method-image-align': 'justify',
+			'--snowflake-method-image-title-align': 'start',
 			'--snowflake-method-image-hyphens': 'auto',
 			'--snowflake-method-image-bold': '600',
 		});
@@ -867,13 +869,33 @@ describe('drawing a document as pictures', () => {
 	});
 
 	it('asks nothing a second time where the lines are not justified, and moves nothing', async () => {
-		look = { ...look, justify: false };
+		look = { ...look, align: 'start' };
 		stretched = { 雪: 6 };
 		const note = document([paragraph('ab雪花」「')]);
 		await drawer.draw(note, 0, await drawer.count(note));
 		expect(aligns).toEqual(['start']);
 		expect(strokes(made[0])).toEqual(['ab@40,54', '雪@60,54', '花@70,54', '」@80,54', '「@85,54']);
 		expect(seen?.properties['--snowflake-method-image-align']).toBe('start');
+	});
+
+	it('hands the sheet the middle and the far side as they are, and asks nothing a second time for either', async () => {
+		/** Read through a call, so the checker does not hold the sheet to what was last put there. */
+		const sheet = (): typeof seen => seen;
+		const note = document([heading('题'), paragraph('ab雪花」「')]);
+		for (const align of ['center', 'end'] as const) {
+			look = { ...look, align, titleAlign: align === 'center' ? 'end' : 'center' };
+			aligns = [];
+			// The sheet is read the first time it is stood up, so each round reads its own.
+			seen = null;
+			stretched = { 雪: 6 };
+			await drawer.draw(note, 0, await drawer.count(note));
+			// Only a justified line is stretched, so only a justified sheet is asked twice.
+			expect(aligns).toEqual([align]);
+			expect(sheet()?.properties['--snowflake-method-image-align']).toBe(align);
+			expect(sheet()?.properties['--snowflake-method-image-title-align']).toBe(
+				align === 'center' ? 'end' : 'center',
+			);
+		}
 	});
 
 	it('cuts a note too long for one picture of the height asked for as a book is into pages, and draws each stretch from its own top', async () => {

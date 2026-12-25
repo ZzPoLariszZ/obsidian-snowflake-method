@@ -213,7 +213,24 @@ function documentXml(document: ExportDocument, paper: ExportPaper): string {
 	);
 }
 
-function headingStyleXml(heading: ExportHeadingLook, level: number): string {
+/**
+ * An alignment as Word writes it on a paragraph. The start of the line is
+ * Word's own for a paragraph and is left unsaid there, while a heading
+ * always says its own, since it is built on the paragraph's style and
+ * would take the paragraph's otherwise.
+ */
+const WORD_ALIGNMENT = {
+	start: 'left',
+	center: 'center',
+	end: 'right',
+	justify: 'both',
+} as const;
+
+function headingStyleXml(
+	heading: ExportHeadingLook,
+	level: number,
+	align: ExportLook['titleAlign'],
+): string {
 	const size = String(halfPoints(heading.fontSize));
 	return (
 		`<w:style w:type="paragraph" w:styleId="Heading${String(level)}">` +
@@ -225,7 +242,7 @@ function headingStyleXml(heading: ExportHeadingLook, level: number): string {
 		'<w:pPr><w:keepNext/><w:keepLines/>' +
 		`<w:spacing w:before="${String(twips(heading.before))}" w:after="${String(twips(heading.after))}" ` +
 		`w:line="${String(twips(heading.lineHeight))}" w:lineRule="atLeast"/>` +
-		`${NO_INDENT}<w:jc w:val="left"/><w:outlineLvl w:val="${String(level - 1)}"/></w:pPr>` +
+		`${NO_INDENT}<w:jc w:val="${WORD_ALIGNMENT[align]}"/><w:outlineLvl w:val="${String(level - 1)}"/></w:pPr>` +
 		`<w:rPr>${heading.bold ? '<w:b/><w:bCs/>' : ''}${heading.italic ? '<w:i/><w:iCs/>' : ''}` +
 		`<w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`
 	);
@@ -263,8 +280,8 @@ function stylesXml(document: ExportDocument, look: ExportLook): string {
 		'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>' +
 		`<w:pPr><w:spacing w:before="${String(twips(look.paragraphGap))}" w:after="0" ` +
 		`w:line="${String(twips(look.lineHeight))}" w:lineRule="exact"/>${indent}` +
-		`${look.justify ? '<w:jc w:val="both"/>' : ''}</w:pPr></w:style>` +
-		`${look.headings.slice(0, 6).map((heading, index) => headingStyleXml(heading, index + 1)).join('')}` +
+		`${look.align === 'start' ? '' : `<w:jc w:val="${WORD_ALIGNMENT[look.align]}"/>`}</w:pPr></w:style>` +
+		`${look.headings.slice(0, 6).map((heading, index) => headingStyleXml(heading, index + 1, look.titleAlign)).join('')}` +
 		'</w:styles>'
 	);
 }

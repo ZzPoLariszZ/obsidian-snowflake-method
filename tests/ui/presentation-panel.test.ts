@@ -113,6 +113,21 @@ function panel(over: Partial<PresentationPanelDeps> = {}) {
 	return { opened, closed, names: (): string[] => rows.map((row) => row.name) };
 }
 
+describe('the typography popover’s alignment rows', () => {
+	it('asks where the titles sit just above where the text sits, in the stream and above a note', () => {
+		for (const over of [{}, { guides: false }, { oneClickFormat: () => undefined }]) {
+			rows.length = 0;
+			const { names } = panel(over);
+			const at = names().indexOf('settings.manuscriptTextAlign.name');
+			expect(at).toBeGreaterThan(1);
+			expect(names()[at - 1]).toBe('settings.manuscriptTitleAlign.name');
+			expect(names()[at - 2]).toBe('settings.manuscriptFirstLineIndent.name');
+			// One row each: the titles are asked about once.
+			expect(names().filter((name) => name === 'settings.manuscriptTitleAlign.name')).toHaveLength(1);
+		}
+	});
+});
+
 describe('the typography popover’s one-click formatting row', () => {
 	it('stands under the Enter row in the stream, which hands the formatting in', () => {
 		const { names } = panel({ oneClickFormat: () => undefined });
