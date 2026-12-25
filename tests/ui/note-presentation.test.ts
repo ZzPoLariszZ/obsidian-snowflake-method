@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
 	DEFAULT_MANUSCRIPT_PRESENTATION,
 	PRESENTATION_PROPERTIES,
+	TITLE_ALIGNED_CLASS,
 	type ManuscriptPresentation,
 	type PresentationScope,
 } from '../../src/domain';
@@ -98,6 +99,33 @@ describe('NotePresentation', () => {
 		expect(root.classList.contains('is-guide-dashed')).toBe(false);
 		expect(root.classList.contains('is-guide-solid')).toBe(false);
 		expect(root.getAttribute('lang')).toBe('en');
+	});
+
+	it('marks a note whose titles were moved, and leaves the titles of any other to its theme', () => {
+		const { presentation, notes, setLook, setScope } = harness('project');
+		presentation.apply();
+		const root = notes[0]?.containerEl as HTMLElement;
+		// Left where they were: no class, so the stylesheet says nothing of them.
+		expect(root.classList.contains(TITLE_ALIGNED_CLASS)).toBe(false);
+		expect(root.style.getPropertyValue(PRESENTATION_PROPERTIES.titleAlign)).toBe('');
+		setLook({ ...look, titleAlign: 'center' });
+		presentation.apply();
+		expect(root.classList.contains(TITLE_ALIGNED_CLASS)).toBe(true);
+		expect(root.style.getPropertyValue(PRESENTATION_PROPERTIES.titleAlign)).toBe('center');
+		// The grid lines stay the stream's alone beside it.
+		expect(root.classList.contains('is-guide-dashed')).toBe(false);
+		setLook({ ...look, titleAlign: 'start' });
+		presentation.apply();
+		expect(root.classList.contains(TITLE_ALIGNED_CLASS)).toBe(false);
+		expect(root.style.getPropertyValue(PRESENTATION_PROPERTIES.titleAlign)).toBe('');
+		// And it leaves with the dress.
+		setLook({ ...look, titleAlign: 'end' });
+		presentation.apply();
+		expect(root.classList.contains(TITLE_ALIGNED_CLASS)).toBe(true);
+		setScope('stream');
+		presentation.apply();
+		expect(root.classList.contains(TITLE_ALIGNED_CLASS)).toBe(false);
+		expect(root.getAttribute('style') ?? '').toBe('');
 	});
 
 	it('takes every trace off a note the scope no longer reaches', () => {

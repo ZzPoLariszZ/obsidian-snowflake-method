@@ -7265,15 +7265,17 @@ body {
    says, in both halves. The page's rule reaches the headings that are the
    page's own children, and the editor marks the same ones from the
    grammar, so a heading written inside a quote or a list stays the
-   quote's or the list's in both. Left at the start of the line, the
-   variable is absent and the fallback says the same. */
-.snowflake-method-segment-rendered.markdown-rendered > h1,
-.snowflake-method-segment-rendered.markdown-rendered > h2,
-.snowflake-method-segment-rendered.markdown-rendered > h3,
-.snowflake-method-segment-rendered.markdown-rendered > h4,
-.snowflake-method-segment-rendered.markdown-rendered > h5,
-.snowflake-method-segment-rendered.markdown-rendered > h6,
-.snowflake-method-segment-body .cm-line.snowflake-method-heading-line {
+   quote's or the list's in both. Said only on a page that wears the class,
+   which is one whose titles were moved to the middle or to the far side.
+   Left where they were, where a title stands is the theme's to say, and a
+   theme or a snippet that centres its headings goes on centring them. */
+.snowflake-method-manuscript-view.is-title-aligned .snowflake-method-segment-rendered.markdown-rendered > h1,
+.snowflake-method-manuscript-view.is-title-aligned .snowflake-method-segment-rendered.markdown-rendered > h2,
+.snowflake-method-manuscript-view.is-title-aligned .snowflake-method-segment-rendered.markdown-rendered > h3,
+.snowflake-method-manuscript-view.is-title-aligned .snowflake-method-segment-rendered.markdown-rendered > h4,
+.snowflake-method-manuscript-view.is-title-aligned .snowflake-method-segment-rendered.markdown-rendered > h5,
+.snowflake-method-manuscript-view.is-title-aligned .snowflake-method-segment-rendered.markdown-rendered > h6,
+.snowflake-method-manuscript-view.is-title-aligned .snowflake-method-segment-body .cm-line.snowflake-method-heading-line {
 	text-align: var(--snowflake-method-manuscript-title-align, start);
 }
 
@@ -21667,15 +21669,16 @@ body.snowflake-method-align-fields .snowflake-method-source-summary-content {
    view, each in its block's box, the heading lines of the editor, which
    the app marks itself, and the note's name above the text, which is the
    first title a reader meets and would otherwise stand apart from the
-   headings under it. */
-.snowflake-method-note-dressed .markdown-preview-section > div > h1,
-.snowflake-method-note-dressed .markdown-preview-section > div > h2,
-.snowflake-method-note-dressed .markdown-preview-section > div > h3,
-.snowflake-method-note-dressed .markdown-preview-section > div > h4,
-.snowflake-method-note-dressed .markdown-preview-section > div > h5,
-.snowflake-method-note-dressed .markdown-preview-section > div > h6,
-.snowflake-method-note-dressed .markdown-source-view .cm-line.HyperMD-header,
-.snowflake-method-note-dressed .inline-title {
+   headings under it. Under the same class as the stream's, so a note whose
+   titles were left where they were keeps them where its theme has them. */
+.snowflake-method-note-dressed.is-title-aligned .markdown-preview-section > div > h1,
+.snowflake-method-note-dressed.is-title-aligned .markdown-preview-section > div > h2,
+.snowflake-method-note-dressed.is-title-aligned .markdown-preview-section > div > h3,
+.snowflake-method-note-dressed.is-title-aligned .markdown-preview-section > div > h4,
+.snowflake-method-note-dressed.is-title-aligned .markdown-preview-section > div > h5,
+.snowflake-method-note-dressed.is-title-aligned .markdown-preview-section > div > h6,
+.snowflake-method-note-dressed.is-title-aligned .markdown-source-view .cm-line.HyperMD-header,
+.snowflake-method-note-dressed.is-title-aligned .inline-title {
 	text-align: var(--snowflake-method-manuscript-title-align, start);
 }
 

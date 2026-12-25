@@ -14,6 +14,7 @@ import {
 	PARAGRAPH_SPACING_STOPS,
 	PRESENTATION_LIMITS,
 	PRESENTATION_PROPERTIES,
+	TITLE_ALIGNED_CLASS,
 	firstLineIndentOf,
 	fontFamilyValue,
 	isManuscriptGuide,
@@ -355,6 +356,7 @@ describe('presentationStyle', () => {
 		expect(style.classes).toEqual({
 			'is-guide-solid': false,
 			'is-guide-dashed': false,
+			[TITLE_ALIGNED_CLASS]: false,
 		});
 	});
 
@@ -407,6 +409,19 @@ describe('presentationStyle', () => {
 		).toBe(3);
 	});
 
+	it('marks a page whose titles were moved, and no page whose titles were left', () => {
+		const marked = (titleAlign: ManuscriptPresentation['titleAlign']): boolean | undefined =>
+			presentationStyle(look({ titleAlign })).classes[TITLE_ALIGNED_CLASS];
+		expect(TITLE_ALIGNED_CLASS).toBe('is-title-aligned');
+		// Left where they were, nothing is said of the titles at all, and a
+		// theme that centres its headings is left to.
+		expect(marked('start')).toBe(false);
+		expect(marked('center')).toBe(true);
+		expect(marked('end')).toBe(true);
+		// Where the text sits says nothing of the titles.
+		expect(presentationStyle(look({ textAlign: 'center' })).classes[TITLE_ALIGNED_CLASS]).toBe(false);
+	});
+
 	it('writes each value the way the stylesheet reads it', () => {
 		const style = presentationStyle(
 			look({
@@ -442,10 +457,12 @@ describe('presentationStyle', () => {
 		expect(style.classes).toEqual({
 			'is-guide-solid': false,
 			'is-guide-dashed': true,
+			[TITLE_ALIGNED_CLASS]: false,
 		});
 		expect(presentationStyle(look({ guide: 'solid' })).classes).toEqual({
 			'is-guide-solid': true,
 			'is-guide-dashed': false,
+			[TITLE_ALIGNED_CLASS]: false,
 		});
 	});
 

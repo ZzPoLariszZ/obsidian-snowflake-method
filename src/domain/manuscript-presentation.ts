@@ -563,6 +563,14 @@ export const PRESENTATION_PROPERTIES = {
 	tintDark: '--snowflake-method-manuscript-tint-dark',
 } as const;
 
+/**
+ * Worn by a page whose titles the typography sits somewhere: the stream's
+ * root, and a dressed note. With the titles left where they were nothing
+ * wears it and the stylesheet says nothing of where a title stands, so a
+ * theme or a snippet that centres its headings is left to.
+ */
+export const TITLE_ALIGNED_CLASS = 'is-title-aligned';
+
 export interface PresentationStyle {
 	/** Custom property values for the stream's root; null takes one off. */
 	properties: Record<string, string | null>;
@@ -593,10 +601,11 @@ export function presentationStyle(look: ManuscriptPresentation): PresentationSty
 				look.contentWidth > 0 ? `${String(look.contentWidth)}px` : null,
 			[PRESENTATION_PROPERTIES.paragraphSpacing]: String(look.paragraphSpacing),
 			[PRESENTATION_PROPERTIES.indent]: `${String(firstLineIndentOf(look))}em`,
-			// The stylesheet falls back to the start of the line for the text and
-			// for the titles, and to manual hyphens, so each is only ever written
-			// when it says something else. The values are the stylesheet's own
-			// words for the four alignments.
+			// The stylesheet falls back to the start of the line for the text,
+			// and to manual hyphens, so each is only ever written when it says
+			// something else. Where the titles sit is written the same way, and
+			// read only under the class below. The values are the stylesheet's
+			// own words for the four alignments.
 			[PRESENTATION_PROPERTIES.align]:
 				look.textAlign === 'start' ? null : look.textAlign,
 			[PRESENTATION_PROPERTIES.titleAlign]:
@@ -610,6 +619,7 @@ export function presentationStyle(look: ManuscriptPresentation): PresentationSty
 		classes: {
 			'is-guide-solid': look.guide === 'solid',
 			'is-guide-dashed': look.guide === 'dashed',
+			[TITLE_ALIGNED_CLASS]: look.titleAlign !== 'start',
 		},
 	};
 }

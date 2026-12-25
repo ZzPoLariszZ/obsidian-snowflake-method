@@ -1,5 +1,6 @@
 import {
 	PRESENTATION_PROPERTIES,
+	TITLE_ALIGNED_CLASS,
 	noteWearsPresentation,
 	presentationShape,
 	presentationStyle,
@@ -141,8 +142,11 @@ export class NotePresentation {
 		}
 		root.addClass(NOTE_DRESS_CLASS);
 		note.tabHeaderEl?.addClass(NOTE_TAB_DRESS_CLASS);
-		// The classes are the guide lines, which a note never wears.
-		root.removeClass(...Object.keys(style.classes));
+		// Of the classes a note wears the one that sits its titles, and never
+		// the guide lines.
+		for (const [name, on] of Object.entries(style.classes)) {
+			root.toggleClass(name, on && name === TITLE_ALIGNED_CLASS);
+		}
 		// The page speaks the project's language, as the stream does, so
 		// hyphenation dictionaries and CJK fallback follow it. Only a tongue
 		// this plugin wrote is ever taken off again.

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import engine from '@xyflow/react/dist/base.css?raw';
 
 import styles from '../styles.css?raw';
-import { FOCUS_FADE_PROPERTIES, PRESENTATION_PROPERTIES, TINT_REACH_CLASSES } from '../src/domain';
+import { FOCUS_FADE_PROPERTIES, PRESENTATION_PROPERTIES, TINT_REACH_CLASSES, TITLE_ALIGNED_CLASS } from '../src/domain';
 import { RAIL_FLOOR, RAIL_ROOM, RAIL_TIGHT_MARGIN, RAIL_WIDTH } from '../src/ui/margin-room';
 import { scopeCss } from './helpers/scope-css';
 
@@ -351,20 +351,23 @@ describe('styles.css', () => {
 	/**
 	 * The titles sit where the typography says, wherever a heading is drawn:
 	 * the stream's two halves, a dressed note's two views, and the note's
-	 * name above its text. One variable for all of them, the start of the
-	 * line where it is absent, and no heading reached but the page's own.
+	 * name above its text. One variable for all of them, read only on a page
+	 * that wears the class for titles that were moved, and no heading
+	 * reached but the page's own.
 	 */
 	it('sits the titles where the typography says, in the stream and in a dressed note', () => {
 		const rule = `text-align: var(${PRESENTATION_PROPERTIES.titleAlign}, start)`;
+		const stream = `.snowflake-method-manuscript-view.${TITLE_ALIGNED_CLASS}`;
+		const note = `.snowflake-method-note-dressed.${TITLE_ALIGNED_CLASS}`;
 		for (const level of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) {
-			expect(declarations(`.snowflake-method-segment-rendered.markdown-rendered > ${level}`)).toContain(rule);
-			expect(declarations(`.snowflake-method-note-dressed .markdown-preview-section > div > ${level}`)).toContain(rule);
+			expect(declarations(`${stream} .snowflake-method-segment-rendered.markdown-rendered > ${level}`)).toContain(rule);
+			expect(declarations(`${note} .markdown-preview-section > div > ${level}`)).toContain(rule);
 		}
 		// The editors: the stream's own marks its heading lines itself, and
 		// the app's editor marks its own.
-		expect(declarations('.snowflake-method-segment-body .cm-line.snowflake-method-heading-line')).toContain(rule);
-		expect(declarations('.snowflake-method-note-dressed .markdown-source-view .cm-line.HyperMD-header')).toContain(rule);
-		expect(declarations('.snowflake-method-note-dressed .inline-title')).toContain(rule);
+		expect(declarations(`${stream} .snowflake-method-segment-body .cm-line.snowflake-method-heading-line`)).toContain(rule);
+		expect(declarations(`${note} .markdown-source-view .cm-line.HyperMD-header`)).toContain(rule);
+		expect(declarations(`${note} .inline-title`)).toContain(rule);
 		// A paragraph keeps its own variable: a title's side is not the text's.
 		for (const selector of [
 			'.snowflake-method-segment-rendered.markdown-rendered > p',
@@ -378,6 +381,28 @@ describe('styles.css', () => {
 		expect(declarations('.snowflake-method-export-image-heading')).toContain(
 			'text-align: var(--snowflake-method-image-title-align, start)',
 		);
+	});
+
+	/**
+	 * Titles left where they were are the theme's: a rule that said the start
+	 * of the line of every heading outweighed a theme or a snippet that
+	 * centres them, and moved its titles to the left with no setting touched.
+	 * So nothing reads the titles' variable but under the class a page wears
+	 * once its titles were moved.
+	 */
+	it('says nothing of where a title stands on a page whose titles were left alone', () => {
+		const reading = styles
+			.replace(/\/\*[\s\S]*?\*\//g, ' ')
+			.split('}')
+			.filter((entry) => (entry.split('{')[1] ?? '').includes(PRESENTATION_PROPERTIES.titleAlign))
+			.flatMap((entry) => (entry.split('{')[0] ?? '').split(','))
+			.map((one) => one.trim().replace(/\s+/gu, ' '));
+		expect(reading.length).toBeGreaterThan(0);
+		for (const selector of reading) {
+			expect(selector, selector).toMatch(
+				new RegExp(`^\\.snowflake-method-(?:manuscript-view|note-dressed)\\.${TITLE_ALIGNED_CLASS} `, 'u'),
+			);
+		}
 	});
 
 	/**
