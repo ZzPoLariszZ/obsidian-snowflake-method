@@ -2,6 +2,7 @@ import {
 	RANK_GAP,
 	moveRanked,
 	rankBetween,
+	ranksBetween,
 	repairRanks,
 	sortByRank,
 	type Ranked,
@@ -117,6 +118,18 @@ export function sequenceBetween(
 	after?: number | null,
 ): number | null {
 	return rankBetween(before, after);
+}
+
+/**
+ * Positions for a run of `count` notes set down together between two
+ * neighbours, in reading order, or null when the manuscript needs repair.
+ */
+export function sequencesBetween(
+	before: number | null | undefined,
+	after: number | null | undefined,
+	count: number,
+): number[] | null {
+	return ranksBetween(before, after, count);
 }
 
 /** The position a segment appended to the manuscript takes. */

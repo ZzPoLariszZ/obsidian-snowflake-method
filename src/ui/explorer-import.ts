@@ -2,8 +2,9 @@
  * What a right-click in the file explorer offers to bring into the current
  * project's manuscript stream: the Markdown and plain-text notes among the
  * entries under the pointer, in the order the explorer shows them, folders opened all the
- * way down. Nothing here writes. The manuscript service appends what this
- * gathers, and the confirmation says what the selection held besides.
+ * way down, each told apart by what it is. Nothing here writes. The
+ * manuscript service sets down what this gathers, and the dialog says what
+ * the selection held and lets the author choose what comes.
  */
 
 import { TFile, TFolder, type App, type TAbstractFile } from 'obsidian';
@@ -12,13 +13,27 @@ import { safeFileName } from '../domain';
 
 import { isExplorerView } from './file-explorer-shapes';
 
-/** The notes an import would append, and what the selection held besides. */
+/**
+ * What a note of the selection is to an import, which settles whether it
+ * comes. A note the author picked by name always comes, whatever it is: the
+ * pick is the say-so. Below a picked folder a manuscript note of another
+ * project and a note of no project come too, and a note some project keeps
+ * as one of its records comes only when the author asks for those.
+ */
+export type StreamImportKind = 'picked' | 'manuscript' | 'loose' | 'record';
+
+export interface StreamImportEntry {
+	file: TFile;
+	kind: StreamImportKind;
+}
+
+/** The notes a selection holds for the stream, and what it held besides. */
 export interface StreamImportPlan {
-	/** The notes to copy, in the explorer's order. */
-	files: TFile[];
-	/** Files that are neither Markdown nor plain text, that no note can be named after, or that are the project's own records. */
+	/** Every note that may come, in the explorer's order, each with what it is. */
+	entries: StreamImportEntry[];
+	/** Files that are neither Markdown nor plain text, or that no note can be named after. */
 	skipped: number;
-	/** Notes already in the stream, which an import would only double. */
+	/** Notes below a picked folder that the stream already holds, which a folder never doubles. */
 	inStream: number;
 }
 
@@ -29,8 +44,10 @@ export interface StreamImportDeps {
 	root(): TFolder;
 	/** Whether a note already stands in the stream. */
 	inStream(path: string): boolean;
-	/** Whether a note is one of the project's own records, which hold no prose to bring. */
-	ownNote(file: TFile): boolean;
+	/** Whether a note stands in the manuscript folder of any project: prose, whatever it is stamped. */
+	inManuscript(path: string): boolean;
+	/** Whether a note is one a project keeps: a sheet, a card, a template, its metadata note. */
+	isRecord(file: TFile): boolean;
 }
 
 /** The extensions that hold words to bring: Obsidian's notes and plain text, whatever their case on disk. */
@@ -65,17 +82,18 @@ function parentPaths(path: string): string[] {
  * many times it was picked or however many of its parents were, each note in
  * the place the explorer shows it. A folder brings everything below it; a
  * note picked inside a picked folder comes with the folder and not again on
- * its own. `visit` sees each file and answers whether to go on.
+ * its own. `visit` sees each file, with whether the author picked it by
+ * name outside any picked folder, and answers whether to go on.
  */
 function walkSelection(
 	selection: readonly TAbstractFile[],
 	deps: StreamImportDeps,
-	visit: (file: TFile) => boolean,
+	visit: (file: TFile, picked: boolean) => boolean,
 ): void {
 	const takeAll = (folder: TFolder): boolean =>
 		deps.children(folder).every((child) => {
 			if (child instanceof TFolder) return takeAll(child);
-			return child instanceof TFile ? visit(child) : true;
+			return child instanceof TFile ? visit(child, false) : true;
 		});
 	const root = deps.root();
 	if (selection.some((entry) => entry === root || entry.path === root.path)) {
@@ -88,44 +106,52 @@ function walkSelection(
 		deps.children(folder).every((child) => {
 			if (picked.has(child.path)) {
 				if (child instanceof TFolder) return takeAll(child);
-				return child instanceof TFile ? visit(child) : true;
+				return child instanceof TFile ? visit(child, true) : true;
 			}
 			return child instanceof TFolder && above.has(child.path) ? walk(child) : true;
 		});
 	walk(root);
 }
 
-/** The plan for a selection: what an import would bring, and what it would leave. */
+/** The plan for a selection: every note it holds for the stream, and what it held besides. */
 export function planStreamImport(
 	selection: readonly TAbstractFile[],
 	deps: StreamImportDeps,
 ): StreamImportPlan {
-	const plan: StreamImportPlan = { files: [], skipped: 0, inStream: 0 };
-	walkSelection(selection, deps, (file) => {
+	const plan: StreamImportPlan = { entries: [], skipped: 0, inStream: 0 };
+	walkSelection(selection, deps, (file, picked) => {
 		if (!isNote(file) || !nameable(file)) plan.skipped += 1;
+		else if (picked) plan.entries.push({ file, kind: 'picked' });
 		else if (deps.inStream(file.path)) plan.inStream += 1;
-		else if (deps.ownNote(file)) plan.skipped += 1;
-		else plan.files.push(file);
+		else if (deps.inManuscript(file.path)) plan.entries.push({ file, kind: 'manuscript' });
+		else plan.entries.push({ file, kind: deps.isRecord(file) ? 'record' : 'loose' });
 		return true;
 	});
 	return plan;
 }
 
+/** How many notes of a plan are project records, which come only when asked for. */
+export function importRecordCount(plan: StreamImportPlan): number {
+	return plan.entries.filter((entry) => entry.kind === 'record').length;
+}
+
+/** The notes of a plan that come, in the explorer's order: the records among them only when asked for. */
+export function importFiles(plan: StreamImportPlan, records: boolean): TFile[] {
+	return plan.entries
+		.filter((entry) => records || entry.kind !== 'record')
+		.map((entry) => entry.file);
+}
+
 /**
- * Whether an import would bring anything: what a menu needs to know before
- * it offers the item, settled at the first note that qualifies rather than
- * by a plan of the whole selection.
+ * Whether a selection is one the import is offered on: any folder, and any
+ * Markdown or plain-text note. The menu asks no more than that, so the item
+ * is never missing where a note or a folder is under the pointer; what the
+ * selection holds for the stream is the dialog's to say.
  */
-export function holdsImportableNote(
-	selection: readonly TAbstractFile[],
-	deps: StreamImportDeps,
-): boolean {
-	let found = false;
-	walkSelection(selection, deps, (file) => {
-		found = isNote(file) && nameable(file) && !deps.inStream(file.path) && !deps.ownNote(file);
-		return !found;
-	});
-	return found;
+export function offersStreamImport(selection: readonly TAbstractFile[]): boolean {
+	return selection.some(
+		(entry) => entry instanceof TFolder || (entry instanceof TFile && isNote(entry)),
+	);
 }
 
 /** Obsidian's own order when nothing says otherwise: folders first, then names. */

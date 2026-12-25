@@ -1,5 +1,6 @@
 import {
   FRONTMATTER_KEYS,
+  RANK_GAP,
   SCHEMA_VERSION,
   fileStem,
   fingerprint,
@@ -9,6 +10,7 @@ import {
   resolveSegments,
   sequenceAtEnd,
   sequenceBetween,
+  sequencesBetween,
   type ManuscriptSegment,
   type StoredSegment,
 } from "../domain";
@@ -72,6 +74,27 @@ export type SegmentPlacement =
 export type SegmentNeighbour =
   | { beside: string; side: "before" | "after" }
   | { first: true };
+
+/** A note about to be made: its name, and the words it starts with. */
+export interface SegmentDraft {
+  title: string;
+  body: string;
+}
+
+/**
+ * A draft under the name a renumbering gives it. A first heading that names
+ * the note the draft was read from takes the new name with it, as a renamed
+ * note's heading does, so a chapter brought in as the third does not open
+ * with the number it had where it came from. Any other heading is the
+ * author's own, and stays.
+ */
+export function retitledDraft(draft: SegmentDraft, title: string): SegmentDraft {
+  const name = title.replace(/\s+/gu, " ").trim();
+  if (name.length === 0 || name === draft.title) return draft;
+  if (!headingNamesStem(firstHeading(draft.body), draft.title)) return { ...draft, title: name };
+  // A function, so a name holding a dollar sign is written as it stands.
+  return { title: name, body: draft.body.replace(/^#(?:[ \t]+).*$/mu, () => `# ${name}`) };
+}
 
 /** The note a placement names, which the new note is made beside, or null at either end. */
 function besideOf(placement: SegmentPlacement): string | null {
@@ -420,13 +443,131 @@ export class ManuscriptService {
     sources: readonly string[],
     onCreated?: (path: string) => void,
   ): Promise<string[]> {
-    const drafts: { title: string; body: string }[] = [];
+    const drafts = await this.readImportDrafts(sources);
+    return this.appendSegments(project, drafts, { userInput: false, onCreated });
+  }
+
+  /**
+   * What each source would be brought over as: a note named after its
+   * file, holding the file's words without its frontmatter. A source gone
+   * since it was chosen is passed over, so the answer is what can still
+   * come, in the order asked for.
+   */
+  async readImportDrafts(sources: readonly string[]): Promise<SegmentDraft[]> {
+    const drafts: SegmentDraft[] = [];
     for (const source of sources) {
       const content = await this.repository.readPlainFile(source);
       if (content === null) continue;
       drafts.push({ title: importTitle(source), body: isMarkdownPath(source) ? proseOf(content) : content });
     }
-    return this.appendSegments(project, drafts, { userInput: false, onCreated });
+    return drafts;
+  }
+
+  /**
+   * Sets a run of notes down together where `placement` says, in the order
+   * given, each holding the words handed in: a batch's way of bringing
+   * chapters to a place of the author's choosing. The run goes between the
+   * two notes at that place and moves neither; beside a note it is made in
+   * that note's folder, and at either end at the top of the manuscript
+   * folder. Answers the paths made, in order, and tells each to
+   * `onCreated` as its note lands.
+   */
+  async insertSegments(
+    project: ProjectRef,
+    drafts: readonly SegmentDraft[],
+    placement: SegmentPlacement,
+    options: { userInput: boolean; onCreated?: (path: string) => void },
+  ): Promise<string[]> {
+    if (drafts.length === 0) return [];
+    const beside = besideOf(placement);
+    const sequences = await this.roomForRun(project, placement, drafts.length);
+    let place: SegmentNeighbour | null =
+      beside !== null
+        ? { beside, side: "before" in placement ? "before" : "after" }
+        : "atStart" in placement
+          ? { first: true }
+          : null;
+    const paths: string[] = [];
+    for (const [index, draft] of drafts.entries()) {
+      const sequence = sequences[index];
+      if (sequence === undefined) throw new Error("Cannot place a segment here.");
+      const path = await this.createSegment(
+        project,
+        draft.title,
+        sequence,
+        { body: draft.body, userInput: options.userInput },
+        beside,
+      );
+      // Each note of the run stands after the one made before it.
+      if (place !== null) {
+        this.onSegmentPlaced?.(path, place);
+        place = { beside: path, side: "after" };
+      }
+      paths.push(path);
+      options.onCreated?.(path);
+    }
+    return paths;
+  }
+
+  /**
+   * `insertSegments` with the renumbering that makes room for the run in
+   * the count: `renames(count)` is what the numbered notes after the run
+   * are renamed to for a run of that many notes. The batch is settled
+   * first, the run's own names counted as names no rename may take; then
+   * the notes move, and the run is made among them. A run of which nothing
+   * landed puts every rename back. One that stops partway keeps what
+   * landed, and the notes after it are brought to where a run of that
+   * length leaves them, so the count is left without a hole; the stop is
+   * still reported as the failure it was.
+   */
+  async insertSegmentsAt(
+    project: ProjectRef,
+    drafts: readonly SegmentDraft[],
+    placement: SegmentPlacement,
+    renames: (count: number) => readonly { path: string; title: string }[],
+    options: { userInput: boolean; onCreated?: (path: string) => void },
+  ): Promise<{ paths: string[]; renumbered: SegmentRenameOutcome }> {
+    const beside = besideOf(placement);
+    const run = await this.runRenames(
+      await this.planRenames(
+        project,
+        renames(drafts.length),
+        [],
+        drafts.map((draft) => this.plannedSegmentPath(project, draft.title, beside)),
+      ),
+      options,
+    );
+    const landed: string[] = [];
+    try {
+      // The neighbour may have just been renamed: it is found where it went.
+      const placed = carriedPlacement(placement, run.outcome.renamed);
+      const paths = await this.insertSegments(project, drafts, placed, {
+        userInput: options.userInput,
+        onCreated: (path) => {
+          landed.push(path);
+          options.onCreated?.(path);
+        },
+      });
+      return { paths, renumbered: run.outcome };
+    } catch (error) {
+      if (landed.length === 0) {
+        await this.undoRenames(run.done, options);
+      } else if (run.done.length > 0) {
+        // The notes after the run moved up for all of it; they are named
+        // by where they went, and moved to where what landed leaves them.
+        const moved = new Map(run.done.map(({ from, to }) => [from, to]));
+        const settled = renames(landed.length).map((rename) => ({
+          path: moved.get(normalizePath(rename.path)) ?? rename.path,
+          title: rename.title,
+        }));
+        try {
+          await this.runRenames(await this.planRenames(project, settled), options);
+        } catch {
+          // The stop itself is what the caller hears of.
+        }
+      }
+      throw error;
+    }
   }
 
   async prependSegment(
@@ -1140,6 +1281,60 @@ export class ManuscriptService {
       if (within) folder = parent;
     }
     return normalizePath(`${folder}/${safeFileName(name)}.md`);
+  }
+
+  /**
+   * Positions for a run of `count` notes at a place, in reading order, with
+   * room made for them first where the place has none: the manuscript is
+   * spread back onto regular intervals, and where even a regular gap cannot
+   * hold the run, every note after it steps along by the run's length.
+   * Nothing but positions is written, and no note changes its place.
+   */
+  private async roomForRun(
+    project: ProjectRef,
+    placement: SegmentPlacement,
+    count: number,
+  ): Promise<number[]> {
+    const beside = besideOf(placement);
+    const interest: Interest =
+      beside === null
+        ? "atStart" in placement
+          ? firstOf
+          : lastOf
+        : "before" in placement
+          ? pairBefore(beside)
+          : pairAt(beside);
+    /** The index the run takes, or null when the note it goes beside is not there. */
+    const indexIn = (ordered: readonly ManuscriptSegmentRecord[]): number | null => {
+      if (beside === null) return "atStart" in placement ? 0 : ordered.length;
+      const at = ordered.findIndex((segment) => segment.path === beside);
+      if (at === -1) return null;
+      return "before" in placement ? at : at + 1;
+    };
+    const fit = (ordered: readonly ManuscriptSegmentRecord[]): number[] | null => {
+      const index = indexIn(ordered);
+      if (index === null) return null;
+      return sequencesBetween(ordered[index - 1]?.sequence, ordered[index]?.sequence, count);
+    };
+    // A missing neighbour is refused below; spreading the manuscript out would not find it.
+    let segments = await this.roomyOrder(project, interest, (ordered) =>
+      indexIn(ordered) === null || fit(ordered) !== null ? 0 : null,
+    );
+    const index = indexIn(segments);
+    if (index === null) throw new ManagedFileNotFoundError(beside ?? "");
+    let sequences = fit(segments);
+    if (sequences === null) {
+      await this.persistSequences(
+        segments,
+        segments.map((segment, at) =>
+          at < index ? segment : { ...segment, sequence: segment.sequence + count * RANK_GAP },
+        ),
+      );
+      segments = await this.listSegmentsFromFiles(project);
+      sequences = fit(segments);
+    }
+    if (sequences === null) throw new Error("Cannot place a segment here.");
+    return sequences;
   }
 
   /**

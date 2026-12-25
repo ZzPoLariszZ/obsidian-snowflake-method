@@ -4,9 +4,12 @@ import type { App, TAbstractFile, TFile, TFolder } from 'obsidian';
 
 import {
 	explorerOrder,
-	holdsImportableNote,
+	importFiles,
+	importRecordCount,
+	offersStreamImport,
 	planStreamImport,
 	type StreamImportDeps,
+	type StreamImportPlan,
 } from '../../src/ui/explorer-import';
 import { CorkboardDom } from '../helpers/corkboard-dom';
 import { FakeApp, FakeExplorerView, FakeFiles, FakeLeaf } from '../helpers/explorer-fake';
@@ -28,11 +31,32 @@ function listedBy(files: FakeFiles): (folder: TFolder) => TAbstractFile[] {
 	return (folder) => view.getSortedFolderItems(folder).map((item) => item.file);
 }
 
-function depsOf(files: FakeFiles, inStream: (path: string) => boolean = () => false): StreamImportDeps {
-	return { children: listedBy(files), root: () => files.root, inStream, ownNote: () => false };
+/**
+ * A vault with one project the notes land in, `Novel`, and any others under
+ * the names given: each keeps its prose under `50_Manuscript` and stamps
+ * every other note it holds outside `Loose`.
+ */
+function depsOf(files: FakeFiles, projects: readonly string[] = ['Novel']): StreamImportDeps {
+	const projectOf = (path: string): string | null =>
+		projects.find((root) => path.startsWith(`${root}/`)) ?? null;
+	const inManuscript = (path: string): boolean => {
+		const root = projectOf(path);
+		return root !== null && path.startsWith(`${root}/50_Manuscript/`);
+	};
+	return {
+		children: listedBy(files),
+		root: () => files.root,
+		inStream: (path) => path.startsWith('Novel/50_Manuscript/'),
+		inManuscript,
+		isRecord: (file: TFile) =>
+			projectOf(file.path) !== null && !inManuscript(file.path) && !file.path.includes('/Loose/'),
+	};
 }
 
-const paths = (plan: { files: { path: string }[] }): string[] => plan.files.map((file) => file.path);
+/** A plan as its paths, each with what it is. */
+const told = (plan: StreamImportPlan): string[] =>
+	plan.entries.map((entry) => `${entry.kind} ${entry.file.path}`);
+const paths = (files: readonly TFile[]): string[] => files.map((file) => file.path);
 const pick = (files: FakeFiles, ...wanted: string[]): TAbstractFile[] =>
 	wanted.map((path) => {
 		const entry = files.get(path);
@@ -54,7 +78,13 @@ describe('planning an import from the explorer', () => {
 		]);
 		// Picked in the opposite order, the plan still reads top to bottom.
 		const plan = planStreamImport(pick(files, 'Notes/c.md', 'Inbox'), depsOf(files));
-		expect(paths(plan)).toEqual(['Inbox/Sub/y.md', 'Inbox/Sub/z.md', 'Inbox/a.md', 'Inbox/b.md', 'Notes/c.md']);
+		expect(told(plan)).toEqual([
+			'loose Inbox/Sub/y.md',
+			'loose Inbox/Sub/z.md',
+			'loose Inbox/a.md',
+			'loose Inbox/b.md',
+			'picked Notes/c.md',
+		]);
 		expect(plan.skipped).toBe(2);
 		expect(plan.inStream).toBe(0);
 	});
@@ -65,68 +95,112 @@ describe('planning an import from the explorer', () => {
 			pick(files, 'Inbox/Sub/c.md', 'Inbox', 'Inbox/Sub', 'Inbox/a.md', 'Inbox/a.md'),
 			depsOf(files),
 		);
-		expect(paths(plan)).toEqual(['Inbox/Sub/b.MD', 'Inbox/Sub/c.md', 'Inbox/a.md']);
+		// A note picked inside a picked folder comes with the folder, as one of its notes.
+		expect(told(plan)).toEqual(['loose Inbox/Sub/b.MD', 'loose Inbox/Sub/c.md', 'loose Inbox/a.md']);
 		expect(plan.skipped).toBe(0);
 	});
 
-	it('leaves the notes the stream already holds, and counts them apart from the files that are no notes', () => {
-		const files = vaultOf(['Novel/50_Manuscript/One.md', 'Novel/80_Material/Idea.md', 'Novel/80_Material/map.png']);
-		const plan = planStreamImport(
-			pick(files, 'Novel'),
-			depsOf(files, (path) => path.startsWith('Novel/50_Manuscript/')),
-		);
-		expect(paths(plan)).toEqual(['Novel/80_Material/Idea.md']);
+	it('tells a folder’s notes apart: another project’s chapters, its records, notes of no project, and what the stream holds', () => {
+		const files = vaultOf([
+			'Novel/50_Manuscript/One.md',
+			'Novel/40_Scene/Card.md',
+			'Other/50_Manuscript/Vol 1/Two.md',
+			'Other/00_System/051_Template_Draft.md',
+			'Other/40_Scene/Card.md',
+			'Other/Loose/Idea.md',
+			'Other/map.png',
+			'Inbox/Idea.md',
+		]);
+		const plan = planStreamImport([files.root], depsOf(files, ['Novel', 'Other']));
+		expect(told(plan)).toEqual([
+			'loose Inbox/Idea.md',
+			// The stream's own records are records like any other project's.
+			'record Novel/40_Scene/Card.md',
+			// A template stamped as a draft is no chapter: only the folder says what is prose.
+			'record Other/00_System/051_Template_Draft.md',
+			'record Other/40_Scene/Card.md',
+			'manuscript Other/50_Manuscript/Vol 1/Two.md',
+			// A note of the author's own in a project folder carries no stamp.
+			'loose Other/Loose/Idea.md',
+		]);
 		expect(plan.inStream).toBe(1);
 		expect(plan.skipped).toBe(1);
+		expect(importRecordCount(plan)).toBe(3);
 	});
 
-	it('leaves the project’s own records out, counted with the files that are no notes', () => {
-		const files = vaultOf(['Novel/00_System/Metadata.md', 'Novel/80_Material/Idea.md', 'Novel/80_Material/map.png']);
-		const deps = { ...depsOf(files), ownNote: (file: TFile) => file.path.startsWith('Novel/00_System/') };
-		const plan = planStreamImport(pick(files, 'Novel'), deps);
-		expect(paths(plan)).toEqual(['Novel/80_Material/Idea.md']);
+	it('brings the records only when they are asked for, in the explorer’s order among the rest', () => {
+		const files = vaultOf(['Other/40_Scene/Card.md', 'Other/50_Manuscript/Two.md', 'Other/Loose/Idea.md']);
+		const plan = planStreamImport(pick(files, 'Other'), depsOf(files, ['Novel', 'Other']));
+		expect(paths(importFiles(plan, false))).toEqual(['Other/50_Manuscript/Two.md', 'Other/Loose/Idea.md']);
+		expect(paths(importFiles(plan, true))).toEqual([
+			'Other/40_Scene/Card.md',
+			'Other/50_Manuscript/Two.md',
+			'Other/Loose/Idea.md',
+		]);
+	});
+
+	it('brings a note picked by name whatever it is: a record, and a note the stream holds, as a copy', () => {
+		const files = vaultOf(['Novel/50_Manuscript/One.md', 'Novel/40_Scene/Card.md', 'Novel/50_Manuscript/Two.md']);
+		const plan = planStreamImport(
+			pick(files, 'Novel/50_Manuscript/One.md', 'Novel/40_Scene/Card.md'),
+			depsOf(files),
+		);
+		expect(told(plan)).toEqual(['picked Novel/40_Scene/Card.md', 'picked Novel/50_Manuscript/One.md']);
+		expect(plan.inStream).toBe(0);
+		// The pick is the say-so: no switch holds a picked record back.
+		expect(paths(importFiles(plan, false))).toEqual(['Novel/40_Scene/Card.md', 'Novel/50_Manuscript/One.md']);
+		expect(importRecordCount(plan)).toBe(0);
+	});
+
+	it('leaves the stream’s own notes alone under a picked folder, and counts them', () => {
+		const files = vaultOf(['Novel/50_Manuscript/One.md', 'Novel/50_Manuscript/Vol/Two.md', 'Novel/Loose/Idea.md']);
+		const plan = planStreamImport(pick(files, 'Novel'), depsOf(files));
+		expect(told(plan)).toEqual(['loose Novel/Loose/Idea.md']);
+		expect(plan.inStream).toBe(2);
+	});
+
+	it('skips a file no note can be named after, picked by name or not', () => {
+		const files = vaultOf(['Inbox/..md', 'Inbox/fine.md', 'Other/..md']);
+		const plan = planStreamImport(pick(files, 'Inbox', 'Other/..md'), depsOf(files));
+		expect(told(plan)).toEqual(['loose Inbox/fine.md']);
 		expect(plan.skipped).toBe(2);
-		expect(holdsImportableNote(pick(files, 'Novel/00_System/Metadata.md'), deps)).toBe(false);
-	});
-
-	it('skips a file no note can be named after', () => {
-		const files = vaultOf(['Inbox/..md', 'Inbox/fine.md']);
-		const plan = planStreamImport(pick(files, 'Inbox'), depsOf(files));
-		expect(paths(plan)).toEqual(['Inbox/fine.md']);
-		expect(plan.skipped).toBe(1);
 	});
 
 	it('brings the whole vault when the root itself is picked, plain text with the notes', () => {
 		const files = vaultOf(['b.md', 'Inbox/a.md', 'readme.txt', 'Inbox/loud.TXT', 'pic.png']);
 		const plan = planStreamImport([files.root], depsOf(files));
-		expect(paths(plan)).toEqual(['Inbox/a.md', 'Inbox/loud.TXT', 'b.md', 'readme.txt']);
+		expect(paths(importFiles(plan, false))).toEqual(['Inbox/a.md', 'Inbox/loud.TXT', 'b.md', 'readme.txt']);
 		expect(plan.skipped).toBe(1);
 	});
 
 	it('answers an empty plan for a selection with nothing to bring', () => {
 		const files = vaultOf(['Inbox/pic.png', 'Inbox/Empty/']);
 		const plan = planStreamImport(pick(files, 'Inbox'), depsOf(files));
-		expect(plan).toEqual({ files: [], skipped: 1, inStream: 0 });
+		expect(plan).toEqual({ entries: [], skipped: 1, inStream: 0 });
 	});
 });
 
-describe('whether a selection holds a note to bring', () => {
-	it('answers yes at the first note it could bring, without walking the rest', () => {
-		const files = vaultOf(['Inbox/a.md', 'Inbox/b.md', 'Inbox/Sub/c.md', 'Other/d.md']);
-		const asked: string[] = [];
-		const deps = depsOf(files, (path) => {
-			asked.push(path);
-			return false;
-		});
-		expect(holdsImportableNote(pick(files, 'Inbox', 'Other'), deps)).toBe(true);
-		expect(asked).toEqual(['Inbox/Sub/c.md']);
+describe('whether a selection is offered the import', () => {
+	it('offers it on every folder and on every Markdown or plain-text note, whatever they hold or are', () => {
+		const files = vaultOf([
+			'Inbox/Empty/',
+			'Inbox/a.md',
+			'Inbox/loud.TXT',
+			'Novel/50_Manuscript/One.md',
+			'Novel/40_Scene/Card.md',
+		]);
+		for (const path of ['Inbox/Empty', 'Inbox/a.md', 'Inbox/loud.TXT', 'Novel', 'Novel/50_Manuscript/One.md', 'Novel/40_Scene/Card.md']) {
+			expect(offersStreamImport(pick(files, path)), path).toBe(true);
+		}
+		expect(offersStreamImport([files.root])).toBe(true);
 	});
 
-	it('answers no for pictures and for notes the stream holds, however they are picked', () => {
-		const files = vaultOf(['Inbox/pic.png', 'Novel/50_Manuscript/One.md']);
-		const deps = depsOf(files, (path) => path.startsWith('Novel/50_Manuscript/'));
-		expect(holdsImportableNote(pick(files, 'Inbox', 'Novel/50_Manuscript/One.md'), deps)).toBe(false);
-		expect(holdsImportableNote([files.root], deps)).toBe(false);
+	it('keeps away from a file that is no note, and offers a mixed selection for the note in it', () => {
+		const files = vaultOf(['Inbox/pic.png', 'Inbox/board.canvas', 'Inbox/a.md']);
+		expect(offersStreamImport(pick(files, 'Inbox/pic.png'))).toBe(false);
+		expect(offersStreamImport(pick(files, 'Inbox/pic.png', 'Inbox/board.canvas'))).toBe(false);
+		expect(offersStreamImport(pick(files, 'Inbox/pic.png', 'Inbox/a.md'))).toBe(true);
+		expect(offersStreamImport([])).toBe(false);
 	});
 });
 

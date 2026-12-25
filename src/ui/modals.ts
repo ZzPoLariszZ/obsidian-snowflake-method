@@ -16,6 +16,11 @@ import {
 import {
 	CHAPTER_RULE_KINDS,
 	chapterRuleProblem,
+	proposeChapterRunPlacement,
+	type ChapterNumbering,
+	type ChapterPlacement,
+	type ChapterRunProposal,
+	type NumberedNote,
 	type MacaronColor,
 	SCENE_POV_MULTIPLE,
 	SCENE_POV_OMNISCIENT,
@@ -55,6 +60,7 @@ import {
 	PROJECT_LANGUAGES,
 } from '../domain';
 import type { MemberUsage, ProjectSeries } from '../services';
+import { importFiles, type StreamImportKind, type StreamImportPlan } from './explorer-import';
 import { FieldSuggest } from './field-suggest';
 import { GalleryField, galleryFieldState, type GalleryFieldState, type GallerySource } from './gallery-field';
 import { submitOnModEnter } from './modal-keys';
@@ -842,11 +848,29 @@ export abstract class SnowflakeFormModal<T> extends SnowflakeModal {
 		cancel.addEventListener('click', () => this.close());
 		this.submitButton = actions.createEl('button', {
 			cls: 'mod-cta',
-			text: this.t(this.submitLabelKey),
+			text: this.submitLabel(),
 		});
+		this.submitButton.disabled = !this.canSubmit();
 		this.submitButton.addEventListener('click', () => {
 			void this.submit();
 		});
+	}
+
+	/** What the submit button says: the form's own word, unless a form counts what it will do. */
+	protected submitLabel(): string {
+		return this.t(this.submitLabelKey);
+	}
+
+	/** Whether there is anything to submit as the form stands; a form with nothing to do dims its button. */
+	protected canSubmit(): boolean {
+		return true;
+	}
+
+	/** The submit button drawn again, for a form whose choices change what it says or whether it can go. */
+	protected refreshSubmit(): void {
+		if (this.submitButton === null || this.submitting) return;
+		this.submitButton.setText(this.submitLabel());
+		this.submitButton.disabled = !this.canSubmit();
 	}
 
 	onClose(): void {
@@ -857,7 +881,7 @@ export abstract class SnowflakeFormModal<T> extends SnowflakeModal {
 
 	/** Saves and closes once; navigation may proceed only after a successful save. */
 	protected async submit(): Promise<boolean> {
-		if (this.submitting || this.submitButton === null) return false;
+		if (this.submitting || this.submitButton === null || !this.canSubmit()) return false;
 		const value = this.collectValue();
 		if (value === null) return false;
 
@@ -876,7 +900,7 @@ export abstract class SnowflakeFormModal<T> extends SnowflakeModal {
 				error instanceof Error ? error.message : this.t('errors.unknown');
 			new Notice(message);
 			this.submitButton.disabled = false;
-			this.submitButton.setText(this.t(this.submitLabelKey));
+			this.submitButton.setText(this.submitLabel());
 			return false;
 		} finally {
 			this.submitting = false;
@@ -7073,16 +7097,6 @@ export function confirmOneClickFormatting(
 
 // ---- Importing notes into the stream -------------------------------------------
 
-/** What an import from the file explorer holds: the project, what comes, what stays. */
-export interface StreamImportSummary {
-	project: string;
-	count: number;
-	/** Files the import leaves out: not Markdown notes, notes no copy can be named after, or the project's own records. */
-	skipped: number;
-	/** Notes the stream already holds. */
-	inStream: number;
-}
-
 /** One translation per count, in the singular where the count is one: the key with `One` appended. */
 export function counted(
 	t: Translate,
@@ -7093,44 +7107,312 @@ export function counted(
 	return t(count === 1 ? `${key}One` : key, { count, ...vars });
 }
 
-/** What importing notes into the stream does, and that it cannot be undone, before it runs. */
-class ConfirmStreamImportModal extends ConfirmModal {
+/**
+ * What the import dialog opens with: the project the notes land in, the
+ * stream as it reads, what the selection holds, and the rule the chapter
+ * numbers follow where one is in force.
+ */
+export interface StreamImportPrompt {
+	project: string;
+	/** The stream's notes in reading order, each a place the run can go after. */
+	notes: readonly NumberedNote[];
+	plan: StreamImportPlan;
+	/** Null while chapter numbering is off, or its rule cannot be used. */
+	numbering: ChapterNumbering | null;
+}
+
+/** What the author settled on: where the notes go, whether the records come, and whether the count takes them in. */
+export interface StreamImportChoice {
+	placement: ChapterPlacement;
+	records: boolean;
+	renumber: boolean;
+}
+
+const IMPORT_PLACE_START = 'start';
+const IMPORT_PLACE_END = 'end';
+/** Ahead of a note's path, so no path can be taken for either end. */
+const IMPORT_PLACE_AFTER = 'after:';
+/** How many places the list shows before it asks for a few letters: a long book has thousands. */
+const IMPORT_PLACE_ROWS = 200;
+
+/** The kinds of note a selection holds, in the order the dialog counts them. */
+const IMPORT_COMING_KINDS: readonly Exclude<StreamImportKind, 'record'>[] = [
+	'picked',
+	'manuscript',
+	'loose',
+];
+
+/**
+ * An import from the file explorer, before it runs: where the notes go in
+ * the stream, what the selection holds, and what of it comes. Offered on
+ * every folder and note, so it is also where a selection with nothing to
+ * bring says so, with its button dimmed, instead of the menu saying nothing.
+ *
+ * Nothing but the place and the two switches is the author's to change:
+ * the project is the current one, shown and not chosen, and the counts are
+ * the selection's own. The button counts what it will bring as the
+ * switches stand.
+ */
+class StreamImportModal extends SnowflakeFormModal<StreamImportChoice> {
+	private place = IMPORT_PLACE_END;
+	private records = false;
+	private renumber = true;
+	private placeField: OptionPicker | null = null;
+	private numberingEl: HTMLElement | null = null;
+	private noteEl: HTMLElement | null = null;
+
 	constructor(
 		app: App,
 		t: Translate,
-		private readonly summary: StreamImportSummary,
-		onResolve: (confirmed: boolean) => void,
+		private readonly prompt: StreamImportPrompt,
+		onSubmit: SubmitHandler<StreamImportChoice>,
+		private readonly settle: () => void,
 	) {
-		super(app, t, { label: t('modal.streamImport.confirm'), style: 'mod-cta' }, onResolve);
-		this.setTitle(
-			counted(t, 'modal.streamImport.title', summary.count, { project: summary.project }),
+		super(app, t, t('modal.streamImport.title'), onSubmit, 'modal.streamImport.confirm');
+		this.modalEl.addClass(
+			'snowflake-method-project-modal',
+			'snowflake-method-compact-form-modal',
+			'snowflake-method-stream-import-modal',
 		);
-		this.proceedOnModEnter();
 	}
 
-	protected renderBody(body: HTMLElement): void {
-		body.createEl('p', { text: this.t('modal.streamImport.note') });
-		if (this.summary.skipped > 0) {
-			body.createEl('p', {
-				text: counted(this.t, 'modal.streamImport.skipped', this.summary.skipped),
-			});
+	protected buildForm(): void {
+		const t = this.t;
+		this.contentEl.addClass('snowflake-method-project-form');
+		new Setting(this.contentEl).setName(t('modal.streamImport.project')).addText((text) => {
+			text.setValue(this.prompt.project);
+			text.inputEl.readOnly = true;
+		});
+		const place = new Setting(this.contentEl).setName(t('modal.streamImport.place'));
+		this.placeField?.destroy();
+		this.placeField = buildOptionField(this.app, place.controlEl, {
+			label: t('modal.streamImport.place'),
+			placeholder: t('modal.streamImport.place.end'),
+			emptyPlaceholder: t('modal.streamImport.place.end'),
+			required: true,
+			options: () => this.placeOptions(),
+			value: () => this.place,
+			choose: (value) => {
+				this.place = value;
+				this.drawOutcome();
+			},
+			cap: {
+				rows: IMPORT_PLACE_ROWS,
+				more: (count) => t('freeformCanvas.node.pickMore', { count }),
+			},
+		});
+		this.buildComing();
+		const records = this.prompt.plan.entries.filter((entry) => entry.kind === 'record').length;
+		if (records > 0) {
+			toggleRow(
+				this.contentEl,
+				counted(t, 'modal.streamImport.records', records),
+				this.records,
+				(value) => {
+					this.records = value;
+					this.drawOutcome();
+				},
+			);
 		}
-		if (this.summary.inStream > 0) {
-			body.createEl('p', {
-				text: counted(this.t, 'modal.streamImport.inStream', this.summary.inStream),
-			});
+		this.numberingEl = this.contentEl.createDiv({
+			cls: 'snowflake-method-stream-import-option',
+		});
+		this.noteEl = this.contentEl.createEl('p', {
+			cls: 'snowflake-method-stream-import-note',
+		});
+		this.drawOutcome();
+	}
+
+	protected renderForm(): void {
+		super.renderForm();
+		// The button is made after the fields, and counts what they hold.
+		this.refreshSubmit();
+	}
+
+	/** Every place the run can go: either end, then after each note of the stream as it reads. */
+	private placeOptions(): PickerOption[] {
+		return [
+			{ value: IMPORT_PLACE_START, label: this.t('modal.streamImport.place.start') },
+			{ value: IMPORT_PLACE_END, label: this.t('modal.streamImport.place.end') },
+			...this.prompt.notes.map((note) => ({
+				value: `${IMPORT_PLACE_AFTER}${note.path}`,
+				label: this.t('modal.streamImport.place.after', { name: note.title }),
+			})),
+		];
+	}
+
+	private placement(): ChapterPlacement {
+		if (this.place === IMPORT_PLACE_START) return { atStart: true };
+		if (this.place.startsWith(IMPORT_PLACE_AFTER)) {
+			return { after: this.place.slice(IMPORT_PLACE_AFTER.length) };
 		}
-		body.createEl('p', { text: this.t('modal.streamImport.consequence') });
+		return { atEnd: true };
+	}
+
+	/** The notes that come as the switches stand, in the explorer's order. */
+	private files(): TFile[] {
+		return importFiles(this.prompt.plan, this.records);
+	}
+
+	/**
+	 * How the count would take the run in, at the place chosen: null with
+	 * numbering off, with nothing to bring, and in a manuscript whose count
+	 * is broken, where no numbers are offered at all.
+	 */
+	private run(): ChapterRunProposal | null {
+		const numbering = this.prompt.numbering;
+		const files = this.files();
+		if (numbering === null || files.length === 0) return null;
+		return proposeChapterRunPlacement(
+			this.prompt.notes,
+			this.placement(),
+			files.map((file) => file.basename),
+			numbering,
+		);
+	}
+
+	/**
+	 * What the selection holds, counted by what each note is: the notes
+	 * that come first, then what a folder leaves where it is. A lone note
+	 * picked by name is named instead of counted.
+	 */
+	private buildComing(): void {
+		const t = this.t;
+		const { plan } = this.prompt;
+		const setting = new Setting(this.contentEl).setName(t('modal.streamImport.comes'));
+		const list = setting.controlEl.createDiv({ cls: 'snowflake-method-stream-import-comes' });
+		const row = (label: string, count: string, left = false): void => {
+			const el = list.createDiv({
+				cls: left
+					? 'snowflake-method-stream-import-comes-row is-left'
+					: 'snowflake-method-stream-import-comes-row',
+			});
+			el.createSpan({ cls: 'snowflake-method-stream-import-comes-label', text: label });
+			el.createSpan({ cls: 'snowflake-method-stream-import-comes-count', text: count });
+		};
+		const lone = plan.entries.length === 1 ? plan.entries[0] : undefined;
+		for (const kind of IMPORT_COMING_KINDS) {
+			const count = plan.entries.filter((entry) => entry.kind === kind).length;
+			if (count === 0) continue;
+			row(
+				lone !== undefined && lone.kind === 'picked'
+					? lone.file.basename
+					: t(`modal.streamImport.comes.${kind}`),
+				counted(t, 'modal.streamImport.count.notes', count),
+			);
+		}
+		if (plan.inStream > 0) {
+			row(
+				t('modal.streamImport.comes.inStream'),
+				counted(t, 'modal.streamImport.count.notes', plan.inStream),
+				true,
+			);
+		}
+		if (plan.skipped > 0) {
+			row(
+				t('modal.streamImport.comes.skipped'),
+				counted(t, 'modal.streamImport.count.files', plan.skipped),
+				true,
+			);
+		}
+		// A selection of records alone, or of nothing at all, still has its row.
+		if (list.childElementCount === 0) {
+			row(t('modal.streamImport.comes.none'), counted(t, 'modal.streamImport.count.notes', 0), true);
+		}
+	}
+
+	/** Everything a choice changes: the numbering switch and what it would do, the closing line, the button. */
+	private drawOutcome(): void {
+		const t = this.t;
+		const count = this.files().length;
+		const numbering = this.numberingEl;
+		if (numbering !== null) {
+			numbering.empty();
+			const run = this.run();
+			numbering.toggleClass('is-empty', run === null);
+			if (run !== null) {
+				let detail: HTMLElement | null = null;
+				toggleRow(numbering, t('modal.streamImport.renumber'), this.renumber, (value) => {
+					this.renumber = value;
+					detail?.toggleClass('is-off', !value);
+				});
+				const taken =
+					count === 1
+						? t('modal.streamImport.renumber.takesOne', { first: run.first })
+						: t('modal.streamImport.renumber.takes', { first: run.first, last: run.last });
+				// The numbers the run takes, and after them how many notes
+				// move up: one line, joined the way its language joins two
+				// sentences, which is not always with a space.
+				detail = numbering.createDiv({
+					cls: 'snowflake-method-stream-import-option-detail',
+					text:
+						run.followers.length === 0
+							? taken
+							: counted(t, 'modal.streamImport.renumber.moves', run.followers.length, { taken }),
+				});
+				// Said only while the switch stands on: with it off no name
+				// changes, and the line would read as a promise.
+				detail.toggleClass('is-off', !this.renumber);
+			}
+		}
+		this.noteEl?.setText(
+			count === 0
+				? t('modal.streamImport.nothing')
+				: counted(t, 'modal.streamImport.keeps', count),
+		);
+		this.refreshSubmit();
+	}
+
+	protected submitLabel(): string {
+		const count = this.files().length;
+		return count === 0
+			? this.t('modal.streamImport.confirm')
+			: counted(this.t, 'modal.streamImport.submit', count);
+	}
+
+	protected canSubmit(): boolean {
+		return this.files().length > 0;
+	}
+
+	protected collectValue(): StreamImportChoice | null {
+		if (this.files().length === 0) return null;
+		return {
+			placement: this.placement(),
+			records: this.records,
+			renumber: this.renumber && this.run() !== null,
+		};
+	}
+
+	onClose(): void {
+		this.placeField?.destroy();
+		this.placeField = null;
+		super.onClose();
+		this.settle();
 	}
 }
 
-/** True when the author agreed to copy the notes to the end of the stream. */
-export function confirmStreamImport(
+/**
+ * Asks where a selection's notes go in the stream and what of it comes.
+ * Resolves with the author's choice once the dialog has closed, or with
+ * null when it closed without one: the import itself runs afterwards, so a
+ * stop partway is not met by a form still offering the same run.
+ */
+export function promptForStreamImport(
 	app: App,
 	t: Translate,
-	summary: StreamImportSummary,
-): Promise<boolean> {
+	prompt: StreamImportPrompt,
+): Promise<StreamImportChoice | null> {
 	return new Promise((resolve) => {
-		new ConfirmStreamImportModal(app, t, summary, resolve).open();
+		const outcome: { choice: StreamImportChoice | null } = { choice: null };
+		new StreamImportModal(
+			app,
+			t,
+			prompt,
+			(choice) => {
+				outcome.choice = choice;
+				return Promise.resolve();
+			},
+			() => resolve(outcome.choice),
+		).open();
 	});
 }

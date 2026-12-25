@@ -3694,6 +3694,89 @@ body.snowflake-method-hide-scrollbars .snowflake-method-prose-box {
 	line-height: 1.4;
 }
 
+/* The import dialog's account of a selection: what each kind of note in it
+   amounts to, the notes that come above the ones a folder leaves where
+   they are, each on a line with its count at the row's end. Read and not
+   answered, and a box all the same: it wears the ground, the edge and the
+   corners of the fields above it, on a phone as on a desktop, so the
+   column is one family of boxes. A settings row sets its control's words
+   at the row's end, and these are read from the start like any list. */
+.snowflake-method-stream-import-comes {
+	display: grid;
+	flex: 1 1 auto;
+	gap: var(--size-2-3);
+	min-width: 0;
+	text-align: start;
+	padding: var(--size-4-2) var(--size-4-3);
+	border: var(--input-border-width) solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	background: var(--background-modifier-form-field);
+	box-sizing: border-box;
+}
+
+.snowflake-method-stream-import-comes-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--size-4-3);
+	min-width: 0;
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	line-height: 1.4;
+}
+
+.snowflake-method-stream-import-comes-row.is-left {
+	color: var(--text-muted);
+}
+
+.snowflake-method-stream-import-comes-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.snowflake-method-stream-import-comes-count {
+	flex: 0 0 auto;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The project the notes land in is the current one: shown in a box like
+   the fields under it, and dimmed since it is not the author's to change
+   here. */
+.snowflake-method-stream-import-modal input[readonly] {
+	color: var(--text-muted);
+}
+
+/* The numbering switch with what it would do said under it, as one part
+   of the form. With numbering off or a count that does not run on, there
+   is no switch, and the part takes no room. */
+.snowflake-method-stream-import-option.is-empty {
+	display: none;
+}
+
+.snowflake-method-stream-import-option-detail {
+	margin-top: var(--size-2-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: 1.4;
+}
+
+/* With the switch off no name changes, so the line is not said. It keeps
+   its room: the switch stays under the pointer that turned it, and the
+   dialog does not change height at a press. */
+.snowflake-method-stream-import-option-detail.is-off {
+	visibility: hidden;
+}
+
+/* The closing line: what an import leaves where it was and that it cannot
+   be taken back, or that there is nothing to bring. */
+.snowflake-method-stream-import-note {
+	margin: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: 1.4;
+}
+
 /* Writable one-liners and dropdowns share the form's full width; a color
    swatch and a toggle's hidden checkbox keep their native size. */
 .modal:is(

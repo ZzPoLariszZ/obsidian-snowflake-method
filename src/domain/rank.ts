@@ -41,6 +41,46 @@ export function rankBetween(
 	return candidate > before && candidate < after ? candidate : null;
 }
 
+/**
+ * Ranks for a run of `count` records set down together between neighbours,
+ * lowest first, or null when the gap cannot hold them and the ranks need
+ * repair. At either end the run steps a regular gap at a time, so only a
+ * run between two neighbours can run out of room; between them it is
+ * spread evenly, as one record is set in the middle.
+ */
+export function ranksBetween(
+	before: number | null | undefined,
+	after: number | null | undefined,
+	count: number,
+): number[] | null {
+	if (!Number.isSafeInteger(count) || count < 0) {
+		throw new RangeError(`Run length is out of range: ${count}.`);
+	}
+	if (count === 0) return [];
+	if (before !== undefined && before !== null) assertRank(before, 'Before');
+	if (after !== undefined && after !== null) assertRank(after, 'After');
+
+	const ranks: number[] = [];
+	if (before === undefined || before === null) {
+		// With nothing after either, the run starts a list: one gap in, and on.
+		const base = after === undefined || after === null ? RANK_GAP * (count + 1) : after;
+		for (let index = 0; index < count; index += 1) {
+			ranks.push(base - (count - index) * RANK_GAP);
+		}
+	} else if (after === undefined || after === null) {
+		for (let index = 0; index < count; index += 1) {
+			ranks.push(before + (index + 1) * RANK_GAP);
+		}
+	} else {
+		const gap = after - before;
+		if (gap <= count || !Number.isSafeInteger(gap * count)) return null;
+		for (let index = 0; index < count; index += 1) {
+			ranks.push(before + Math.floor((gap * (index + 1)) / (count + 1)));
+		}
+	}
+	return ranks.every((rank) => Number.isSafeInteger(rank)) ? ranks : null;
+}
+
 export function sortByRank<T extends Ranked>(records: readonly T[]): T[] {
 	return records
 		.map((record, index) => ({ record, index }))

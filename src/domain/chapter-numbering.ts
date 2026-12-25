@@ -150,6 +150,11 @@ export interface ChapterNumbering {
 	 * unnumbered, or numbered one, since there is nothing below one to spell.
 	 */
 	decrement(title: string): string | null;
+	/**
+	 * The title with its number moved by `by`, spelled as it was; null when
+	 * unnumbered, or when that would take it below one.
+	 */
+	shift(title: string, by: number): string | null;
 	/** The numbered head of a title -- up to its unit word -- or null when unnumbered. */
 	head(title: string): string | null;
 	/**
@@ -320,6 +325,7 @@ function buildNumbering(
 		read,
 		increment: (title) => moved(title, 1),
 		decrement: (title) => moved(title, -1),
+		shift: (title, by) => (Number.isSafeInteger(by) ? moved(title, by) : null),
 		head: (title) => {
 			const found = read(title);
 			return found === null ? null : head(title, found);
@@ -586,6 +592,103 @@ export function proposeChapterRemoval(
 	return { followers };
 }
 
+/**
+ * Whether a manuscript counts without a break under the rule: of the notes
+ * that carry a number, in reading order, each is one higher than the one
+ * before it. Notes that carry none stand outside the count -- a prologue, an
+ * interlude -- and do not break it. A manuscript in which nothing is numbered
+ * has no count to keep, so it is continuous only while it is empty.
+ */
+export function chapterCountIsContinuous(
+	titles: readonly string[],
+	numbering: ChapterNumbering,
+): boolean {
+	let previous: number | null = null;
+	for (const title of titles) {
+		const found = numbering.read(title);
+		if (found === null) continue;
+		if (previous !== null && found.number !== previous + 1) return false;
+		previous = found.number;
+	}
+	return previous !== null || titles.length === 0;
+}
+
+export interface ChapterRunProposal {
+	/** The name each new note takes, in the run's order. */
+	titles: string[];
+	/** The numbered head of the run's first note and of its last. */
+	first: string;
+	last: string;
+	/** Every numbered note after the insertion point, each moved up by the run's length. */
+	followers: ChapterFollower[];
+}
+
+/**
+ * What a run of new notes set down together at `insertAt` -- an index into
+ * `titles`, the notes in reading order -- is named, where the count can take
+ * them: only a manuscript that counts without a break is offered this, so
+ * the count still runs without one afterwards. The run takes the numbers
+ * after the numbered note before it, or the count's own first number where
+ * none stands before, and every numbered note after the run moves up by its
+ * length. A new note whose name already carries a number has that number
+ * rewritten; any other takes its number's head before its name. Null when
+ * the count is broken, when nothing is numbered in a manuscript that holds
+ * notes, or when the rule has no first number to start an empty one with.
+ */
+export function proposeChapterRun(
+	titles: readonly string[],
+	insertAt: number,
+	incoming: readonly string[],
+	numbering: ChapterNumbering,
+): ChapterRunProposal | null {
+	if (incoming.length === 0 || !chapterCountIsContinuous(titles, numbering)) return null;
+	const at = Math.max(0, Math.min(insertAt, titles.length));
+	// The title the run counts on from, and how far past it the first new
+	// note stands: one past the numbered note before the run, the count's
+	// first number itself where the run goes ahead of it, or the rule's own
+	// first number in a manuscript with nothing in it.
+	let base: string | null = null;
+	let start = 1;
+	for (let index = at - 1; index >= 0 && base === null; index -= 1) {
+		const title = titles[index];
+		if (title !== undefined && numbering.read(title) !== null) base = title;
+	}
+	if (base === null) {
+		start = 0;
+		base = titles.find((title) => numbering.read(title) !== null) ?? numbering.seed();
+	}
+	if (base === null || numbering.read(base) === null) return null;
+	const counted = base;
+	const named: string[] = [];
+	const heads: string[] = [];
+	for (const [index, title] of incoming.entries()) {
+		const numbered = numbering.shift(counted, start + index);
+		const head = numbered === null ? null : numbering.head(numbered);
+		const target = numbered === null ? null : numbering.read(numbered);
+		if (head === null || target === null) return null;
+		const own = numbering.read(title);
+		const name =
+			own === null
+				? [head, title.trim()].filter((part) => part.length > 0).join(' ')
+				: numbering.shift(title, target.number - own.number);
+		if (name === null) return null;
+		named.push(name);
+		heads.push(head);
+	}
+	const followers: ChapterFollower[] = [];
+	titles.forEach((title, index) => {
+		if (index < at) return;
+		const next = numbering.shift(title, incoming.length);
+		if (next !== null) followers.push({ index, title, next });
+	});
+	return {
+		titles: named,
+		first: heads[0] ?? '',
+		last: heads[heads.length - 1] ?? '',
+		followers,
+	};
+}
+
 // --- the notes a proposal is about -------------------------------------------
 
 /** A manuscript note as a renumbering knows it: where it stands, and what it is called. */
@@ -636,6 +739,22 @@ export function proposeChapterPlacement(
 		),
 		paths: notes.map((note) => note.path),
 	};
+}
+
+/** `proposeChapterRun` for a run placed among notes named by their paths. */
+export function proposeChapterRunPlacement(
+	notes: readonly NumberedNote[],
+	placement: ChapterPlacement,
+	incoming: readonly string[],
+	numbering: ChapterNumbering,
+): PlacedProposal<ChapterRunProposal> | null {
+	const proposal = proposeChapterRun(
+		notes.map((note) => note.title),
+		chapterInsertIndex(notes, placement),
+		incoming,
+		numbering,
+	);
+	return proposal === null ? null : { ...proposal, paths: notes.map((note) => note.path) };
 }
 
 /** `proposeChapterRemoval` for the note at `removeAt` among notes named by their paths. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	chapterCountIsContinuous,
 	chapterInsertIndex,
 	chapterRuleProblem,
 	compileChapterNumbering,
@@ -13,6 +14,8 @@ import {
 	proposeChapterPlacement,
 	proposeChapterRemoval,
 	proposeChapterRemovalAmong,
+	proposeChapterRun,
+	proposeChapterRunPlacement,
 	runningChapterRule,
 	sanitizeChapterNumberRules,
 	toChineseNumeral,
@@ -509,6 +512,19 @@ describe('a proposal over notes named by their paths', () => {
 		);
 	});
 
+	it('names a run placed among them, and the notes that move up by the run\'s length, each by its path', () => {
+		const proposal = proposeChapterRunPlacement(notes, { after: 'Book/Chapter 1.md' }, ['Storm', 'Calm'], numbering);
+		expect(proposal?.titles).toEqual(['Chapter 2 Storm', 'Chapter 3 Calm']);
+		expect(proposal?.paths).toEqual(notes.map((note) => note.path));
+		expect(proposal === null ? null : followerRenames(proposal)).toEqual([
+			{ path: 'Book/Chapter 2.md', title: 'Chapter 4' },
+			{ path: 'Book/Chapter 3.md', title: 'Chapter 5' },
+		]);
+		// A count with a break in it takes no run, wherever it is placed.
+		const broken = [...notes, { path: 'Book/Chapter 9.md', title: 'Chapter 9' }];
+		expect(proposeChapterRunPlacement(broken, { atEnd: true }, ['Storm'], numbering)).toBeNull();
+	});
+
 	it('offers a note placed after a numbered one the next number, and names the notes that move up by their paths', () => {
 		const proposal = proposeChapterPlacement(notes, { after: 'Book/Chapter 1.md' }, numbering);
 		expect(proposal.head).toBe(proposeChapterNumber(['Chapter 1', 'Interlude', 'Chapter 2', 'Chapter 3'], 1, numbering).head);
@@ -531,5 +547,160 @@ describe('a proposal over notes named by their paths', () => {
 
 	it('names no note for a follower whose place holds none', () => {
 		expect(followerRenames({ followers: [{ index: 7, title: 'Chapter 8', next: 'Chapter 9' }], paths: ['Book/Chapter 1.md'] })).toEqual([]);
+	});
+});
+
+describe('moving a number by more than one', () => {
+	it('moves it any distance, up or down, in its own spelling', () => {
+		const chinese = rule('chinese');
+		expect(chinese.shift('第九章 客人', 3)).toBe('第十二章 客人');
+		expect(chinese.shift('第十二章 客人', -3)).toBe('第九章 客人');
+		expect(rule('english').shift('chapter 08 dusk', 4)).toBe('chapter 12 dusk');
+		expect(rule('chinese-arabic').shift('第 7 章 啊', -6)).toBe('第 1 章 啊');
+	});
+
+	it('answers the title as it is for no distance, and nothing below one, for no number or for no whole distance', () => {
+		const english = rule('english');
+		expect(english.shift('Chapter 5 Dusk', 0)).toBe('Chapter 5 Dusk');
+		expect(english.shift('Chapter 5 Dusk', -5)).toBeNull();
+		expect(english.shift('Interlude', 2)).toBeNull();
+		expect(english.shift('Chapter 5 Dusk', 1.5)).toBeNull();
+		expect(english.shift('Chapter 5 Dusk', Number.NaN)).toBeNull();
+	});
+
+	it('is the step the single moves take', () => {
+		const english = rule('english');
+		expect(english.shift('Chapter 5 Dusk', 1)).toBe(english.increment('Chapter 5 Dusk'));
+		expect(english.shift('Chapter 5 Dusk', -1)).toBe(english.decrement('Chapter 5 Dusk'));
+	});
+});
+
+describe('whether a manuscript counts without a break', () => {
+	const english = rule('english');
+
+	it('holds while each numbered note is one past the numbered note before it', () => {
+		expect(chapterCountIsContinuous(['Chapter 1', 'Chapter 2', 'Chapter 3'], english)).toBe(true);
+		expect(chapterCountIsContinuous(['Chapter 1 Dawn'], english)).toBe(true);
+		// The count need not begin at one: a second volume carries on from the first.
+		expect(chapterCountIsContinuous(['Chapter 12', 'Chapter 13'], english)).toBe(true);
+	});
+
+	it('is not broken by the notes that stand outside the count', () => {
+		expect(
+			chapterCountIsContinuous(['Prologue', 'Chapter 1', 'Interlude', 'Chapter 2', 'Epilogue'], english),
+		).toBe(true);
+	});
+
+	it('is broken by a number skipped, repeated or out of order', () => {
+		expect(chapterCountIsContinuous(['Chapter 1', 'Chapter 3'], english)).toBe(false);
+		expect(chapterCountIsContinuous(['Chapter 1', 'Chapter 1'], english)).toBe(false);
+		expect(chapterCountIsContinuous(['Chapter 2', 'Chapter 1'], english)).toBe(false);
+		expect(chapterCountIsContinuous(['Chapter 1', 'Interlude', 'Chapter 3'], english)).toBe(false);
+	});
+
+	it('has no count to keep where nothing is numbered, and one to start where there is nothing at all', () => {
+		expect(chapterCountIsContinuous(['Prologue', 'Notes'], english)).toBe(false);
+		expect(chapterCountIsContinuous([], english)).toBe(true);
+	});
+});
+
+describe('proposing the numbers of a run', () => {
+	const chinese = rule('chinese');
+	const english = rule('english');
+	const titles = ['第一章 陨落', '第二章 斗气', '番外 回忆', '第三章 客人', '第四章 云岚宗'];
+
+	it('numbers the run on from the numbered note before it, and moves every numbered note after it up by its length', () => {
+		expect(proposeChapterRun(titles, 2, ['甲', '乙', '丙'], chinese)).toEqual({
+			titles: ['第三章 甲', '第四章 乙', '第五章 丙'],
+			first: '第三章',
+			last: '第五章',
+			followers: [
+				{ index: 3, title: '第三章 客人', next: '第六章 客人' },
+				{ index: 4, title: '第四章 云岚宗', next: '第七章 云岚宗' },
+			],
+		});
+	});
+
+	it('counts on from the last numbered note, past the notes that carry no number', () => {
+		// After the side story the run still follows chapter two.
+		const proposal = proposeChapterRun(titles, 3, ['甲'], chinese);
+		expect(proposal?.titles).toEqual(['第三章 甲']);
+		expect(proposal?.first).toBe('第三章');
+		expect(proposal?.last).toBe('第三章');
+		expect(proposal?.followers.map((follower) => follower.next)).toEqual(['第四章 客人', '第五章 云岚宗']);
+	});
+
+	it('takes the count\'s own first number ahead of the first numbered note, wherever the count begins', () => {
+		expect(proposeChapterRun(['Prologue', 'Chapter 1 Dawn', 'Chapter 2 Noon'], 0, ['A', 'B'], english)).toEqual({
+			titles: ['Chapter 1 A', 'Chapter 2 B'],
+			first: 'Chapter 1',
+			last: 'Chapter 2',
+			followers: [
+				{ index: 1, title: 'Chapter 1 Dawn', next: 'Chapter 3 Dawn' },
+				{ index: 2, title: 'Chapter 2 Noon', next: 'Chapter 4 Noon' },
+			],
+		});
+		// A second volume that begins at twelve keeps beginning at twelve.
+		expect(proposeChapterRun(['Chapter 12', 'Chapter 13'], 0, ['A'], english)?.titles).toEqual(['Chapter 12 A']);
+		// Between the prologue and the first chapter is ahead of the count as well.
+		expect(proposeChapterRun(['Prologue', 'Chapter 1 Dawn'], 1, ['A'], english)?.titles).toEqual(['Chapter 1 A']);
+	});
+
+	it('appends after the last note with nothing to move', () => {
+		expect(proposeChapterRun(titles, titles.length, ['甲', '乙'], chinese)).toEqual({
+			titles: ['第五章 甲', '第六章 乙'],
+			first: '第五章',
+			last: '第六章',
+			followers: [],
+		});
+		// A place past the end is the end, and one before the start the start.
+		expect(proposeChapterRun(titles, 99, ['甲'], chinese)?.titles).toEqual(['第五章 甲']);
+		expect(proposeChapterRun(titles, -3, ['甲'], chinese)?.titles).toEqual(['第一章 甲']);
+	});
+
+	it('rewrites the number a new note\'s name already carries, and heads any other name with its number', () => {
+		const proposal = proposeChapterRun(
+			['Chapter 1 Dawn', 'Chapter 2 Noon'],
+			1,
+			['Chapter 40 Storm', 'Calm', 'chapter 1 rain', '  '],
+			english,
+		);
+		expect(proposal?.titles).toEqual(['Chapter 2 Storm', 'Chapter 3 Calm', 'chapter 4 rain', 'Chapter 5']);
+		expect(proposal?.followers).toEqual([{ index: 1, title: 'Chapter 2 Noon', next: 'Chapter 6 Noon' }]);
+	});
+
+	it('starts an empty manuscript from the rule\'s first number', () => {
+		expect(proposeChapterRun([], 0, ['甲', '乙'], chinese)).toEqual({
+			titles: ['第一章 甲', '第二章 乙'],
+			first: '第一章',
+			last: '第二章',
+			followers: [],
+		});
+	});
+
+	it('offers nothing where the count is broken, nothing is numbered, the run is empty, or the rule has no first number', () => {
+		expect(proposeChapterRun(['Chapter 1', 'Chapter 3'], 1, ['A'], english)).toBeNull();
+		expect(proposeChapterRun(['Prologue', 'Notes'], 1, ['A'], english)).toBeNull();
+		expect(proposeChapterRun(['Chapter 1', 'Chapter 2'], 1, [], english)).toBeNull();
+		// A pattern with no first number written beside it reads a count but cannot start one.
+		const unseeded = rule('custom', [custom('regex', 'Part (\\d+)')]);
+		expect(unseeded.seed()).toBeNull();
+		expect(proposeChapterRun([], 0, ['A'], unseeded)).toBeNull();
+		expect(proposeChapterRun(['Part 1', 'Part 2'], 1, ['A'], unseeded)?.titles).toEqual(['Part 2 A']);
+	});
+
+	it('leaves the count without a break, whatever the run holds and wherever it goes', () => {
+		for (let at = 0; at <= titles.length; at += 1) {
+			const proposal = proposeChapterRun(titles, at, ['甲', '第九章 乙', '丙'], chinese);
+			if (proposal === null) throw new Error(`no proposal at ${at}`);
+			const moved = titles.map(
+				(title, index) => proposal.followers.find((follower) => follower.index === index)?.next ?? title,
+			);
+			const after = [...moved.slice(0, at), ...proposal.titles, ...moved.slice(at)];
+			expect(chapterCountIsContinuous(after, chinese), `at ${at}: ${after.join(' | ')}`).toBe(true);
+			// Seven numbered notes, one to seven, the side story still among them.
+			expect(after.filter((title) => chinese.read(title) !== null)).toHaveLength(7);
+			expect(chinese.read(after.find((title) => chinese.read(title) !== null) ?? '')?.number).toBe(1);
+		}
 	});
 });
