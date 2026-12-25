@@ -836,22 +836,31 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	}
 
 	onResize(): void {
-		if (this.containerEl.isShown()) {
-			// The rail's room and every card's height answer to the pane.
-			for (const entry of this.mounted.values()) {
-				if (entry.rail !== null) this.syncSegmentRail(entry);
-			}
-			this.syncMarginRoom();
-			this.publishMarginCards();
-			// A wheel turned to another chapter while its tab was put away had
-			// no layout to turn in: it is stood on the page's chapter now.
-			if (this.contentsShown) this.contents?.settle();
-		}
+		if (this.containerEl.isShown()) this.syncMargins();
 		if (!this.refreshQueuedWhileHidden || !this.containerEl.isShown()) return;
 		this.refreshQueuedWhileHidden = false;
 		void this.refresh().catch((error: unknown) => {
 			this.showError(error);
 		});
+	}
+
+	/**
+	 * What stands in the margins, asked again of a page whose pane or whose
+	 * column has just changed: every card level with its words, the room
+	 * either margin has, and the wheel on the page's chapter. A resized pane
+	 * asks, and so does a change of dress, which moves the words under the
+	 * cards and, by the column's width, the margins themselves.
+	 */
+	private syncMargins(): void {
+		// The rail's room and every card's height answer to the pane.
+		for (const entry of this.mounted.values()) {
+			if (entry.rail !== null) this.syncSegmentRail(entry);
+		}
+		this.syncMarginRoom();
+		this.publishMarginCards();
+		// A wheel turned to another chapter while its tab was put away had
+		// no layout to turn in: it is stood on the page's chapter now.
+		if (this.contentsShown) this.contents?.settle();
 	}
 
 	/**
@@ -2592,7 +2601,13 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 		if (this.editingPath !== null) {
 			this.mounted.get(this.editingPath)?.editor?.remeasure();
 		}
-		if (hold !== null) this.settleLook(hold);
+		if (hold !== null) {
+			this.settleLook(hold);
+			// The pane is as wide as it was and no resize will say anything, yet
+			// a narrower column has left the margins room they did not have and
+			// a wider one has taken it, and every line has moved under its card.
+			this.syncMargins();
+		}
 		this.presentationPanel?.sync(look);
 	}
 

@@ -2,6 +2,7 @@
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_MANUSCRIPT_PRESENTATION, type ManuscriptPresentation } from '../../src/domain';
 import { RAIL_TIGHT_MARGIN, marginIsTight } from '../../src/ui/margin-room';
 import { SnowflakeManuscriptView } from '../../src/ui/manuscript-view';
 import { installObsidianDom } from '../helpers/obsidian-dom';
@@ -66,6 +67,77 @@ describe('the margin\'s room', () => {
 		// A margin that splits a pixel is read down, so a card never asks for
 		// a pixel the margin does not have.
 		expect(measure(821, 368).style.getPropertyValue('--snowflake-method-margin-room')).toBe('226px');
+	});
+
+	it('is asked again when a change of dress moves the column', () => {
+		// The pane stays as wide as it was, so no resize will ever say that the
+		// column in it has changed: the dress has to ask for itself.
+		const view = Object.create(SnowflakeManuscriptView.prototype) as SnowflakeManuscriptView;
+		const contentEl = document.body.createDiv();
+		const streamEl = contentEl.createDiv();
+		Object.defineProperty(streamEl, 'clientWidth', { value: 1000 });
+		const column = streamEl.createDiv();
+		const laid = { column: 960 };
+		Object.defineProperty(column, 'offsetWidth', { get: () => laid.column });
+		const worn: { look: ManuscriptPresentation } = {
+			look: { ...DEFAULT_MANUSCRIPT_PRESENTATION, contentWidth: 896 },
+		};
+		const asked: string[] = [];
+		Object.assign(view, {
+			contentEl,
+			containerEl: contentEl,
+			streamEl,
+			mounted: new Map([['50/one.md', { el: column, rail: {}, editor: null }]]),
+			milestonesFit: () => true,
+			editingPath: null,
+			presentationShape: '',
+			presentationPanel: null,
+			contentsShown: false,
+			holdView: () => () => undefined,
+			settleLook: () => undefined,
+			syncSegmentRail: () => {
+				asked.push('rail');
+			},
+			publishMarginCards: () => {
+				asked.push('cards');
+			},
+			...withoutWheel,
+			host: {
+				manuscriptWindowSettings: () => ({
+					contents: false,
+					milestones: { enabled: false },
+					presentation: worn.look,
+				}),
+			},
+		});
+		const room = (): string => contentEl.style.getPropertyValue('--snowflake-method-margin-room');
+
+		view.applyPresentation();
+		expect(room()).toBe('20px');
+		expect(contentEl.classList.contains('is-revision-tight')).toBe(true);
+		// Every card is brought level with words the dress has just moved, and
+		// the sidebar is told what the rails now hold.
+		expect(asked).toEqual(['rail', 'cards']);
+
+		// A column of the narrowest width leaves the margins most of the pane.
+		worn.look = { ...worn.look, contentWidth: 120 };
+		laid.column = 184;
+		view.applyPresentation();
+		expect(room()).toBe('408px');
+		expect(contentEl.classList.contains('is-revision-tight')).toBe(false);
+		expect(asked).toEqual(['rail', 'cards', 'rail', 'cards']);
+
+		// And a wider one takes the room back, so no card is left over the prose.
+		worn.look = { ...worn.look, contentWidth: 896 };
+		laid.column = 960;
+		view.applyPresentation();
+		expect(room()).toBe('20px');
+		expect(contentEl.classList.contains('is-revision-tight')).toBe(true);
+
+		// The dress the page already wears asks nothing.
+		asked.length = 0;
+		view.applyPresentation();
+		expect(asked).toEqual([]);
 	});
 
 	it('reads an empty stream as having no margin at all', () => {
