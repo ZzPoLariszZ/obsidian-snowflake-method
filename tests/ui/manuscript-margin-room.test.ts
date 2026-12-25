@@ -140,6 +140,45 @@ describe('the margin\'s room', () => {
 		expect(asked).toEqual([]);
 	});
 
+	it('is asked again as the sheet under the text comes or goes, and not when told the same again', () => {
+		// The counts beside the column stand further out beside a sheet, and
+		// the pane is as wide as it was: the page has to be told.
+		const view = Object.create(SnowflakeManuscriptView.prototype) as SnowflakeManuscriptView;
+		const contentEl = document.body.createDiv();
+		const asked: string[] = [];
+		const inner = view as unknown as { milestoneReach: number };
+		Object.assign(view, {
+			contentEl,
+			containerEl: contentEl,
+			sheet: false,
+			milestoneReach: 44,
+			syncMargins: () => {
+				asked.push('margins');
+			},
+		});
+		// No sheet is what a page starts with.
+		view.sheetDrawn(false);
+		expect(asked).toEqual([]);
+		expect(inner.milestoneReach).toBe(44);
+		view.sheetDrawn(true);
+		expect(asked).toEqual(['margins']);
+		// The lane the wheel leaves the counts starts over with them.
+		expect(inner.milestoneReach).toBe(0);
+		inner.milestoneReach = 62;
+		view.sheetDrawn(true);
+		expect(asked).toEqual(['margins']);
+		expect(inner.milestoneReach).toBe(62);
+		view.sheetDrawn(false);
+		expect(asked).toEqual(['margins', 'margins']);
+		expect(inner.milestoneReach).toBe(0);
+		// A page put away measures nothing now, and asks when it is shown.
+		contentEl.hidden = true;
+		inner.milestoneReach = 62;
+		view.sheetDrawn(true);
+		expect(asked).toEqual(['margins', 'margins']);
+		expect(inner.milestoneReach).toBe(0);
+	});
+
 	it('reads an empty stream as having no margin at all', () => {
 		const view = Object.create(SnowflakeManuscriptView.prototype) as SnowflakeManuscriptView;
 		const contentEl = document.body.createDiv();

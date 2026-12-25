@@ -412,6 +412,8 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	private milestoneEdge: number | null = null;
 	/** The furthest a milestone label has reached from the column, for the lane the wheel leaves them. */
 	private milestoneReach = 0;
+	/** Whether the column stood out of a dimmed area as a sheet when the page was last told. */
+	private sheet = false;
 	/** The size of the labels' type, read once a dress of the app. */
 	private milestoneType: number | null = null;
 	/** Takes down the writing faces the bar carries on mobile, where it carries any. */
@@ -853,12 +855,17 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	}
 
 	/**
-	 * The margins asked again from outside, of a page whose pane has not
-	 * changed: where the word milestones stand beside the column has, which
-	 * they do beside a dimmed area, and the lane the wheel leaves them
-	 * starts over with them. A page put away asks when it is shown.
+	 * Told whether the column stands out of a dimmed area as a sheet, which
+	 * it does on the page being written while focus is on and the area is
+	 * dimmed. The word milestones stand clear of a sheet, further out than
+	 * on a page without one, so as the sheet comes or goes the margins are
+	 * asked again, of a page whose pane has not changed, and the lane the
+	 * wheel leaves the milestones starts over with them. Told the same
+	 * again, nothing is asked. A page put away asks when it is shown.
 	 */
-	remeasureMargins(): void {
+	sheetDrawn(drawn: boolean): void {
+		if (drawn === this.sheet) return;
+		this.sheet = drawn;
 		this.milestoneReach = 0;
 		if (this.containerEl.isShown()) this.syncMargins();
 	}

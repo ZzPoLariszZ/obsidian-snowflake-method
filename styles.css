@@ -10856,12 +10856,17 @@ body.snowflake-method-focus-app
 	filter: none;
 }
 
-/* Beside a dimmed area the counts stand clear of the sheet, in the margin
-   proper: at their usual place, inside the page's own margin, the sheet's
-   edge ran through them. Asked for by the brightness the author keeps and
-   not by focus being on, so that turning focus on and off moves nothing.
-   The view measures the room the counts have again when that changes. */
-body.snowflake-method-focus-dim .snowflake-method-milestone::before {
+/* Beside a sheet the counts stand clear of it, in the margin proper: at
+   their usual place, inside the page's own margin, the sheet's edge ran
+   through them. Only where a sheet is drawn, which is on the page being
+   written while focus is on and the area is dimmed. A page with no sheet
+   keeps its counts where they always stood: further out they ask more of
+   the margin, and a narrow pane that held them, with focus off and nothing
+   dimmed on the screen, held them no longer. The view is told as its sheet
+   comes and goes, and measures the room the counts have again. */
+body.snowflake-method-focus-app.snowflake-method-focus-dim
+	.workspace-leaf.snowflake-method-holds-page
+	.snowflake-method-milestone::before {
 	right: calc(
 		100% + var(--snowflake-method-page-margin, var(--size-4-8)) +
 			var(--size-4-2)

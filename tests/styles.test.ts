@@ -816,11 +816,12 @@ describe('styles.css', () => {
 		expect(block.length).toBeGreaterThan(0);
 		expect(block).not.toMatch(/snowflake-method-(contents-wheel|rail-card|milestone)[^\s,{]*:(hover|focus-within)/u);
 		expect(tidy(block.replace(/\/\*[\s\S]*?\*\//gu, ' '))).not.toContain(`${dim} .snowflake-method-contents-wheel`);
-		// Beside a dimmed area the counts stand clear of the sheet, a step past the page's own margin,
-		// whether focus is on or off: turning it then moves nothing.
-		expect(flat('body.snowflake-method-focus-dim .snowflake-method-milestone::before')).toContain(
+		// Beside a sheet the counts stand clear of it, a step past the page's own margin, and only
+		// there: a page with no sheet keeps its counts where a narrow margin still holds them.
+		expect(flat(`${dim} .snowflake-method-milestone::before`)).toContain(
 			'right: calc(100% + var(--snowflake-method-page-margin, var(--size-4-8)) + var(--size-4-2));',
 		);
+		expect(styles).not.toMatch(/body\.snowflake-method-focus-dim\s/u);
 		// The status bar lies over the column too, and is drawn there as its words alone.
 		const status = flat('body.snowflake-method-focus-app.snowflake-method-focus-dim .status-bar:not(:hover)');
 		expect(status).toContain('border-color: transparent;');

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The real plugin dresses a document's body; nothing of Obsidian's is
 // reached beyond what the module needs to load.
@@ -20,11 +20,13 @@ import SnowflakeMethodPlugin from '../../src/main';
 import { SnowflakeManuscriptView } from '../../src/ui/manuscript-view';
 import { DEFAULT_FOCUS_FADE, FOCUS_FADE_PROPERTIES, type FocusFade } from '../../src/domain';
 import { DEFAULT_SETTINGS, type SnowflakeSettings } from '../../src/settings';
+import { installObsidianDom } from '../helpers/obsidian-dom';
 
 interface Dresser {
 	settings: SnowflakeSettings;
 	applyBodyPreferences(): void;
 	applyBodyPreferencesToDocument(targetDocument: Document): void;
+	applyManuscriptModePresence(): void;
 	handleSettingsChanged(key: string): Promise<void>;
 }
 
@@ -65,9 +67,14 @@ const dimmed = (): boolean => document.body.classList.contains('snowflake-method
  * back on.
  */
 describe('focus mode’s fades on a window’s body', () => {
+	beforeAll(() => {
+		installObsidianDom(window);
+	});
+
 	afterEach(() => {
 		document.body.className = '';
 		document.body.removeAttribute('style');
+		document.body.replaceChildren();
 	});
 
 	it('say nothing where the author chose nothing, so the stylesheet’s own numbers stand', () => {
@@ -153,47 +160,94 @@ describe('focus mode’s fades on a window’s body', () => {
 		expect(worn().areaOpacity).toBe('0.6');
 	});
 
-	it('have the streams measure their margins again as the area turns dimmed or back, and at no other move', () => {
-		const asked: string[] = [];
-		// One stream open, and a tab of something else beside it.
-		const stream = Object.assign(Object.create(SnowflakeManuscriptView.prototype) as object, {
-			remeasureMargins: () => asked.push('margins'),
-		});
-		const open = (dresser: Dresser): Dresser =>
-			Object.assign(dresser, {
-				app: {
-					workspace: {
-						containerEl: { doc: document },
-						iterateAllLeaves: () => undefined,
-						getLeavesOfType: () => [{ view: stream }, { view: {} }],
+	/**
+	 * A window of one stream in the main area, a tab of something else beside
+	 * it and a second stream in a sidebar, with a plugin that knows them and
+	 * hears from each stream what it was told of its sheet.
+	 */
+	function streams(dresser: Dresser, level: SnowflakeSettings['manuscriptFocusLevel'] = 'off') {
+		const told = { main: [] as boolean[], side: [] as boolean[] };
+		const main = document.body.createDiv({ cls: 'workspace-split mod-root' });
+		const side = document.body.createDiv({ cls: 'workspace-split mod-right-split' });
+		const mainSplit = {};
+		const stand = (under: HTMLElement, heard: boolean[]): object =>
+			Object.assign(Object.create(SnowflakeManuscriptView.prototype) as object, {
+				containerEl: under.createDiv({ cls: 'workspace-tabs' }).createDiv({ cls: 'workspace-leaf' }).createDiv(),
+				sheetDrawn: (drawn: boolean) => heard.push(drawn),
+			});
+		const stream = stand(main, told.main);
+		const docked = stand(side, told.side);
+		const other = { containerEl: main.createDiv({ cls: 'workspace-tabs' }).createDiv({ cls: 'workspace-leaf' }).createDiv() };
+		const front: { view: object | null; note: object | null } = { view: stream, note: null };
+		dresser.settings.manuscriptFocusLevel = level;
+		Object.assign(dresser, {
+			app: {
+				workspace: {
+					containerEl: { doc: document },
+					rootSplit: mainSplit,
+					iterateAllLeaves: (each: (leaf: { view: object; getRoot(): object }) => void) => {
+						each({ view: stream, getRoot: () => mainSplit });
+						each({ view: other, getRoot: () => mainSplit });
+						each({ view: docked, getRoot: () => ({}) });
 					},
 				},
-			});
-		const dresser = open(plugin());
-		// Nothing was measured against an answer before the first one.
+			},
+			activeProjectNote: () => front.note,
+			activeManuscriptView: () => front.view,
+			soloFullscreen: false,
+			soloCollapsed: null,
+		});
+		return {
+			told,
+			front,
+			/** The note of a project in a pane of the main area. */
+			note: { containerEl: other.containerEl, leaf: { getRoot: () => mainSplit } },
+			/** What the stream in the main area was told last. */
+			drawn: (): boolean | undefined => told.main[told.main.length - 1],
+		};
+	}
+
+	it('tell a stream that its sheet is drawn while focus is on, the area is dimmed and its leaf holds the page', () => {
+		const dresser = plugin();
+		const { drawn, front, note } = streams(dresser);
+		// Nothing dimmed and focus off: no sheet.
 		dresser.applyBodyPreferences();
-		expect(asked).toEqual([]);
-		// The counts beside the column stand further out beside a dimmed area.
+		dresser.applyManuscriptModePresence();
+		expect(drawn()).toBe(false);
+		// The area dimmed with focus still off draws nothing either, and the
+		// counts beside the column stay where a narrow margin holds them.
 		dresser.settings.manuscriptFocusAreaBrightness = 80;
 		dresser.applyBodyPreferences();
 		expect(dimmed()).toBe(true);
-		expect(asked).toEqual(['margins']);
-		// Dimmed further, or faded otherwise, they stand where they stood.
-		dresser.settings.manuscriptFocusAreaBrightness = 40;
-		dresser.applyBodyPreferences();
-		dresser.settings.manuscriptFocusAreaOpacity = 60;
-		dresser.settings.manuscriptFocusParagraphOpacity = 10;
-		dresser.applyBodyPreferences();
-		expect(asked).toEqual(['margins']);
+		expect(drawn()).toBe(false);
+		// Focus coming on is what draws the sheet...
+		dresser.settings.manuscriptFocusLevel = 'deep';
+		dresser.applyManuscriptModePresence();
+		expect(drawn()).toBe(true);
+		// ...and the area put back to full brightness lifts it again.
 		dresser.settings.manuscriptFocusAreaBrightness = DEFAULT_FOCUS_FADE.areaBrightness;
 		dresser.applyBodyPreferences();
-		expect(dimmed()).toBe(false);
-		expect(asked).toEqual(['margins', 'margins']);
-		// A plugin that starts with the area dimmed has nothing to ask either.
-		asked.length = 0;
-		open(plugin({ areaBrightness: 50 })).applyBodyPreferences();
-		expect(dimmed()).toBe(true);
-		expect(asked).toEqual([]);
+		expect(drawn()).toBe(false);
+		dresser.settings.manuscriptFocusAreaBrightness = 40;
+		dresser.applyBodyPreferences();
+		expect(drawn()).toBe(true);
+		// A note of a project in front takes the page from the stream.
+		front.note = note;
+		dresser.applyManuscriptModePresence();
+		expect(drawn()).toBe(false);
+		front.note = null;
+		dresser.applyManuscriptModePresence();
+		expect(drawn()).toBe(true);
+		// A tab that is no page of the book in front lifts focus from the app.
+		front.view = null;
+		dresser.applyManuscriptModePresence();
+		expect(drawn()).toBe(false);
+		front.view = {};
+		dresser.applyManuscriptModePresence();
+		expect(drawn()).toBe(true);
+		dresser.settings.manuscriptFocusLevel = 'off';
+		dresser.applyManuscriptModePresence();
+		expect(drawn()).toBe(false);
 	});
 
 	it('are read by the stylesheet under the same names', () => {
@@ -204,11 +258,13 @@ describe('focus mode’s fades on a window’s body', () => {
 		}
 		// The ground is darkened under the class the body wears, and nowhere without it.
 		expect(flat).toContain('body.snowflake-method-focus-app.snowflake-method-focus-dim .workspace,');
-		// Every rule that names the class is one of focus mode's own, but for the one that stands the
-		// counts clear of the sheet: it holds with focus off too, so that turning focus on moves nothing.
-		expect(flat).toContain('body.snowflake-method-focus-dim .snowflake-method-milestone::before {');
+		// Every rule that names the class is one of focus mode's own, the one that stands the counts
+		// clear of the sheet included: a dimmed area changes nothing on the screen while focus is off.
+		expect(flat).toContain(
+			'body.snowflake-method-focus-app.snowflake-method-focus-dim .workspace-leaf.snowflake-method-holds-page .snowflake-method-milestone::before {',
+		);
 		expect(flat.match(/snowflake-method-focus-dim/gu)?.length).toBe(
-			(flat.match(/snowflake-method-focus-app\.snowflake-method-focus-dim/gu)?.length ?? 0) + 1,
+			flat.match(/snowflake-method-focus-app\.snowflake-method-focus-dim/gu)?.length ?? 0,
 		);
 	});
 });

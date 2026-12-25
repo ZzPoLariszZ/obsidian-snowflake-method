@@ -698,6 +698,10 @@ const FOCUS_FADE_BODY_PROPERTIES: readonly string[] = Object.values(FOCUS_FADE_P
  * without it leaves the ground to the theme.
  */
 const FOCUS_DIM_CLASS = 'snowflake-method-focus-dim';
+/** Worn by the main window's body while focus mode reaches past the page being written. */
+const FOCUS_APP_CLASS = 'snowflake-method-focus-app';
+/** Laid on the leaf that holds the page being written, and on the tab group and splits above it. */
+const HOLDS_PAGE_CLASS = 'snowflake-method-holds-page';
 const SCROLLBAR_WIDTH_PROPERTY = '--snowflake-method-scrollbar-width';
 /**
  * The width a scrollbar has on this machine whether or not the plugin's own
@@ -1099,8 +1103,6 @@ export default class SnowflakeMethodPlugin
 	private soloFullscreen = false;
 	/** Every document wearing the plugin's body classes, popouts included. */
 	private readonly dressedDocuments = new Set<Document>();
-	/** Whether the area around the text was dimmed when the bodies were last dressed, and unknown before that. */
-	private focusAreaDimmedLast: boolean | null = null;
 	private readonly scrollbarDocuments = new Set<Document>();
 
 	/**
@@ -2104,7 +2106,7 @@ export default class SnowflakeMethodPlugin
 		// The app is handed back as it stands: nothing faded, nothing folded.
 		const body = this.app.workspace.containerEl.doc.body;
 		body.classList.remove(
-			'snowflake-method-focus-app',
+			FOCUS_APP_CLASS,
 			'snowflake-method-focus-dashboard',
 			'snowflake-method-solo',
 		);
@@ -4775,14 +4777,9 @@ export default class SnowflakeMethodPlugin
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			this.applyBodyPreferencesToDocument(leaf.view.containerEl.doc);
 		});
-		// The word milestones stand further out beside a dimmed area, clear of
-		// the sheet the text is on, so as the area turns dimmed or back every
-		// stream measures the room its margins have again. Nothing was
-		// measured against an answer before the first one.
-		const dimmed = focusAreaDimmed(focusFadeOf(this.settings));
-		const before = this.focusAreaDimmedLast ?? null;
-		this.focusAreaDimmedLast = dimmed;
-		if (before !== null && before !== dimmed) this.remeasureManuscriptMargins();
+		// An area turned dimmed or back draws or lifts the sheet under the
+		// text of the page being written.
+		this.tellManuscriptSheets();
 	}
 
 	/**
@@ -4836,7 +4833,7 @@ export default class SnowflakeMethodPlugin
 		const inFront = page !== null || this.activeManuscriptView() !== null;
 		this.markModeContainers(page);
 		body.classList.toggle(
-			'snowflake-method-focus-app',
+			FOCUS_APP_CLASS,
 			inFront && level !== 'off',
 		);
 		body.classList.toggle(
@@ -4845,6 +4842,9 @@ export default class SnowflakeMethodPlugin
 		);
 		const solo = inFront && level === 'solo';
 		body.classList.toggle('snowflake-method-solo', solo);
+		// Focus coming on or going off, and another page coming to the front,
+		// draw or lift the sheet under the text of a stream.
+		this.tellManuscriptSheets();
 		// Full screen follows the level rather than the leaf: the fading lifts
 		// and returns as the author glances at other tabs, but macOS animates
 		// its way into and out of full screen, and a second of animation per
@@ -4890,7 +4890,7 @@ export default class SnowflakeMethodPlugin
 	private markModeContainers(note: MarkdownView | null): void {
 		const root = this.app.workspace.containerEl.doc.body;
 		for (const cls of [
-			'snowflake-method-holds-page',
+			HOLDS_PAGE_CLASS,
 			'snowflake-method-holds-dashboard',
 		]) {
 			for (const marked of Array.from(root.querySelectorAll(`.${cls}`))) {
@@ -4905,7 +4905,7 @@ export default class SnowflakeMethodPlugin
 					above.classList.contains('workspace-tabs') ||
 					above.classList.contains('workspace-split')
 				) {
-					above.classList.add('snowflake-method-holds-page');
+					above.classList.add(HOLDS_PAGE_CLASS);
 				}
 				above = above.parentElement;
 			}
@@ -11246,17 +11246,27 @@ export default class SnowflakeMethodPlugin
 	}
 
 	/**
-	 * Every open stream asked again what its margins hold, for a change
-	 * that no resize tells it of. A stream put away asks when it is shown.
+	 * Every open stream told whether its column stands out of a dimmed area
+	 * as a sheet: focus reaching past the page, the area dimmed, and the
+	 * stream's leaf the one that holds the page. Read off the classes the
+	 * stylesheet draws the sheet by, so the two cannot come apart. The word
+	 * milestones stand clear of a sheet, further out than on a page without
+	 * one, and no resize says that a sheet has come or gone: a stream
+	 * measures its margins again when what it is told changes.
 	 */
-	private remeasureManuscriptMargins(): void {
-		for (const leaf of this.app.workspace.getLeavesOfType(
-			MANUSCRIPT_VIEW_TYPE,
-		)) {
-			if (leaf.view instanceof SnowflakeManuscriptView) {
-				leaf.view.remeasureMargins();
-			}
-		}
+	private tellManuscriptSheets(): void {
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!(view instanceof SnowflakeManuscriptView)) return;
+			const worn = view.containerEl.doc.body.classList;
+			const holder = view.containerEl.closest('.workspace-leaf');
+			view.sheetDrawn(
+				worn.contains(FOCUS_APP_CLASS) &&
+					worn.contains(FOCUS_DIM_CLASS) &&
+					holder !== null &&
+					holder.classList.contains(HOLDS_PAGE_CLASS),
+			);
+		});
 	}
 
 	/**
