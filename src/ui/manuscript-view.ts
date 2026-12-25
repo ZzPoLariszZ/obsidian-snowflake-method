@@ -5532,6 +5532,9 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 			cls: 'clickable-icon snowflake-method-toolbar-button snowflake-method-mode-toggle',
 			attr: { type: 'button' },
 		});
+		// Named as a note's bar names it: in solo it is the one button of
+		// the bar left showing, since it is the way back out.
+		if (mode === 'focus') toggle.addClass('snowflake-method-toolbar-focus');
 		// Like the other toolbar buttons: pressing it must not lift the caret
 		// out of whichever editor is holding it.
 		wireCaretKeepingPress(toggle, () => {

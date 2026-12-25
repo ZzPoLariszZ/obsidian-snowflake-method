@@ -218,4 +218,30 @@ describe('the stream’s bar and a note’s bar', () => {
 			expect(row(stream)).toHaveLength(row(noteBar(carriesFaces)).length + own.length);
 		}
 	});
+
+	/**
+	 * Solo puts either bar away but for the way back out of it, and the
+	 * stylesheet tells that one button by its class: the same on both bars,
+	 * on one button of each, and the bar's own child.
+	 */
+	it('name the focus button alike, the one button solo leaves showing', () => {
+		for (const carriesFaces of [false, true]) {
+			for (const bar of [streamBar(carriesFaces), noteBar(carriesFaces)]) {
+				const named = bar.querySelectorAll('.snowflake-method-toolbar-focus');
+				expect(named).toHaveLength(1);
+				const focus = named[0];
+				expect(focus?.getAttribute('data-icon')).toBe('focus');
+				expect(focus?.parentElement).toBe(bar);
+				// A mode's button as the typewriter's is, and the typewriter's is not the way out.
+				expect(focus?.classList.contains('snowflake-method-mode-toggle')).toBe(true);
+				expect(bar.querySelectorAll('.snowflake-method-mode-toggle')).toHaveLength(2);
+			}
+		}
+	});
+
+	it('are both the bar the stylesheet puts away, by the class they share', () => {
+		for (const bar of [streamBar(false), noteBar(false)]) {
+			expect(bar.classList.contains('snowflake-method-manuscript-toolbar')).toBe(true);
+		}
+	});
 });

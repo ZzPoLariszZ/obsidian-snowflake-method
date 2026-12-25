@@ -76,6 +76,7 @@ import type { App } from 'obsidian';
 
 import { DEFAULT_MANUSCRIPT_PRESENTATION } from '../../src/domain';
 import {
+	BAR_HELD_CLASS,
 	openPresentationPanel,
 	type PanelCloseReason,
 	type PresentationPanelDeps,
@@ -112,6 +113,72 @@ function panel(over: Partial<PresentationPanelDeps> = {}) {
 	});
 	return { opened, closed, names: (): string[] => rows.map((row) => row.name) };
 }
+
+/**
+ * Solo puts a bar away when the pointer leaves it, and the popover is
+ * where the pointer goes: the bar the popover hangs from is marked for as
+ * long as it is open, by whichever route it closes.
+ */
+describe('the bar the typography popover hangs from', () => {
+	/** A bar with the popover's button in it, and the popover opened under the button. */
+	function hung(cls = 'snowflake-method-manuscript-toolbar') {
+		const bar = document.body.createDiv({ cls });
+		const anchor = bar.createEl('button');
+		return { bar, anchor, ...panel({ anchor }) };
+	}
+
+	it('is held while the popover is open, under the class the stylesheet reads', () => {
+		expect(BAR_HELD_CLASS).toBe('is-held');
+		const { bar, anchor, opened } = hung();
+		expect(bar.classList.contains(BAR_HELD_CLASS)).toBe(true);
+		expect(anchor.getAttribute('aria-expanded')).toBe('true');
+		opened.close();
+		expect(bar.classList.contains(BAR_HELD_CLASS)).toBe(false);
+		expect(anchor.getAttribute('aria-expanded')).toBe('false');
+	});
+
+	it('is let go by every route the popover closes', () => {
+		for (const how of ['keyboard', 'pointer', 'view'] as const) {
+			const { bar, opened, closed } = hung();
+			opened.close(how);
+			expect(bar.classList.contains(BAR_HELD_CLASS), how).toBe(false);
+			expect(closed, how).toEqual([how]);
+		}
+		// A click elsewhere and Escape are the popover's own routes.
+		const clicked = hung();
+		document.body.createDiv().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+		expect([clicked.closed, clicked.bar.classList.contains(BAR_HELD_CLASS)]).toEqual([['pointer'], false]);
+		const escaped = hung();
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect([escaped.closed, escaped.bar.classList.contains(BAR_HELD_CLASS)]).toEqual([['keyboard'], false]);
+	});
+
+	it('is a note’s bar as much as the stream’s, which wears the stream’s class beside its own', () => {
+		const { bar, opened } = hung('snowflake-method-manuscript-toolbar snowflake-method-note-toolbar');
+		expect(bar.classList.contains(BAR_HELD_CLASS)).toBe(true);
+		opened.close();
+		expect(bar.classList.contains(BAR_HELD_CLASS)).toBe(false);
+	});
+
+	it('marks nothing where the button stands in no bar', () => {
+		const { bar, opened } = hung('snowflake-method-somewhere-else');
+		expect(bar.classList.contains(BAR_HELD_CLASS)).toBe(false);
+		expect(document.body.classList.contains(BAR_HELD_CLASS)).toBe(false);
+		opened.close();
+	});
+
+	it('leaves a bar alone that another popover still hangs from', () => {
+		// The button pressed again closes its popover, and a second bar's popover is its own.
+		const first = hung();
+		const second = hung();
+		first.opened.close();
+		expect([first.bar.classList.contains(BAR_HELD_CLASS), second.bar.classList.contains(BAR_HELD_CLASS)]).toEqual([
+			false,
+			true,
+		]);
+		second.opened.close();
+	});
+});
 
 describe('the typography popover’s alignment rows', () => {
 	it('asks where the titles sit just above where the text sits, in the stream and above a note', () => {

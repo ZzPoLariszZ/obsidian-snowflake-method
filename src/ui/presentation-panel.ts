@@ -69,6 +69,15 @@ export interface PresentationPanelDeps {
 /** How a panel came to close: by the keyboard, by a click elsewhere, or by the view. */
 export type PanelCloseReason = 'keyboard' | 'pointer' | 'view';
 
+/** The bar a panel's button stands in, the stream's and a note's alike. */
+const BAR_SELECTOR = '.snowflake-method-manuscript-toolbar';
+/**
+ * Worn by that bar while the panel hangs from it. Solo puts a bar away
+ * when the pointer leaves it, and the panel is where the pointer goes: a
+ * bar that held the open panel's button would be gone from over it.
+ */
+export const BAR_HELD_CLASS = 'is-held';
+
 export interface PresentationPanel {
 	el: HTMLElement;
 	/** Shows a dress that changed elsewhere. Ignored while the panel is writing one. */
@@ -348,6 +357,8 @@ export function openPresentationPanel(
 	// shared panel helper's -- the dashboard's filter panel hangs the same way.
 	const unfollow = followAnchor(panel, anchor, win);
 	anchor.setAttribute('aria-expanded', 'true');
+	const bar = anchor.closest(BAR_SELECTOR);
+	bar?.classList.add(BAR_HELD_CLASS);
 
 	let open = true;
 	const close = (how: PanelCloseReason = 'view'): void => {
@@ -357,6 +368,7 @@ export function openPresentationPanel(
 		win.removeEventListener('keydown', onKey, true);
 		unfollow();
 		anchor.setAttribute('aria-expanded', 'false');
+		bar?.classList.remove(BAR_HELD_CLASS);
 		family.destroy?.();
 		panel.remove();
 		deps.onClose(how);

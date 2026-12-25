@@ -10411,6 +10411,48 @@ body.snowflake-method-solo
 	display: none;
 }
 
+/* Solo puts the bar away too, the stream's and a note's alike: every button
+   but the one that leads back out, which is left faded where it stands.
+   Only what is drawn changes. The bar keeps its room, so the page does not
+   move as it goes and comes, and it comes back whole under the pointer or
+   the keys, and stays while the dress popover hangs from it. */
+body.snowflake-method-solo
+	.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar {
+	transition: border-color 200ms ease-in-out;
+}
+
+body.snowflake-method-solo
+	.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar
+	> * {
+	transition: opacity 200ms ease-in-out;
+}
+
+body.snowflake-method-solo
+	.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar:not(:hover):not(:focus-within):not(.is-held) {
+	border-bottom-color: transparent;
+}
+
+/* A button that is not seen is not pressed either: the pointer over where
+   one stands is over the bar, which is what brings them all back. */
+body.snowflake-method-solo
+	.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar:not(:hover):not(:focus-within):not(.is-held)
+	> * {
+	opacity: 0;
+	pointer-events: none;
+}
+
+body.snowflake-method-solo
+	.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar:not(:hover):not(:focus-within):not(.is-held)
+	> .snowflake-method-toolbar-focus {
+	opacity: 0.3;
+	pointer-events: auto;
+}
+
 /* Reduced motion stills every fade above, each selector the fade's own under
    the body's class: as with the restores, a rule that carries less weight
    than the transition it undoes stills nothing at all. */
@@ -10463,7 +10505,14 @@ body.snowflake-method-reduce-motion.snowflake-method-focus-app.snowflake-method-
 	.workspace-split.mod-root
 	.workspace-leaf.snowflake-method-holds-dashboard:not(
 		.snowflake-method-holds-page
-	) {
+	),
+body.snowflake-method-reduce-motion.snowflake-method-solo
+	.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar,
+body.snowflake-method-reduce-motion.snowflake-method-solo
+	.snowflake-method-holds-page
+	.snowflake-method-manuscript-toolbar
+	> * {
 	transition: none;
 }
 

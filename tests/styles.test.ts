@@ -381,6 +381,46 @@ describe('styles.css', () => {
 	});
 
 	/**
+	 * Solo puts the bar away with the rest: every button but the one that
+	 * leads back out, which stays, faded. The bar keeps its room and comes
+	 * back under the pointer or the keys, and stays while the dress popover
+	 * hangs from it.
+	 */
+	it('puts the bar away in solo but for the way back out, and brings it back under the pointer or the keys', () => {
+		const flat = (selector: string): string => declarations(selector).replace(/\s+/gu, ' ');
+		const bar = 'body.snowflake-method-solo .snowflake-method-holds-page .snowflake-method-manuscript-toolbar';
+		const away = `${bar}:not(:hover):not(:focus-within):not(.is-held)`;
+		const buttons = flat(`${away} > *`);
+		expect(buttons).toContain('opacity: 0;');
+		// A button that is not seen is not pressed: the pointer there is over the bar.
+		expect(buttons).toContain('pointer-events: none;');
+		const out = flat(`${away} > .snowflake-method-toolbar-focus`);
+		expect(out).toContain('opacity: 0.3;');
+		expect(out).toContain('pointer-events: auto;');
+		// The line under the bar goes with the buttons.
+		expect(flat(away)).toContain('border-bottom-color: transparent;');
+		// Only what is drawn changes: the bar keeps its room, so the page under it never moves.
+		for (const selector of [bar, `${bar} > *`, away, `${away} > *`, `${away} > .snowflake-method-toolbar-focus`]) {
+			expect(flat(selector), selector).not.toMatch(
+				/(?:^|[; ])(?:display|visibility|position|height|min-height|max-height|padding|margin|flex|transform)[a-z-]*:/u,
+			);
+		}
+		// Both ways are a fade, stilled under Reduce animations by rules of the fades' own weight.
+		expect(flat(`${bar} > *`)).toContain('transition: opacity 200ms ease-in-out;');
+		expect(flat(bar)).toContain('transition: border-color 200ms ease-in-out;');
+		const still = bar.replace(/^body\./u, 'body.snowflake-method-reduce-motion.');
+		expect(flat(still)).toContain('transition: none;');
+		expect(flat(`${still} > *`)).toContain('transition: none;');
+		// A note's bar is the stream's by its class, so the same rules put both away.
+		expect(styles).not.toMatch(/body\.snowflake-method-solo[^{]*\.snowflake-method-note-toolbar/u);
+		// Told by classes and states alone: nothing asks what the bar holds.
+		const solo = styles.slice(styles.indexOf('/* Solo puts the bar away too'), styles.indexOf('/* Reduced motion stills every fade above'));
+		expect(solo.length).toBeGreaterThan(0);
+		expect(solo).not.toContain(':has(');
+		expect(solo).not.toContain('!important');
+	});
+
+	/**
 	 * A note of Obsidian's own wears the stream's dress from the same
 	 * variables, under the one marker class the plugin puts on the leaf, with
 	 * the theme's own values as fallback -- so a value left at the theme's
