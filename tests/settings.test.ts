@@ -1978,7 +1978,8 @@ describe('export settings', () => {
 		// along the rail and what it stores, and the way back.
 		const measures: [string, keyof SnowflakeSettings, number, string, number, number, string, number][] = [
 			['Watermark font size', 'exportWatermarkSize', 8, '16 px', 20, 28, '28 px', 16],
-			['Watermark opacity', 'exportWatermarkOpacity', 2, '15%', 7, 40, '40%', 15],
+			// The opacity's rail stops at every part in the hundred from five up.
+			['Watermark opacity', 'exportWatermarkOpacity', 10, '15%', 32, 37, '37%', 15],
 			['Watermark rotation', 'exportWatermarkRotation', 24, '30°', 9, -45, '-45°', 30],
 			['Watermark density', 'exportWatermarkDensity', 4, '5', 7, 8, '8', 5],
 		];
@@ -2025,7 +2026,7 @@ describe('export settings', () => {
 		expect([saves.soon - soon, saves.now - now]).toEqual([1, 0]);
 
 		// What an export goes by is what the rows left.
-		expect(exportWatermarkStyle(settings)).toEqual({ size: 28, color: '#c0392b', opacity: 40, rotation: -45, density: 8 });
+		expect(exportWatermarkStyle(settings)).toEqual({ size: 28, color: '#c0392b', opacity: 37, rotation: -45, density: 8 });
 		back.click();
 		await landed();
 		expect([settings.exportWatermarkColor, picker.value, back.disabled]).toEqual(['#000000', '#000000', true]);

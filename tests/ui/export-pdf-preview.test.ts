@@ -596,11 +596,11 @@ describe('the dialog an export to PDF opens first', () => {
 		await pass(300);
 		expect(prints[2]?.marks.watermark).toBe('Draft');
 		const rail = inputOf(NAMES.opacity, 'input[type="range"]');
-		rail.value = '7';
+		rail.value = '32';
 		rail.dispatchEvent(new Event('input'));
 		await pass();
 		expect(prints).toHaveLength(4);
-		expect(prints[3]?.marks.style).toEqual({ ...DEFAULT_WATERMARK_STYLE, opacity: 40 });
+		expect(prints[3]?.marks.style).toEqual({ ...DEFAULT_WATERMARK_STYLE, opacity: 37 });
 		// What is still being composed is not yet what was typed.
 		const author = inputOf(NAMES.author);
 		author.value = 'zhong';

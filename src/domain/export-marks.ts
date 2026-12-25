@@ -40,13 +40,15 @@ export type WatermarkMeasure = 'size' | 'opacity' | 'rotation' | 'density';
 
 /**
  * What each measure may be, the step a slider moves it by, and what it is
- * where nothing sound was kept. Every measure is a whole number.
+ * where nothing sound was kept. Every measure is a whole number. The
+ * opacity moves by ones, as every opacity the author sets does, so it is
+ * set without steps to be seen.
  */
 export const WATERMARK_LIMITS: Readonly<
 	Record<WatermarkMeasure, { min: number; max: number; step: number; fallback: number }>
 > = {
 	size: { min: 8, max: 96, step: 1, fallback: 16 },
-	opacity: { min: 5, max: 100, step: 5, fallback: 15 },
+	opacity: { min: 5, max: 100, step: 1, fallback: 15 },
 	rotation: { min: -90, max: 90, step: 5, fallback: 30 },
 	density: { min: 1, max: 15, step: 1, fallback: 5 },
 };

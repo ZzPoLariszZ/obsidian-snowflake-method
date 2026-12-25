@@ -496,7 +496,7 @@ describe('the dialog an export of pictures opens first', () => {
 			}),
 		).toEqual([
 			['0', '88', '1', '20', '28 px'],
-			['0', '19', '1', '7', '40%'],
+			['0', '95', '1', '35', '40%'],
 			['0', '36', '1', '9', '-45°'],
 			['0', '14', '1', '7', '8'],
 		]);
@@ -626,13 +626,14 @@ describe('the dialog an export of pictures opens first', () => {
 
 		// A handle moved is drawn by with no wait, and the note is not laid out again.
 		first.painted.length = 0;
+		// The opacity's rail stops at every part in the hundred from five up, so 37% is a place of its own.
 		const rail = inputOf(NAMES.opacity, 'input[type="range"]');
-		rail.value = '7';
+		rail.value = '32';
 		rail.dispatchEvent(new Event('input'));
-		expect([wordsOf(NAMES.opacity), rail.getAttribute('aria-valuetext')]).toEqual(['40%', '40%']);
+		expect([wordsOf(NAMES.opacity), rail.getAttribute('aria-valuetext')]).toEqual(['37%', '37%']);
 		expect(resetOf(NAMES.opacity).classList.contains('is-disabled')).toBe(false);
 		await pass();
-		expect(new Set(first.painted.map((one) => one.marks.style.opacity))).toEqual(new Set([40]));
+		expect(new Set(first.painted.map((one) => one.marks.style.opacity))).toEqual(new Set([37]));
 		expect(first.painted).toHaveLength(3);
 		expect(asked).toEqual([null]);
 
@@ -641,7 +642,7 @@ describe('the dialog an export of pictures opens first', () => {
 		size.value = '32';
 		size.dispatchEvent(new Event('input'));
 		resetOf(NAMES.opacity).click();
-		expect([wordsOf(NAMES.opacity), rail.value, wordsOf(NAMES.size)]).toEqual(['15%', '2', '40 px']);
+		expect([wordsOf(NAMES.opacity), rail.value, wordsOf(NAMES.size)]).toEqual(['15%', '10', '40 px']);
 		expect(resetOf(NAMES.opacity).classList.contains('is-disabled')).toBe(true);
 		first.painted.length = 0;
 		await pass();

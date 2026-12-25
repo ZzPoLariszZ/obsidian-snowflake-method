@@ -77,7 +77,7 @@ describe('how a watermark is set', () => {
 		expect(WATERMARK_COLOR).toBe('#000000');
 		expect(WATERMARK_LIMITS).toEqual({
 			size: { min: 8, max: 96, step: 1, fallback: 16 },
-			opacity: { min: 5, max: 100, step: 5, fallback: 15 },
+			opacity: { min: 5, max: 100, step: 1, fallback: 15 },
 			rotation: { min: -90, max: 90, step: 5, fallback: 30 },
 			density: { min: 1, max: 15, step: 1, fallback: 5 },
 		});
@@ -152,10 +152,10 @@ describe('how a watermark is set', () => {
 		expect(watermarkStops('density')).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 		const sizes = watermarkStops('size');
 		expect([sizes.length, sizes[0], sizes[sizes.length - 1]]).toEqual([89, 8, 96]);
+		// The opacity moves by ones too, so it is set without steps to be seen.
+		const strengths = watermarkStops('opacity');
+		expect([strengths.length, strengths[0], strengths[1], strengths[strengths.length - 1]]).toEqual([96, 5, 6, 100]);
 		// A wider step counts by it, both ends among the stops.
-		expect(watermarkStops('opacity')).toEqual([
-			5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100,
-		]);
 		const leans = watermarkStops('rotation');
 		expect([leans.length, leans[0], leans[18], leans[leans.length - 1]]).toEqual([37, -90, 0, 90]);
 		// Every stop is a value the measure may be kept at, and where nothing was chosen stands among them.
