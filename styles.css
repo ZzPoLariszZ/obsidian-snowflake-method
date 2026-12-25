@@ -6687,6 +6687,14 @@ body {
 	visibility: hidden;
 }
 
+/* Obsidian 1.16 gives its own replace row a spacer too, for the toggle it
+   added to its own find row. With the one above that made two, and the
+   replace box stood a button and a gap out from under the find box. The
+   app's is taken out, since the one above serves every version. */
+.snowflake-method-stream-search .document-replace::before {
+	content: none;
+}
+
 /* The query's three options stand inside its box at the far end, and the
    count just before them; the box keeps room for both, which the bar
    measures as the count's digits change. */

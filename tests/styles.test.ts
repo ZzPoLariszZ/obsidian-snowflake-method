@@ -1062,6 +1062,20 @@ describe('styles.css', () => {
 	});
 
 	/**
+	 * Obsidian 1.16 gives its own replace row a spacer, for the toggle it
+	 * added to its own find row. The stream's bar has a spacer of its own,
+	 * which serves every version, and with the two the replace box stood a
+	 * button and a gap out from under the find box.
+	 */
+	it('starts the stream’s replace box under its find box', () => {
+		const bare = styles.replace(/\/\*[\s\S]*?\*\//gu, ' ').replace(/\s+/gu, ' ');
+		// The bar's own spacer stands where the chevron stands in the row above.
+		expect(bare).toContain('.snowflake-method-stream-search .snowflake-method-search-spacer { visibility: hidden; }');
+		// The app's is taken out.
+		expect(declarations('.snowflake-method-stream-search .document-replace::before')).toContain('content: none');
+	});
+
+	/**
 	 * The stream derives the same shade off its tinted page for code and
 	 * embeds, and takes the theme's code background down from the body first,
 	 * so a leaf without a tint shows the theme's own.
