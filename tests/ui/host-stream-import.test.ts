@@ -38,7 +38,7 @@ vi.mock('../../src/ui/modals', async (importOriginal) => {
 import type { Menu, TAbstractFile } from 'obsidian';
 
 import SnowflakeMethodPlugin from '../../src/main';
-import { EXPLORER_MENU_SOURCE } from '../../src/ui/file-explorer';
+import { BREADCRUMB_MENU_SOURCE, EXPLORER_MENU_SOURCE } from '../../src/ui/file-explorer';
 import { FakeFiles } from '../helpers/explorer-fake';
 
 type FileMenuHandler = (menu: Menu, file: TAbstractFile, source: string) => void;
@@ -261,6 +261,30 @@ describe('the explorer’s import into the stream', () => {
 		expect(over('Inbox/pic.png').titles()).toEqual([]);
 		expect(over('Novel/50_Manuscript/Draft.md').titles()).toEqual([]);
 		expect(overAll(['Inbox/pic.png', 'Novel/50_Manuscript/Draft.md']).titles()).toEqual([]);
+	});
+
+	it('offers the item over a folder in a note’s breadcrumb, under the name Obsidian 1.16 gave that menu', () => {
+		const { over } = pluginWith({ paths: PATHS });
+		const folder = over('Inbox', BREADCRUMB_MENU_SOURCE);
+		expect(folder.titles()).toEqual([HEADING, IMPORT]);
+		expect(folder.items[0]?.label).toBe(true);
+		// A folder with no note to bring stays bare there, as in the explorer.
+		expect(over('Novel/50_Manuscript', BREADCRUMB_MENU_SOURCE).titles()).toEqual([]);
+	});
+
+	it('carries arrange mode’s move items into a breadcrumb folder’s menu as into the explorer’s, and into no other', () => {
+		const { plugin, over } = pluginWith({ paths: PATHS });
+		const MOVE = 'move up';
+		Object.assign(plugin, {
+			explorer: {
+				arrangeMenu: () => (menu: Menu) => {
+					menu.addItem((item) => item.setTitle(MOVE));
+				},
+			},
+		});
+		expect(over('Inbox').titles()).toEqual([HEADING, MOVE, IMPORT]);
+		expect(over('Inbox', BREADCRUMB_MENU_SOURCE).titles()).toEqual([HEADING, MOVE, IMPORT]);
+		expect(over('Inbox', 'tab-header').titles()).toEqual([]);
 	});
 
 	it('stays away while no project is current, and while the current one cannot be written', () => {

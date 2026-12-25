@@ -345,6 +345,7 @@ import {
 	IMMERSIVE_ICON,
 	IMMERSIVE_ICON_SVG,
 	TIDY_ICON,
+	isExplorerMenuSource,
 	type ExplorerShortcuts,
 } from './ui/file-explorer';
 import {
@@ -13162,7 +13163,9 @@ export default class SnowflakeMethodPlugin
 				// Not our own menu: the stream adds these before it asks Obsidian
 				// for the rest, and would otherwise be answered by itself.
 				if (source === MANUSCRIPT_VIEW_TYPE) return;
-				const explorer = source === EXPLORER_MENU_SOURCE;
+				// A folder in a note's breadcrumb answers as its row in the explorer
+				// does: the one menu had the explorer's name until Obsidian 1.16.
+				const explorer = isExplorerMenuSource(source);
 				// While arrange mode is on, the explorer's menu carries the move
 				// items in the plugin's section, ahead of the standing entries.
 				const arrange = explorer ? (this.explorer?.arrangeMenu(file) ?? null) : null;

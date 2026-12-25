@@ -83,6 +83,18 @@ export const EXPLORER_VIEW_TYPE = 'file-explorer';
 export const EXPLORER_MENU_SECTION = 'snowflake-method';
 /** The `source` Obsidian hands the file menu raised over the explorer's rows. */
 export const EXPLORER_MENU_SOURCE = 'file-explorer-context-menu';
+/**
+ * The `source` of the menu over a folder in a note's breadcrumb. Obsidian
+ * raised that menu under the explorer's name until 1.16 gave it one of its
+ * own, and still fills it as it fills the explorer's.
+ */
+export const BREADCRUMB_MENU_SOURCE = 'breadcrumb';
+
+/** True for a menu raised over an entry of the vault's tree: a row of the explorer, or a folder of a note's breadcrumb. */
+export function isExplorerMenuSource(source: string): boolean {
+	return source === EXPLORER_MENU_SOURCE || source === BREADCRUMB_MENU_SOURCE;
+}
+
 const BADGE_CLASS = 'snowflake-method-explorer-count';
 const BUTTON_CLASS = 'snowflake-method-explorer-button';
 /** The box the buttons stand in, kept together at the end of the explorer's row. */
