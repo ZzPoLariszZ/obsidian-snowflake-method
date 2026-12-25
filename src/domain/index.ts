@@ -55,6 +55,7 @@ export * from './timeline';
 export * from './text-length';
 export * from './text-search';
 export * from './types';
+export * from './uuid';
 export * from './wikilink';
 export * from './word-frequency';
 export * from './worldbuilding';

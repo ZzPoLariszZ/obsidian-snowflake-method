@@ -178,6 +178,7 @@ import {
 	docxFile,
 	exportSheet,
 	exportSheetFooter,
+	randomUuid,
 	sameWatermarkStyle,
 	type ExportDocument,
 	type ExportLook,
@@ -1635,7 +1636,7 @@ export default class SnowflakeMethodPlugin
 					this.app.saveLocalStorage(HISTORY_LEDGER_PENDING_KEY, pending);
 				},
 			},
-			mint: () => `history-event-${crypto.randomUUID()}`,
+			mint: () => `history-event-${randomUuid()}`,
 			deviceId: () => this.writingSessionDeviceId(),
 			timezone: () => deviceTimeZone(),
 			timers: {
@@ -5141,7 +5142,7 @@ export default class SnowflakeMethodPlugin
 	private writingSessionDeviceId(): string {
 		const kept = this.app.loadLocalStorage(SESSION_DEVICE_KEY) as unknown;
 		if (typeof kept === 'string' && kept.length > 0) return kept;
-		const minted = crypto.randomUUID();
+		const minted = randomUuid();
 		this.app.saveLocalStorage(SESSION_DEVICE_KEY, minted);
 		return minted;
 	}
@@ -5986,7 +5987,7 @@ export default class SnowflakeMethodPlugin
 				},
 			},
 			now: () => Date.now(),
-			mint: () => crypto.randomUUID(),
+			mint: () => randomUuid(),
 			// Shown in the window in use, and counted on the main window's clock.
 			countIn: () =>
 				countRecordingIn({

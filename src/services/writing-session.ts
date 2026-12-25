@@ -15,6 +15,7 @@ import {
 	monthsBetween,
 	sessionsFolder,
 	sessionYearFolder,
+	randomUuid,
 	shouldDiscard,
 	sessionDurations,
 	sessionNets,
@@ -473,7 +474,7 @@ export class WritingSessionService {
 		this.timezone =
 			deps.timezone ??
 			(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-		this.uuid = deps.uuid ?? (() => crypto.randomUUID());
+		this.uuid = deps.uuid ?? (() => randomUuid());
 		this.timers = deps.timers;
 	}
 

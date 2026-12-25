@@ -10,6 +10,7 @@ import {
   RANK_GAP,
   SCHEMA_VERSION,
   STEP_IDS,
+  randomUuid,
   STICKY_NOTE_DOCUMENT,
   STICKY_NOTE_FRONTMATTER_ORDER,
   formatStickyNoteCreated,
@@ -10808,9 +10809,7 @@ function relinkedList(value: unknown): string[] {
 }
 
 export function createStableId(prefix: string): string {
-  const uuid = typeof window === "undefined" ? undefined : window.crypto?.randomUUID?.();
-  if (uuid) return `${prefix}-${uuid}`;
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return `${prefix}-${randomUuid()}`;
 }
 
 function parentOf(path: string): string {
