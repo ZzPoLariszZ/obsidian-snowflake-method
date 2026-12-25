@@ -38,6 +38,11 @@ const pointerOver = (target: HTMLElement, pointerType = 'mouse'): void => {
 	target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType }));
 };
 
+/** A pointer moving over a thing: free, or with a button or the glass under it. */
+const pointerMoves = (target: HTMLElement, pointerType = 'mouse', buttons = 0): void => {
+	target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType, buttons }));
+};
+
 const pointerLeaves = (page: HTMLElement, pointerType = 'mouse'): void => {
 	page.dispatchEvent(new PointerEvent('pointerleave', { pointerType }));
 };
@@ -164,6 +169,70 @@ describe('the margin of a page that is in use', () => {
 		release();
 	});
 
+	it('lets go of what a finger held once a mouse presses or a pointer moves free on the page', () => {
+		const { page, wheelRow, words, card } = build();
+		const release = watchMarginUse(page);
+		// Back at the trackpad after a tap, a click into the words lets the margin go...
+		presses(card);
+		expect(lit(page)).toBe('right');
+		presses(words, 'mouse');
+		expect(lit(page)).toBe('');
+		// ...and so does the pointer moving over them...
+		presses(card);
+		pointerMoves(words);
+		expect(lit(page)).toBe('');
+		// ...while over the other margin it lights that one alone.
+		presses(card);
+		pointerOver(wheelRow);
+		pointerMoves(wheelRow);
+		expect(lit(page)).toBe('left');
+		pointerLeaves(page);
+		expect(lit(page)).toBe('');
+		// The mouse on a card holds the card's margin by itself, through a click there.
+		presses(card);
+		pointerOver(card);
+		pointerMoves(card);
+		presses(card, 'mouse');
+		expect(lit(page)).toBe('right');
+		pointerLeaves(page);
+		expect(lit(page)).toBe('');
+		// A pen that hovers is a pointer moving free, though its press holds as a finger's does.
+		presses(card, 'pen');
+		expect(lit(page)).toBe('right');
+		pointerMoves(words, 'pen');
+		expect(lit(page)).toBe('');
+		release();
+	});
+
+	it('keeps what a finger held through what a page scrolling under a still pointer sends', () => {
+		const { page, wheelRow, words, card } = build();
+		const release = watchMarginUse(page);
+		// A tap in the wheel scrolls the page, and the mouse lying over the words is
+		// told of the new words under it without having moved.
+		presses(wheelRow);
+		pointerOver(words);
+		expect(lit(page)).toBe('left');
+		// A finger dragging, or a pen drawn across the glass, is no pointer come back.
+		pointerMoves(words, 'touch');
+		expect(lit(page)).toBe('left');
+		presses(card, 'pen');
+		pointerMoves(card, 'pen', 1);
+		expect(lit(page)).toBe('right');
+		release();
+	});
+
+	it('hears a mouse press that what it lands on keeps to itself', () => {
+		const { page, words, card } = build();
+		const release = watchMarginUse(page);
+		words.addEventListener('pointerdown', (event) => {
+			event.stopPropagation();
+		});
+		presses(card);
+		presses(words, 'mouse');
+		expect(lit(page)).toBe('');
+		release();
+	});
+
 	it('keeps the pointer’s margin and the finger’s apart', () => {
 		const { page, wheelRow, words, card } = build();
 		const release = watchMarginUse(page);
@@ -239,6 +308,7 @@ describe('the margin of a page that is in use', () => {
 		again();
 		expect(lit(page)).toBe('');
 		presses(card);
+		pointerMoves(card);
 		expect(lit(page)).toBe('');
 	});
 });

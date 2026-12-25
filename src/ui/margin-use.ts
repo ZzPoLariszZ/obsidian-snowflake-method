@@ -50,6 +50,12 @@ export function marginSideOf(target: EventTarget | null): MarginSide | null {
  * same way, since one that cannot hover lifts as a finger does. The press
  * is heard on its way down to what it lands on, before anything there can
  * keep it to itself.
+ *
+ * What a finger held is let go as well once a mouse presses or a pointer
+ * moves free anywhere on the page: the hand has gone back to it, and no
+ * finger press would follow to let the margin go. Moves, not what the
+ * pointer comes over: a page that scrolls under a pointer lying still sends
+ * new things under it, and a tap in the wheel scrolls the page.
  */
 export function watchMarginUse(page: HTMLElement): () => void {
 	let pointer: MarginSide | null = null;
@@ -68,15 +74,22 @@ export function watchMarginUse(page: HTMLElement): () => void {
 		pointer = marginSideOf(event.target);
 		show();
 	};
+	// With nothing held down: a pen dragging across the glass is a finger.
+	const moved = (event: PointerEvent): void => {
+		if (finger === null || event.pointerType === 'touch' || event.buttons !== 0) return;
+		finger = null;
+		show();
+	};
 	// A finger lifting off the page says nothing of where the pointer rests.
 	const left = (event: PointerEvent): void => {
 		if (event.pointerType === 'touch') return;
 		pointer = null;
 		show();
 	};
+	// A mouse button holds nothing: the mouse says where it is by resting.
 	const pressed = (event: PointerEvent): void => {
-		if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
-		finger = marginSideOf(event.target);
+		const held = event.pointerType === 'touch' || event.pointerType === 'pen';
+		finger = held ? marginSideOf(event.target) : null;
 		show();
 	};
 	const focused = (event: FocusEvent): void => {
@@ -91,12 +104,14 @@ export function watchMarginUse(page: HTMLElement): () => void {
 		show();
 	};
 	page.addEventListener('pointerover', over);
+	page.addEventListener('pointermove', moved);
 	page.addEventListener('pointerleave', left);
 	page.addEventListener('pointerdown', pressed, true);
 	page.addEventListener('focusin', focused);
 	page.addEventListener('focusout', blurred);
 	return () => {
 		page.removeEventListener('pointerover', over);
+		page.removeEventListener('pointermove', moved);
 		page.removeEventListener('pointerleave', left);
 		page.removeEventListener('pointerdown', pressed, true);
 		page.removeEventListener('focusin', focused);
