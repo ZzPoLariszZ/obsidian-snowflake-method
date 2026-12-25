@@ -2913,6 +2913,66 @@ describe("moving a note among the notes its renumbering renames", () => {
       ["Aside.md", "Chapter  4.md", "Chapter 3.md", "Chapter 5.md", "Draft.md"].sort(),
     );
   });
+
+  it("puts a batch back when a rename fails partway, the note that stepped aside with it", async () => {
+    const before = [chapter(3), chapter(4), chapter(5)].map(sequenceOf);
+    const renameFile = service.repository.renameFile.bind(service.repository);
+    let asked = 0;
+    vi.spyOn(service.repository, "renameFile").mockImplementation((from, to) => {
+      asked += 1;
+      // One note steps aside and the next takes the name it left: the third rename is refused.
+      return asked === 3 ? Promise.reject(new Error("file in use")) : renameFile(from, to);
+    });
+    await expect(
+      service.manuscript.setRunDownAt(
+        project,
+        [{ move: chapter(5) }],
+        { before: chapter(3) },
+        () => [rename(5, 3), rename(3, 4), rename(4, 5)],
+        { userInput: false },
+      ),
+    ).rejects.toThrow("file in use");
+    // No note is left under a name it was only passing through, and none moved.
+    expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Draft.md"]);
+    expect(await titles()).toEqual(["Draft", "Chapter 3", "Chapter 4", "Chapter 5"]);
+    // Each name is back on the note that had it, with the heading that said so.
+    expect([chapter(3), chapter(4), chapter(5)].map(sequenceOf)).toEqual(before);
+    for (const n of [3, 4, 5]) expect(bodyOf(chapter(n))).toContain(`# Chapter ${n}`);
+  });
+
+  it("leaves no note renamed by a renumbering that fails partway, whoever asked for it", async () => {
+    const renameFile = service.repository.renameFile.bind(service.repository);
+    let asked = 0;
+    vi.spyOn(service.repository, "renameFile").mockImplementation((from, to) => {
+      asked += 1;
+      // The second rename of each batch is refused; the ones that put a batch back go through.
+      return asked === 2 ? Promise.reject(new Error("file in use")) : renameFile(from, to);
+    });
+    const up = [rename(3, 4), rename(4, 5), rename(5, 6)];
+
+    await expect(service.manuscript.renameSegments(project, up, { userInput: false })).rejects.toThrow(
+      "file in use",
+    );
+    expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Draft.md"]);
+    for (const n of [3, 4, 5]) expect(bodyOf(chapter(n))).toContain(`# Chapter ${n}`);
+
+    asked = 0;
+    await expect(
+      service.manuscript.createSegmentAt(project, { before: chapter(3) }, "Chapter 3", up, {
+        userInput: false,
+      }),
+    ).rejects.toThrow("file in use");
+    // The new note was never made, and the notes it would have moved stand as they did.
+    expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Draft.md"]);
+
+    asked = 0;
+    await expect(
+      service.manuscript.splitSegmentAt(project, chapter(3), 3, "Chapter 4", [rename(4, 5), rename(5, 6)], {
+        userInput: false,
+      }),
+    ).rejects.toThrow("file in use");
+    expect(filesThere()).toEqual(["Chapter 3.md", "Chapter 4.md", "Chapter 5.md", "Draft.md"]);
+  });
 });
 
 describe("a draft under the name a renumbering gives it", () => {

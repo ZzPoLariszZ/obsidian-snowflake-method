@@ -1591,35 +1591,47 @@ export class ManuscriptService {
     }
   }
 
+  /**
+   * Runs a settled batch, and answers with what it takes to put it back.
+   * A batch is all of it or none: one that stops partway puts back what it
+   * had renamed before the failure goes on to the caller, so no note is
+   * left under a name meant for another, or under the name it stepped
+   * aside to.
+   */
   private async runRenames(
     plan: RenamePlan,
     origin: WriteOrigin = {},
   ): Promise<{ outcome: SegmentRenameOutcome; done: RenameDone[] }> {
     const done: RenameDone[] = [];
-    for (const step of plan.steps) {
-      const record = await this.repository.readManaged(step.from);
-      const to = await this.repository.renameFile(step.from, step.to);
-      // A note stepping aside keeps its heading for the step that lands it.
-      if (step.parking === true) {
-        done.push({ from: step.from, to, heading: null, parking: true });
-        continue;
-      }
-      // A note that only changes its folder keeps the name it had, and its
-      // heading with it, whatever the heading says.
-      const renamed = fileStem(step.to) !== fileStem(step.origin ?? step.from);
-      const heading = renamed ? firstHeading(record.body) : null;
-      const own = headingNamesStem(heading, step.stem);
-      done.push({
-        from: step.from,
-        to,
-        heading: own ? heading : null,
-        ...(step.origin === undefined ? {} : { origin: step.origin }),
-      });
-      if (own) {
-        await this.repository.updateFirstHeading(to, step.title, {
-          userInput: origin.userInput ?? true,
+    try {
+      for (const step of plan.steps) {
+        const record = await this.repository.readManaged(step.from);
+        const to = await this.repository.renameFile(step.from, step.to);
+        // A note stepping aside keeps its heading for the step that lands it.
+        if (step.parking === true) {
+          done.push({ from: step.from, to, heading: null, parking: true });
+          continue;
+        }
+        // A note that only changes its folder keeps the name it had, and its
+        // heading with it, whatever the heading says.
+        const renamed = fileStem(step.to) !== fileStem(step.origin ?? step.from);
+        const heading = renamed ? firstHeading(record.body) : null;
+        const own = headingNamesStem(heading, step.stem);
+        done.push({
+          from: step.from,
+          to,
+          heading: own ? heading : null,
+          ...(step.origin === undefined ? {} : { origin: step.origin }),
         });
+        if (own) {
+          await this.repository.updateFirstHeading(to, step.title, {
+            userInput: origin.userInput ?? true,
+          });
+        }
       }
+    } catch (error) {
+      await this.undoRenames(done, origin);
+      throw error;
     }
     return {
       outcome: {
