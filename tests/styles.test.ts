@@ -743,6 +743,8 @@ describe('styles.css', () => {
 		const [, searchKeeps] = rules(search);
 		expect(rules(search)).toHaveLength(2);
 		expect(searchKeeps).toContain('--snowflake-method-focus-sheet-head: var(--size-4-2);');
+		// The bar's rows are wider than a very narrow column, and its part of the sheet is as wide as they are.
+		expect(searchKeeps).toContain('--snowflake-method-focus-sheet-half: calc(var(--snowflake-method-search-measure) / 2);');
 		// A square end has no corner and reaches far past its edge instead of to it.
 		expect(searchKeeps).toContain('--snowflake-method-focus-sheet-foot-corner: 0px;');
 		expect(searchKeeps).toContain('--snowflake-method-focus-sheet-foot: 100vmax;');
@@ -995,6 +997,68 @@ describe('styles.css', () => {
 		);
 		expect(column).toContain('padding-inline: var(--snowflake-method-page-margin)');
 		expect(styles).not.toContain('--snowflake-method-manuscript-box');
+	});
+
+	/**
+	 * A column may be set far narrower than what stands over it. The find
+	 * bar stacks over such a column as it does in a narrow pane, inside the
+	 * column's own edges, and keeps the least the stacked bar needs over a
+	 * column narrower still. A chapter's header gives its buttons a line of
+	 * their own sooner than let them stand out past the column's end.
+	 */
+	it('keeps the find bar and a chapter’s header usable over a narrow column', () => {
+		const tidy = (text: string): string => text.replace(/\s+/gu, ' ').replace(/\( /gu, '(').replace(/ \)/gu, ')');
+		const bare = styles.replace(/\/\*[\s\S]*?\*\//gu, ' ');
+		const bar = tidy(
+			declarations(
+				".workspace-leaf-content[data-type='snowflake-method-manuscript'] .document-search-container.snowflake-method-stream-search",
+			),
+		);
+		// The rows are as wide as the chapters' column with its margins, or as the least the stacked bar needs.
+		expect(bar).toContain(
+			'--snowflake-method-search-measure: max(calc(var(--snowflake-method-manuscript-width, var(--file-line-width)) + var(--file-margins-x, var(--size-4-8)) * 2), 20rem);',
+		);
+		// The bar is padded in to them, short of the room a scrollbar takes, so the room inside is the rows' own...
+		expect(bar).toContain(
+			'padding-inline: max(0px, calc((100% - var(--snowflake-method-scrollbar-width, 0px) - var(--snowflake-method-search-measure)) / 2));',
+		);
+		expect(bar).toContain('scrollbar-gutter: stable;');
+		// ...and that room is what the stacked layout is chosen by: a narrow column as much as a narrow pane.
+		expect(bar).toContain('container: snowflake-method-search / inline-size;');
+		expect(bare).toContain('@container snowflake-method-search (max-width: 30rem)');
+		const row = '.snowflake-method-stream-search .document-search';
+		/** Every rule a row of the bar is named in, in the stylesheet's order. */
+		const rows = bare
+			.split('}')
+			.filter((entry) =>
+				(entry.split('{')[0] ?? '')
+					.split(',')
+					.map((one) => one.trim().replace(/\s+/gu, ' '))
+					.includes(row),
+			)
+			.map((entry) => tidy(entry.split('{')[1] ?? ''));
+		// Both rows stand in the chapters' column, and then take the bar's measure in its place.
+		const held = rows.findIndex((rule) =>
+			rule.includes('max-width: calc(var(--snowflake-method-manuscript-width, var(--file-line-width)) + var(--snowflake-method-page-margin) * 2);'),
+		);
+		const kept = rows.findIndex((rule) => rule.includes('max-width: var(--snowflake-method-search-measure);'));
+		expect(held).toBeGreaterThan(-1);
+		expect(kept).toBeGreaterThan(held);
+		expect(tidy(bare)).toContain(
+			`${row}, .snowflake-method-stream-search .document-replace { max-width: var(--snowflake-method-search-measure); }`,
+		);
+		// A header breaks into lines only where the number and the buttons cannot share one: the path
+		// grows from nothing to its own length, so a long path never asks for a line of its own.
+		expect(tidy(declarations('.snowflake-method-segment-header'))).toContain('flex-wrap: wrap;');
+		const path = tidy(declarations('.snowflake-method-segment-path'));
+		expect(path).toContain('flex: 1 1 0;');
+		expect(path).toContain('max-width: max-content;');
+		expect(path).toContain('text-overflow: ellipsis;');
+		// The buttons stay at the line's end, and wrap among themselves where one line cannot hold them.
+		const actions = tidy(declarations('.snowflake-method-segment-actions'));
+		expect(actions).toContain('flex-wrap: wrap;');
+		expect(actions).toContain('justify-content: flex-end;');
+		expect(actions).toContain('margin-inline-start: auto;');
 	});
 
 	/**

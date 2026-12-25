@@ -6614,12 +6614,34 @@ body {
    column, so the box lines up over the words it searches. */
 .workspace-leaf-content[data-type='snowflake-method-manuscript']
 	.document-search-container.snowflake-method-stream-search {
+	/* How wide the bar's rows are: the chapters' column with the page's
+	   margin on each side, or the least the stacked bar can be laid out in
+	   where the column is set narrower than that. */
+	--snowflake-method-search-measure: max(
+		calc(
+			var(--snowflake-method-manuscript-width, var(--file-line-width)) +
+				var(--file-margins-x, var(--size-4-8)) * 2
+		),
+		20rem
+	);
 	flex: 0 0 auto;
 	container: snowflake-method-search / inline-size;
 	/* Across the whole pane, with the room the page keeps for its scrollbar,
-	   so its rows are centred exactly where the chapters below them are. */
+	   so its rows are centred exactly where the chapters below them are, and
+	   padded in to the width of those rows. The layout further down is
+	   chosen by the room inside the padding, so a narrow column stacks the
+	   bar as a narrow pane does: held on one row over a thin column, the box
+	   had no room for the words looked for. */
 	margin-inline: 0;
-	padding-inline: 0;
+	padding-inline: max(
+		0px,
+		calc(
+			(
+					100% - var(--snowflake-method-scrollbar-width, 0px) -
+						var(--snowflake-method-search-measure)
+				) / 2
+		)
+	);
 	overflow: hidden;
 	scrollbar-gutter: stable;
 	background-color: var(--snowflake-method-manuscript-surface);
@@ -7025,8 +7047,20 @@ body {
 	padding-inline: var(--snowflake-method-page-margin);
 }
 
+/* A column set narrower than the stacked find bar can be laid out in leaves
+   the bar that much: its buttons ran over one another and stood out past the
+   column's end. The bar is then wider than the words under it, about the
+   same middle. */
+.snowflake-method-stream-search .document-search,
+.snowflake-method-stream-search .document-replace {
+	max-width: var(--snowflake-method-search-measure);
+}
+
 /* One height whether it carries a path, a number, both or neither: turning a
-   setting on must not move the words below it.
+   setting on must not move the words below it. A column too narrow for the
+   number and the buttons on one line is the exception: the buttons then take
+   a line of their own under the path, and wrap among themselves where even
+   that is too narrow, sooner than stand out past the column's end.
 
    Held at the top of the page for as long as its own note is on it, and pushed
    off by the next note's header, so an author a thousand words into a chapter
@@ -7045,6 +7079,7 @@ body {
 	top: calc(var(--size-4-8) * -1);
 	z-index: 1;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--size-4-2);
 	min-height: calc(var(--size-4-6) + var(--size-4-2));
@@ -7055,8 +7090,15 @@ body {
 }
 
 /* A path, so it is left exactly as the Vault spells it: no capitalising and no
-   letter-spacing, both of which would be saying it wrong. */
+   letter-spacing, both of which would be saying it wrong.
+
+   It grows from nothing to its own length, where it used to shrink from it.
+   The line is the same either way, but a long path no longer counts as too
+   wide for the header and sends the buttons under it: only a column the
+   number and the buttons cannot share does that. */
 .snowflake-method-segment-path {
+	flex: 1 1 0;
+	max-width: max-content;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -7074,7 +7116,9 @@ body {
    sets them apart from one another there. */
 .snowflake-method-segment-actions {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
+	justify-content: flex-end;
 	margin-inline-start: auto;
 }
 
@@ -10729,6 +10773,10 @@ body.snowflake-method-focus-app.snowflake-method-focus-dim
 body.snowflake-method-focus-app.snowflake-method-focus-dim
 	.workspace-leaf.snowflake-method-holds-page
 	.snowflake-method-stream-search {
+	/* As wide as the bar's rows, which a very narrow column leaves wider
+	   than itself: the box and its buttons stay on the sheet, not on the
+	   black. */
+	--snowflake-method-focus-sheet-half: calc(var(--snowflake-method-search-measure) / 2);
 	--snowflake-method-focus-sheet-head: var(--size-4-2);
 	--snowflake-method-focus-sheet-foot-corner: 0px;
 	--snowflake-method-focus-sheet-foot: 100vmax;
