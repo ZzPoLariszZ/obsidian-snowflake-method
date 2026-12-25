@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SCHEMA_VERSION, fingerprint } from "../../src/domain";
 import {
@@ -152,6 +152,41 @@ describe("VaultRepository", () => {
       const record = await repository.readManaged(STRAY);
       expect(record.frontmatter).toEqual({ ...STAMP, "snowflake-schema": SCHEMA_VERSION });
       expect(record.body).toBe("Only words.\n");
+    });
+
+    it("has taken the note in once the stamp is written, whatever becomes of the telling", async () => {
+      await fakeVault.seedFile(STRAY, "Only words.\n");
+      // Whoever listens fails: the note is the project's all the same, and nothing is refused.
+      repository.onManagedFileAdopted = () => {
+        throw new Error("listener failed");
+      };
+      await repository.adoptManagedFile(STRAY, STAMP);
+      expect((await repository.readManaged(STRAY)).frontmatter).toEqual({
+        ...STAMP,
+        "snowflake-schema": SCHEMA_VERSION,
+      });
+
+      // So too where the note will not read back for the telling: nobody is told, and it is taken in.
+      const second = "Projects/Novel/50_Manuscript/Second.md";
+      await fakeVault.seedFile(second, "More words.\n");
+      const adopted: string[] = [];
+      repository.onManagedFileAdopted = (path) => {
+        adopted.push(path);
+      };
+      const read = fakeVault.read.bind(fakeVault);
+      let reads = 0;
+      vi.spyOn(fakeVault, "read").mockImplementation((file) => {
+        reads += 1;
+        // The write reads the note once; the reading the telling is made from is the next.
+        return reads === 2 ? Promise.reject(new Error("read failed")) : read(file);
+      });
+      await repository.adoptManagedFile(second, STAMP);
+      expect(reads).toBe(2);
+      expect(adopted).toEqual([]);
+      expect((await repository.readManaged(second)).frontmatter).toEqual({
+        ...STAMP,
+        "snowflake-schema": SCHEMA_VERSION,
+      });
     });
 
     it("refuses a note that already belongs to a project, with nothing written and nobody told", async () => {

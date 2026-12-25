@@ -2726,6 +2726,25 @@ describe("setting down a run that holds notes lying in the manuscript folder", (
       expect(adopted).toEqual([]);
     });
 
+    it("has landed once it is stamped, where whoever is told of it fails", async () => {
+      service.repository.onManagedFileAdopted = () => {
+        throw new Error("listener failed");
+      };
+      const told: string[] = [];
+      const landed = `${folder}/Chapter 9 Stray.md`;
+      const outcome = await setDown(
+        [{ join: stray, title: "Chapter 9 Stray" }],
+        { after: draft },
+        () => [],
+        (path) => told.push(path),
+      );
+      // Not a note that never came: it is listed, told of, and keeps the name and the folder it took.
+      expect(outcome.joined).toEqual([{ from: stray, to: landed }]);
+      expect(told).toEqual([landed]);
+      expect(await paths()).toEqual([draft, landed, one, two, four]);
+      expect(placed).toEqual([{ path: landed, place: { beside: draft, side: "after" }, standing: true }]);
+    });
+
     it("goes back where it lay when the run stops before it lands, and what landed stays", async () => {
       vi.spyOn(service.repository, "adoptManagedFile").mockRejectedValue(new Error("disk full"));
       const told: string[] = [];

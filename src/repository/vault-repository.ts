@@ -621,6 +621,11 @@ export class VaultRepository {
    * note has, and its words are left as they are. A note that already says
    * which project it belongs to is some project's record, and is refused
    * with nothing written.
+   *
+   * The note is taken in once its frontmatter is written. Whoever listens
+   * is told of it after that, from the note read back as it stands, and a
+   * telling that fails is not the adoption failing: the caller hears of a
+   * note that came, which is what happened.
    */
   async adoptManagedFile(path: string, frontmatter: ManagedFrontmatter): Promise<void> {
     const normalized = this.normalize(path);
@@ -635,8 +640,11 @@ export class VaultRepository {
       }
       return { ...frontmatter, "snowflake-schema": SCHEMA_VERSION };
     });
-    if (this.onManagedFileAdopted !== null) {
+    if (this.onManagedFileAdopted === null) return;
+    try {
       this.onManagedFileAdopted(normalized, await this.vault.read(file));
+    } catch {
+      // The note came all the same. Only the telling is lost.
     }
   }
 
