@@ -22629,6 +22629,20 @@ body.is-mobile .workspace-leaf-content[data-type='snowflake-method-manuscript'] 
 	padding-top: var(--size-4-4);
 }
 
+/* Obsidian 1.16 writes its own two replace buttons out in words on a phone:
+   it hides their icons, takes the padding from over and under them and
+   shows a label each of them carries. The stream's buttons carry an icon
+   and no words, so there they stood empty and without height, with nothing
+   to see or to tap. They keep their icons and the box of the arrows over
+   them, which is what every other device and every earlier version shows. */
+body.is-phone .snowflake-method-stream-search .document-replace-buttons .document-search-button {
+	padding: var(--size-2-2) var(--size-2-3);
+}
+
+body.is-phone .snowflake-method-stream-search .document-replace-buttons .document-search-button .svg-icon {
+	display: block;
+}
+
 /* -- Phone: a note's bar under the app's fixed header ---------------------- */
 
 /* On a phone the app's header floats over the top of the leaf, fixed, and

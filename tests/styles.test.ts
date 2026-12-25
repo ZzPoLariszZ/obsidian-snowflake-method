@@ -1076,6 +1076,26 @@ describe('styles.css', () => {
 	});
 
 	/**
+	 * Obsidian 1.16 writes its own replace buttons out in words on a phone:
+	 * `.is-phone .document-replace-buttons .document-search-button` loses the
+	 * padding over and under it, and its `.svg-icon` is hidden for a label the
+	 * app's buttons carry. The stream's buttons wear the same classes and carry
+	 * an icon alone, so there they were empty and had no height.
+	 */
+	it('keeps the stream’s replace buttons their icons on a phone', () => {
+		const tidy = (text: string): string => text.replace(/\s+/gu, ' ');
+		const button = 'body.is-phone .snowflake-method-stream-search .document-replace-buttons .document-search-button';
+		// The box every icon button of the app has, which the arrows over them keep on a phone.
+		expect(tidy(declarations(button))).toContain('padding: var(--size-2-2) var(--size-2-3);');
+		// The icon shows as it does in any flex button.
+		expect(tidy(declarations(`${button} .svg-icon`))).toContain('display: block;');
+		// Each outranks the app's rule, which is three classes deep on the button and four on its icon.
+		const classes = (selector: string): number => selector.split('.').length - 1;
+		expect(classes(button)).toBeGreaterThan(3);
+		expect(classes(`${button} .svg-icon`)).toBeGreaterThan(4);
+	});
+
+	/**
 	 * The stream derives the same shade off its tinted page for code and
 	 * embeds, and takes the theme's code background down from the body first,
 	 * so a leaf without a tint shows the theme's own.
