@@ -384,6 +384,79 @@ describe('merging the three records into one history', () => {
 		]);
 	});
 
+	describe('a note that comes back to a name it had', () => {
+		const born = (reading: ReturnType<typeof merge>) =>
+			notesOf(dayOf(reading, D21).entries)
+				.map((entry) => [entry.createdWords, entry.action, entry.note.path] as const)
+				.sort((left, right) => (left[0] ?? 0) - (right[0] ?? 0));
+
+		it('is read under that name again once it is renamed back', () => {
+			const reading = merge({
+				events: [
+					event('born', at('09:00:00'), 'created', note('A.md'), { words: 5 }),
+					event('r1', at('10:00:00'), 'renamed', note('B.md'), { from: 'A.md' }),
+					event('r2', at('10:05:00'), 'renamed', note('A.md'), { from: 'B.md' }),
+				],
+			});
+			expect(born(reading)).toEqual([[5, 'created', 'A.md']]);
+		});
+
+		it('keeps apart notes that traded names and then traded again', () => {
+			// Three chapters named by number. The last goes to the front, each
+			// of the three taking a name another had; then two of them swap, and
+			// one is back under the name it was made with.
+			const reading = merge({
+				events: [
+					event('c8', at('09:00:00'), 'created', note('8.md'), { words: 8 }),
+					event('c9', at('09:00:01'), 'created', note('9.md'), { words: 9 }),
+					event('c10', at('09:00:02'), 'created', note('10.md'), { words: 10 }),
+					event('r1', at('10:00:00.000'), 'renamed', note('9 (2).md'), { from: '8.md' }),
+					event('r2', at('10:00:00.040'), 'renamed', note('8.md'), { from: '10.md' }),
+					event('r3', at('10:00:00.080'), 'renamed', note('10.md'), { from: '9.md' }),
+					event('r4', at('10:00:00.120'), 'renamed', note('9.md'), { from: '9 (2).md' }),
+					event('r5', at('10:00:30.000'), 'renamed', note('10 (2).md'), { from: '9.md' }),
+					event('r6', at('10:00:30.040'), 'renamed', note('9.md'), { from: '10.md' }),
+					event('r7', at('10:00:30.080'), 'renamed', note('10.md'), { from: '10 (2).md' }),
+				],
+			});
+			expect(born(reading)).toEqual([
+				[8, 'created', '10.md'],
+				[9, 'created', '9.md'],
+				[10, 'created', '8.md'],
+			]);
+		});
+
+		it('keeps apart two notes that swapped names and swapped back', () => {
+			const reading = merge({
+				events: [
+					event('c9', at('09:00:01'), 'created', note('9.md'), { words: 9 }),
+					event('c10', at('09:00:02'), 'created', note('10.md'), { words: 10 }),
+					event('r1', at('10:00:00.000'), 'renamed', note('10 (2).md'), { from: '9.md' }),
+					event('r2', at('10:00:00.040'), 'renamed', note('9.md'), { from: '10.md' }),
+					event('r3', at('10:00:00.080'), 'renamed', note('10.md'), { from: '10 (2).md' }),
+					event('r4', at('10:00:30.000'), 'renamed', note('10 (2).md'), { from: '9.md' }),
+					event('r5', at('10:00:30.040'), 'renamed', note('9.md'), { from: '10.md' }),
+					event('r6', at('10:00:30.080'), 'renamed', note('10.md'), { from: '10 (2).md' }),
+				],
+			});
+			expect(born(reading)).toEqual([
+				[9, 'created', '9.md'],
+				[10, 'created', '10.md'],
+			]);
+		});
+
+		it('ends its reading where two renames told in one instant lead round', () => {
+			const reading = merge({
+				events: [
+					event('born', at('09:00:00'), 'created', note('A.md'), { words: 5 }),
+					event('r1', at('10:00:00'), 'renamed', note('B.md'), { from: 'A.md' }),
+					event('r2', at('10:00:00'), 'renamed', note('A.md'), { from: 'B.md' }),
+				],
+			});
+			expect(born(reading)).toEqual([[5, 'created', 'A.md']]);
+		});
+	});
+
 	describe('a note renamed more than once in one burst', () => {
 		const renames = (reading: ReturnType<typeof merge>) =>
 			reading.days

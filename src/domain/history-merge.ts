@@ -299,8 +299,10 @@ interface Rename {
  * every rename of that path at or after the moment is followed, and a
  * deletion of the path before the next rename ends the chain, so a path
  * reused after a rename or a deletion keeps the old note's records under
- * the old note's name. A chain that comes back to a name it had stops
- * there.
+ * the old note's name. A note may come back to a name it had, chapters
+ * named by a number alone trade names whenever one is moved, so no name
+ * ends the chain. Each rename is followed once, which is all that keeps
+ * two renames told in one instant from leading round for ever.
  */
 function buildIdentityIndex(
 	events: readonly HistoryEventRecord[],
@@ -320,17 +322,19 @@ function buildIdentityIndex(
 		}
 	}
 	return (path, ts) => {
-		const visited = new Set([path]);
+		const followed = new Set<Rename>();
 		let current = path;
 		let at = ts;
 		for (;;) {
-			const next = (renames.get(current) ?? []).find((rename) => rename.ts >= at);
+			const next = (renames.get(current) ?? []).find(
+				(rename) => rename.ts >= at && !followed.has(rename),
+			);
 			if (next === undefined) break;
 			const ended = (deletions.get(current) ?? []).some(
 				(deleted) => deleted >= at && deleted < next.ts,
 			);
-			if (ended || visited.has(next.to)) break;
-			visited.add(next.to);
+			if (ended) break;
+			followed.add(next);
 			current = next.to;
 			at = next.ts;
 		}
