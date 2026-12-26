@@ -57,6 +57,7 @@ import {
 	STEP_SECTION_IDS,
 	STEP_TWO_SECTION_IDS,
 	type EditableStepId,
+	STICKY_NOTE_DOCUMENT,
 	STICKY_NOTE_LOCAL_STATE_KEY,
 	builtInBeatSheetTemplate,
 	TEMPLATE_SECTION_IDS,
@@ -7079,6 +7080,9 @@ export default class SnowflakeMethodPlugin
 				autoPairBrackets: this.settings.manuscriptAutoPairBrackets,
 				autoPairMarkdown: this.settings.manuscriptAutoPairMarkdown,
 			}),
+			writingChanged: (now) => {
+				this.scheduleWritingCountRefresh(now === true ? 0 : undefined);
+			},
 			create: (color) => this.createStickyNote(panelProject(), color),
 			writeBody: (path, body, expectedRevision) =>
 				this.writeStickyNoteBody(path, body, expectedRevision),
@@ -8608,6 +8612,27 @@ export default class SnowflakeMethodPlugin
 		selection: boolean;
 	} | null> {
 		const options = this.writingCountOptions();
+		// A sticky note being written is counted wherever it stands: on the
+		// dashboard's board, in the sidebar, or floating over whatever tab is
+		// in front. The caret is in it, so the tab's own text is not the one
+		// being written, and this comes before either of the tab's readings.
+		// It comes before a field's too: the note answers only from the
+		// window in use, while a field of the main window keeps its focus
+		// after the author has moved to another. Its body is counted as its
+		// file is when that file is open as a note.
+		const sticky = this.stickyNoteHub.claims.writing();
+		if (sticky !== null) {
+			return sticky.selection !== null
+				? { count: this.countSelection(sticky.selection, options), selection: true }
+				: {
+						count: this.countBodyMemoized(
+							sticky.body,
+							STICKY_NOTE_DOCUMENT,
+							options,
+						),
+						selection: false,
+					};
+		}
 		// A field holds what was typed into it and no Markdown around it, so
 		// it is counted as it stands -- the same reading the step 1 hint under
 		// the dashboard's own box gives.

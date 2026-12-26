@@ -44,6 +44,14 @@ export interface StickyNoteBridge {
 	stamp(path: string): string | null;
 	/** The editor settings the manuscript stream types under, shared here. */
 	editorPreferences(): { autoPairBrackets: boolean; autoPairMarkdown: boolean };
+	/**
+	 * What a note's editor holds or has selected changed, or the caret came
+	 * into the editor or left it: whoever counts the writing looks again,
+	 * and asks the hub's claims what is being written. `now` for the caret
+	 * coming or going, where the number on show belongs to another text and
+	 * must not stand for the pause that typing is given.
+	 */
+	writingChanged(now?: boolean): void;
 	/** A new, empty note in the current project; null when there is none to write to. */
 	create(color?: StickyNoteColor): Promise<StickyNoteRecord | null>;
 	/** Writes the body under the revision, or throws `StickyNoteSaveConflict`. */

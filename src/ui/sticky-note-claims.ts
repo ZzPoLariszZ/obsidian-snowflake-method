@@ -10,6 +10,14 @@
  * to ask it to let go.
  */
 
+/** A note under its editor, as whoever counts the writing reads it. */
+export interface StickyNoteWriting {
+	/** The note's text as the editor holds it, which may be ahead of the file. */
+	body: string;
+	/** What stands selected in it, every range of it; null when nothing is. */
+	selection: string | null;
+}
+
 export interface StickyNoteEditOwner {
 	id: string;
 	/**
@@ -31,6 +39,13 @@ export interface StickyNoteEditOwner {
 	 * what was typed, and must be kept.
 	 */
 	writtenOut?(): Promise<boolean>;
+	/**
+	 * What the owner is writing, while the caret is in its editor; null
+	 * while the caret is anywhere else. Asked each time the writing is
+	 * counted rather than told once, so an editor that went away cannot
+	 * leave its number standing.
+	 */
+	writing?(): StickyNoteWriting | null;
 }
 
 export class StickyNoteClaims {
@@ -95,6 +110,19 @@ export class StickyNoteClaims {
 	/** The surface holding an editor for the note right now, if any. */
 	owner(noteId: string): string | null {
 		return this.owners.get(noteId)?.id ?? null;
+	}
+
+	/**
+	 * The note being written in right now: the one owner whose editor holds
+	 * the caret, on whichever surface it stands. Null while the caret is in
+	 * no sticky note.
+	 */
+	writing(): StickyNoteWriting | null {
+		for (const owner of this.owners.values()) {
+			const writing = owner.writing?.() ?? null;
+			if (writing !== null) return writing;
+		}
+		return null;
 	}
 
 	/**

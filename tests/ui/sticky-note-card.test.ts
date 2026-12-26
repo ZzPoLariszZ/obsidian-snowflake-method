@@ -35,11 +35,13 @@ import {
 } from '../../src/domain';
 import { t as translate, type SupportedLocale } from '../../src/i18n';
 import type { StickyNoteRecord } from '../../src/services';
+import type { SegmentEditorHooks } from '../../src/ui/segment-editor-backend';
 import {
 	renderStickyNoteCard,
 	type StickyNoteCardDeps,
 	type StickyNoteFloatingChrome,
 } from '../../src/ui/sticky-note-card';
+import { StickyNoteClaims } from '../../src/ui/sticky-note-claims';
 
 const NOTE: StickyNoteRecord = {
 	id: 'note-1',
@@ -196,5 +198,184 @@ describe("a floating sticky note's opacity", () => {
 		// And a third opens it anew, on the opacity the card wears.
 		const again = view.open();
 		expect(again.value.textContent).toBe('100%');
+	});
+});
+
+/**
+ * A card with its editor open, over an editor that is only what the card
+ * asks of one: the text it holds, the element the caret stands in, and the
+ * hooks it was mounted with, for the test to type and select through.
+ */
+async function write(body = 'one two three') {
+	const dom = new CorkboardDom();
+	// The app keeps one document as the one in use, and every window reads it.
+	const win = dom.win as unknown as { activeDocument: unknown };
+	win.activeDocument = dom.doc;
+	const host = dom.container.createDiv();
+	const elsewhere = dom.container.createDiv();
+	const record: StickyNoteRecord = { ...NOTE, body };
+	/** The note as its file holds it: what a save wrote, and what the next editor opens on. */
+	let disk = record;
+	const claims = new StickyNoteClaims();
+	const writingChanged = vi.fn();
+	let held = body;
+	let hooks: SegmentEditorHooks | null = null;
+	let content: CorkboardElement | null = null;
+	const deps = {
+		app: {},
+		t: (key: string, vars?: Record<string, string | number>) => translate('en', key, vars),
+		bridge: {
+			hub: { claims },
+			isFloating: () => false,
+			readNote: () => Promise.resolve(disk),
+			editorPreferences: () => ({ autoPairBrackets: true, autoPairMarkdown: true }),
+			writeBody: (_path: string, written: string) => {
+				disk = { ...disk, body: written, revision: `${disk.revision}+`, stamp: '2:1' };
+				return Promise.resolve(disk);
+			},
+			writingChanged,
+		},
+		component: { addChild: vi.fn(), removeChild: vi.fn() },
+		backend: {
+			mount: (
+				spec: { body: string },
+				el: CorkboardElement,
+				given: SegmentEditorHooks,
+			) => {
+				held = spec.body;
+				hooks = given;
+				content = el.createDiv({ cls: 'cm-content' });
+				return Promise.resolve({
+					read: () => held,
+					write: (next: string) => {
+						held = next;
+					},
+					focus: () => content?.focus(),
+					enter: () => undefined,
+				});
+			},
+			unmount: () => Promise.resolve(),
+		},
+		locale: 'en',
+		readOnly: false,
+		ownerId: 'board',
+	} as unknown as StickyNoteCardDeps;
+	const card = renderStickyNoteCard(host as unknown as HTMLElement, record, deps, {
+		surface: 'dashboard',
+	});
+	await card.setMode('editing', false);
+	const editorEl = (card.el as unknown as CorkboardElement).querySelector(
+		'.snowflake-method-sticky-editor',
+	);
+	if (hooks === null || content === null || editorEl === null) {
+		throw new Error('the card mounted no editor');
+	}
+	// Each time the card opens its editor it is a new one: these read the one mounted now.
+	const mounted = (): SegmentEditorHooks => {
+		if (hooks === null) throw new Error('no editor is mounted');
+		return hooks;
+	};
+	return {
+		card,
+		claims,
+		record,
+		writingChanged,
+		editorEl,
+		elsewhere,
+		win,
+		doc: dom.doc,
+		/** The caret put in the note, as a click in its editor puts it. */
+		caret: () => {
+			content?.focus();
+		},
+		type: (next: string) => {
+			held = next;
+			mounted().onChange(record.path, next, (pos) => pos);
+		},
+		select: (words: string | null) => {
+			mounted().onSelectionChange?.(record.path, words);
+		},
+	};
+}
+
+describe("a sticky note's writing, as the status bar counts it", () => {
+	it('answers with its text and its selection only while the caret is in its editor', async () => {
+		const note = await write();
+		// The editor is open and the caret is not in it yet: nobody is writing here.
+		expect(note.claims.writing()).toBeNull();
+
+		note.caret();
+		expect(note.claims.writing()).toEqual({ body: 'one two three', selection: null });
+		// What is typed is counted from the editor, ahead of any save.
+		note.type('one two three four');
+		expect(note.claims.writing()).toEqual({ body: 'one two three four', selection: null });
+		note.select('two three');
+		expect(note.claims.writing()).toEqual({
+			body: 'one two three four',
+			selection: 'two three',
+		});
+		note.select(null);
+		expect(note.claims.writing()?.selection).toBeNull();
+
+		// The caret in another box of the same page: the editor is open, and idle.
+		note.select('four');
+		note.elsewhere.focus();
+		expect(note.claims.writing()).toBeNull();
+		note.caret();
+		expect(note.claims.writing()?.selection).toBe('four');
+
+		// Another window in use: this page keeps its focused element, and its
+		// note is not the one being written.
+		note.win.activeDocument = {};
+		expect(note.claims.writing()).toBeNull();
+		note.win.activeDocument = note.doc;
+		expect(note.claims.writing()).not.toBeNull();
+
+		// Back to reading, the note is nobody's writing. Opened again, it is
+		// counted as it was saved, and its old selection is forgotten.
+		await note.card.setMode('viewing');
+		expect(note.claims.writing()).toBeNull();
+		await note.card.setMode('editing', false);
+		note.caret();
+		expect(note.claims.writing()).toEqual({ body: 'one two three four', selection: null });
+	});
+
+	it('asks for a new count when its text or selection changes, and at once when the caret comes or goes', async () => {
+		const note = await write();
+		note.writingChanged.mockClear();
+
+		// Typing waits the pause typing is given anywhere.
+		note.type('one two three four');
+		expect(note.writingChanged.mock.calls).toEqual([[]]);
+		// A selection drawn, grown or let go is each a new count.
+		note.select('two');
+		note.select('two three');
+		note.select(null);
+		expect(note.writingChanged).toHaveBeenCalledTimes(4);
+		// A caret that only walks selects nothing new, and asks for nothing.
+		note.select(null);
+		note.select(null);
+		expect(note.writingChanged).toHaveBeenCalledTimes(4);
+
+		// The caret coming in or going out changes whose words are counted: now.
+		note.writingChanged.mockClear();
+		note.editorEl.dispatch('focusin');
+		note.editorEl.dispatch('focusout');
+		expect(note.writingChanged.mock.calls).toEqual([[true], [true]]);
+
+		// An editor taken down with the caret in it leaves no blur behind.
+		note.writingChanged.mockClear();
+		await note.card.setMode('viewing');
+		expect(note.writingChanged).toHaveBeenCalledWith(true);
+	});
+
+	it('asks for a new count when the note is changed from outside under an idle editor', async () => {
+		const note = await write();
+		note.caret();
+		note.writingChanged.mockClear();
+		// Nothing typed is waiting, so the editor takes the file's new words.
+		note.card.update({ ...note.record, body: 'one two', revision: 'r2', stamp: '2:1' });
+		expect(note.claims.writing()).toEqual({ body: 'one two', selection: null });
+		expect(note.writingChanged.mock.calls).toEqual([[]]);
 	});
 });

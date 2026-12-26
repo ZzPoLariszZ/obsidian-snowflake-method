@@ -40,7 +40,7 @@ import type {
 	SegmentEditorHandle,
 } from './segment-editor-backend';
 import type { StickyNoteBridge } from './sticky-note-bridge';
-import type { StickyNoteEditOwner } from './sticky-note-claims';
+import type { StickyNoteEditOwner, StickyNoteWriting } from './sticky-note-claims';
 import { StickyNoteEditSession } from './sticky-note-editing';
 import { formatStickyCreated, RESIZE_EDGES } from './sticky-note-layout';
 
@@ -206,6 +206,8 @@ class StickyNoteCard implements StickyNoteCardHandle {
 	private editor: SegmentEditorHandle | null = null;
 	private mountedPath: string | null = null;
 	private session: StickyNoteEditSession | null = null;
+	/** What stands selected in the editor, as it last said; null when nothing is or none is mounted. */
+	private selected: string | null = null;
 	private swap: Promise<void> = Promise.resolve();
 	/** The one panel hanging off a head button: the colours or the opacity. */
 	private panel: { el: HTMLElement; anchor: HTMLElement; release(): void } | null = null;
@@ -236,6 +238,7 @@ class StickyNoteCard implements StickyNoteCardHandle {
 					: this.session.flush(),
 			writtenOut: () =>
 				this.session === null ? Promise.resolve(true) : this.session.writtenOut(),
+			writing: () => this.writing(),
 		};
 		this.el = host.createDiv({
 			cls: 'snowflake-method-sticky-card snowflake-method-sticky-tint is-viewing',
@@ -397,6 +400,15 @@ class StickyNoteCard implements StickyNoteCardHandle {
 			text: t('stickyNotes.placeholder'),
 		});
 		this.editorEl = body.createDiv({ cls: 'snowflake-method-sticky-editor' });
+		// The caret coming into the editor or going out of it changes whose
+		// words the status bar counts, and the editor says nothing of the way
+		// in. The count is taken after the move is over, so either event may
+		// simply ask for it.
+		for (const type of ['focusin', 'focusout'] as const) {
+			this.editorEl.addEventListener(type, () => {
+				deps.bridge.writingChanged(true);
+			});
+		}
 		this.resizeGrips =
 			floating === undefined
 				? []
@@ -468,7 +480,12 @@ class StickyNoteCard implements StickyNoteCardHandle {
 		if (this.mode === 'editing' && this.session !== null) {
 			if (this.session.take(note) === 'adopted') {
 				this.note = note;
-				if (this.session.pending === null) this.editor?.write(note.body);
+				if (this.session.pending === null) {
+					this.editor?.write(note.body);
+					// Text handed to the editor is not typing, so the editor
+					// reports none: the count hears of it here.
+					this.deps.bridge.writingChanged();
+				}
 			} else {
 				// The typing goes on; only what the head shows follows the file.
 				this.note = {
@@ -524,6 +541,29 @@ class StickyNoteCard implements StickyNoteCardHandle {
 
 	async flush(): Promise<void> {
 		await this.session?.flush();
+	}
+
+	/**
+	 * What the status bar counts while the caret is in this card's editor:
+	 * the note as the editor holds it, and what is selected in it. Where the
+	 * caret is, is read from the page each time. An editor that is mounted
+	 * while the author types somewhere else is not being written in, and
+	 * neither is one in a window the author has left for another: a document
+	 * keeps its focused element while its window is not the one in use.
+	 */
+	private writing(): StickyNoteWriting | null {
+		const editor = this.editor;
+		if (editor === null) return null;
+		const doc = this.el.doc;
+		const focused = doc.activeElement;
+		if (
+			doc !== this.el.win.activeDocument ||
+			focused === null ||
+			!this.editorEl.contains(focused)
+		) {
+			return null;
+		}
+		return { body: editor.read(), selection: this.selected };
 	}
 
 	async dispose(): Promise<void> {
@@ -596,6 +636,14 @@ class StickyNoteCard implements StickyNoteCardHandle {
 			{
 				onChange: (_path, body) => {
 					this.session?.changed(body);
+					this.deps.bridge.writingChanged();
+				},
+				// A caret that only walked selects nothing new, and the count
+				// of a note that did not change is not worth taking again.
+				onSelectionChange: (_path, selectedText) => {
+					if (this.selected === selectedText) return;
+					this.selected = selectedText;
+					this.deps.bridge.writingChanged();
 				},
 				onBlur: () => {
 					void this.session?.flush();
@@ -684,6 +732,11 @@ class StickyNoteCard implements StickyNoteCardHandle {
 		const session = this.session;
 		this.session = null;
 		this.editor = null;
+		this.selected = null;
+		// An editor taken down with the caret in it leaves no blur behind: the
+		// element is simply gone. The count is told here that this note is no
+		// longer being written.
+		this.deps.bridge.writingChanged(true);
 		const mounted = this.mountedPath;
 		this.mountedPath = null;
 		if (session !== null) {

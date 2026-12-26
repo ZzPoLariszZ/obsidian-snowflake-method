@@ -242,4 +242,37 @@ describe('StickyNoteClaims', () => {
 		await expect(claims.settleAll()).resolves.toBeUndefined();
 		expect(log).toContain('B settled');
 	});
+
+	it('names the note being written: the one owner with the caret, asked each time', async () => {
+		const claims = new StickyNoteClaims();
+		const log: string[] = [];
+		// No note under an editor: nothing is being written.
+		expect(claims.writing()).toBeNull();
+
+		// Three editors open at once, on three notes; the caret is in one at most.
+		let caret: 'A' | 'B' | null = null;
+		let selection: string | null = null;
+		await claims.claim('n1', {
+			...ownerOf('A', log),
+			writing: () => (caret === 'A' ? { body: 'first note', selection } : null),
+		});
+		await claims.claim('n2', {
+			...ownerOf('B', log),
+			writing: () => (caret === 'B' ? { body: 'second note', selection } : null),
+		});
+		// An owner that cannot say is passed over, never taken for the writer.
+		await claims.claim('n3', ownerOf('C', log));
+		expect(claims.writing()).toBeNull();
+
+		caret = 'B';
+		expect(claims.writing()).toEqual({ body: 'second note', selection: null });
+		selection = 'second';
+		expect(claims.writing()).toEqual({ body: 'second note', selection: 'second' });
+		caret = 'A';
+		expect(claims.writing()).toEqual({ body: 'first note', selection: 'second' });
+
+		// An owner that let its note go answers for nothing afterwards.
+		expect(claims.release('n1', 'A')).toBe(true);
+		expect(claims.writing()).toBeNull();
+	});
 });
