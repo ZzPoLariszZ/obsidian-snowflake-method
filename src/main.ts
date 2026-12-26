@@ -400,6 +400,7 @@ import {
 	importReportWanted,
 	type ImportChoice,
 } from './ui/import-dialog';
+import { claimMainAreaTab } from './ui/main-area-tab';
 import {
 	MANUSCRIPT_EDITING_HOVER_SOURCE,
 	MANUSCRIPT_READING_HOVER_SOURCE,
@@ -1809,13 +1810,17 @@ export default class SnowflakeMethodPlugin
 		};
 		this.lastFocusLevel = this.settings.manuscriptFocusLevel;
 		this.registerManagedSectionEditor();
+		// The three views of the main area say that no note is in front while
+		// one of them is, and keep their tab when the next note is opened: see
+		// claimMainAreaTab. The sidebar's views below stay side panes.
+		const { workspace } = this.app;
 		this.registerView(
 			DASHBOARD_VIEW_TYPE,
-			(leaf) => new SnowflakeDashboardView(leaf, this),
+			(leaf) => claimMainAreaTab(new SnowflakeDashboardView(leaf, this), workspace),
 		);
 		this.registerView(
 			MANUSCRIPT_VIEW_TYPE,
-			(leaf) => new SnowflakeManuscriptView(leaf, this),
+			(leaf) => claimMainAreaTab(new SnowflakeManuscriptView(leaf, this), workspace),
 		);
 		this.registerView(
 			STATISTICS_VIEW_TYPE,
@@ -1827,7 +1832,7 @@ export default class SnowflakeMethodPlugin
 		this.registerView(
 			STORY_STRUCTURE_VIEW_TYPE,
 			(leaf) =>
-				new SnowflakeStoryStructureView(leaf, {
+				claimMainAreaTab(new SnowflakeStoryStructureView(leaf, {
 					host: this,
 					fingerprint: () => `${this.settings.uiLocale}|${moment.locale()}`,
 					recentProjectPath: () => this.settings.recentProjectPath,
@@ -1844,7 +1849,7 @@ export default class SnowflakeMethodPlugin
 					relationshipGraphCanvas: relationshipGraphMount(() => import('./ui/relationship-graph-engine')),
 					unloading: () => this.unloading,
 					phone: () => isPhoneBody(this.app.workspace.containerEl.doc),
-				}),
+				}), workspace),
 		);
 		this.registerView(
 			STICKY_NOTES_VIEW_TYPE,
