@@ -379,8 +379,9 @@ export interface SegmentEditorHandle {
 	 * says which words those were, how far into them the pointer was, which
 	 * side of the pointer the caret belongs on (-1 the character before it, 1
 	 * the one after), where on the screen they were, and roughly how far
-	 * through the note — and scrolls by what comes back. Null when the passage
-	 * cannot be found.
+	 * through the note — and scrolls by what comes back. Whatever stood
+	 * selected is let go, and a caret is all that is left. Null when the
+	 * passage cannot be found.
 	 */
 	seek(
 		passage: string,
@@ -754,10 +755,15 @@ export class PublicCodeMirrorBackend implements SegmentEditorBackend {
 				if (position === null) return null;
 				// Asked twice, because the first answer comes from an editor that has
 				// not measured itself yet. The second time the caret is already there
-				// and only the measurement is wanted. Annotated as the machinery's
-				// own move: seeking is the view placing the caret, not the author
-				// moving it, and typewriter scrolling must not answer it.
-				if (view.state.selection.main.head !== position) {
+				// and only the measurement is wanted. A selection that ends there is
+				// not the caret: an editor mounted from a parked state comes back
+				// with its old selection, and a click where that one ended would
+				// leave its words selected for the next key to replace. Annotated as
+				// the machinery's own move: seeking is the view placing the caret,
+				// not the author moving it, and typewriter scrolling must not answer
+				// it.
+				const main = view.state.selection.main;
+				if (!main.empty || main.head !== position) {
 					view.dispatch({
 						// Leaning the way the click did, so a caret put at the end
 						// of a wrapped row is drawn there, not at the start of the
