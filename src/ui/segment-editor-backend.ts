@@ -344,6 +344,13 @@ export interface SegmentEditorHandle {
 	/** The main selection's range within the body, empty at the caret. */
 	selection(): { from: number; to: number };
 	/**
+	 * What stands selected, as `onSelectionChange` names it; null when
+	 * nothing is. For whoever is counting and could not have heard the hook:
+	 * an editor mounted from a parked state comes back with its selection
+	 * standing and reports nothing of it.
+	 */
+	selectedText(): string | null;
+	/**
 	 * Where the caret line sits on the screen, or null while the editor has
 	 * not laid that line out. The view scrolls by this to hold the line
 	 * steady, and to settle a landing once the layout firms up.
@@ -683,6 +690,7 @@ export class PublicCodeMirrorBackend implements SegmentEditorBackend {
 				const main = view.state.selection.main;
 				return { from: main.from, to: main.to };
 			},
+			selectedText: () => selectedTextOf(view.state),
 			remeasure: () => {
 				layoutWholeDocument(view, false);
 				view.requestMeasure();

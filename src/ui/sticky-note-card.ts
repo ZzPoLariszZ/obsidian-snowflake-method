@@ -206,7 +206,12 @@ class StickyNoteCard implements StickyNoteCardHandle {
 	private editor: SegmentEditorHandle | null = null;
 	private mountedPath: string | null = null;
 	private session: StickyNoteEditSession | null = null;
-	/** What stands selected in the editor, as it last said; null when nothing is or none is mounted. */
+	/**
+	 * What stood selected in the editor at its last word: as it was mounted,
+	 * then at each change it reported. Kept so that a caret that only walks
+	 * asks for no new count; what is counted is read from the editor itself.
+	 * Null when nothing is selected or none is mounted.
+	 */
 	private selected: string | null = null;
 	private swap: Promise<void> = Promise.resolve();
 	/** The one panel hanging off a head button: the colours or the opacity. */
@@ -545,11 +550,12 @@ class StickyNoteCard implements StickyNoteCardHandle {
 
 	/**
 	 * What the status bar counts while the caret is in this card's editor:
-	 * the note as the editor holds it, and what is selected in it. Where the
-	 * caret is, is read from the page each time. An editor that is mounted
-	 * while the author types somewhere else is not being written in, and
-	 * neither is one in a window the author has left for another: a document
-	 * keeps its focused element while its window is not the one in use.
+	 * the note as the editor holds it, and what is selected in it, both asked
+	 * of the editor each time. Where the caret is, is read from the page each
+	 * time as well. An editor that is mounted while the author types
+	 * somewhere else is not being written in, and neither is one in a window
+	 * the author has left for another: a document keeps its focused element
+	 * while its window is not the one in use.
 	 */
 	private writing(): StickyNoteWriting | null {
 		const editor = this.editor;
@@ -563,7 +569,7 @@ class StickyNoteCard implements StickyNoteCardHandle {
 		) {
 			return null;
 		}
-		return { body: editor.read(), selection: this.selected };
+		return { body: editor.read(), selection: editor.selectedText() };
 	}
 
 	async dispose(): Promise<void> {
@@ -654,6 +660,9 @@ class StickyNoteCard implements StickyNoteCardHandle {
 			},
 		);
 		this.editor = handle;
+		// An editor mounted from a kept state comes back with its old
+		// selection and says nothing of it, so what stands selected is asked.
+		this.selected = handle.selectedText();
 		this.mountedPath = fresh.path;
 		this.session = new StickyNoteEditSession(fresh, {
 			write: (path, body, revision) =>

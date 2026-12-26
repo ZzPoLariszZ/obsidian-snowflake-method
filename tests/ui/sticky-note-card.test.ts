@@ -203,8 +203,9 @@ describe("a floating sticky note's opacity", () => {
 
 /**
  * A card with its editor open, over an editor that is only what the card
- * asks of one: the text it holds, the element the caret stands in, and the
- * hooks it was mounted with, for the test to type and select through.
+ * asks of one: the text it holds, what stands selected in it, the element
+ * the caret stands in, and the hooks it was mounted with, for the test to
+ * type and select through.
  */
 async function write(body = 'one two three') {
 	const dom = new CorkboardDom();
@@ -219,6 +220,10 @@ async function write(body = 'one two three') {
 	const claims = new StickyNoteClaims();
 	const writingChanged = vi.fn();
 	let held = body;
+	/** What stands selected in the editor mounted now. */
+	let selection: string | null = null;
+	/** What the next editor comes back with selected, as one mounted from a kept state does. */
+	let parked: string | null = null;
 	let hooks: SegmentEditorHooks | null = null;
 	let content: CorkboardElement | null = null;
 	const deps = {
@@ -243,10 +248,14 @@ async function write(body = 'one two three') {
 				given: SegmentEditorHooks,
 			) => {
 				held = spec.body;
+				// A kept state's selection is simply there: no hook tells of it.
+				selection = parked;
+				parked = null;
 				hooks = given;
 				content = el.createDiv({ cls: 'cm-content' });
 				return Promise.resolve({
 					read: () => held,
+					selectedText: () => selection,
 					write: (next: string) => {
 						held = next;
 					},
@@ -293,7 +302,12 @@ async function write(body = 'one two three') {
 			mounted().onChange(record.path, next, (pos) => pos);
 		},
 		select: (words: string | null) => {
+			selection = words;
 			mounted().onSelectionChange?.(record.path, words);
+		},
+		/** The editor is kept with these words selected, for the next one to open on. */
+		park: (words: string) => {
+			parked = words;
 		},
 	};
 }
@@ -367,6 +381,26 @@ describe("a sticky note's writing, as the status bar counts it", () => {
 		note.writingChanged.mockClear();
 		await note.card.setMode('viewing');
 		expect(note.writingChanged).toHaveBeenCalledWith(true);
+	});
+
+	it('counts the words an editor came back with selected, and hears them let go', async () => {
+		const note = await write();
+		note.caret();
+		note.select('two three');
+		await note.card.setMode('viewing');
+		// The editor was kept with its selection, and the next one opens on
+		// it without a word: only asking the editor finds the words.
+		note.park('two three');
+		await note.card.setMode('editing', false);
+		note.caret();
+		expect(note.claims.writing()).toEqual({ body: 'one two three', selection: 'two three' });
+
+		// Let go, which the editor does report: the count must hear of it,
+		// though the card was never told that anything stood selected.
+		note.writingChanged.mockClear();
+		note.select(null);
+		expect(note.writingChanged.mock.calls).toEqual([[]]);
+		expect(note.claims.writing()).toEqual({ body: 'one two three', selection: null });
 	});
 
 	it('asks for a new count when the note is changed from outside under an idle editor', async () => {
