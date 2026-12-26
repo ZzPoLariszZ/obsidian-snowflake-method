@@ -337,7 +337,10 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	private anchorPath: string | null = null;
 	private activePath: string | null = null;
 	private editingPath: string | null = null;
-	/** What is selected in the segment being edited, or null. */
+	/**
+	 * What is selected in the segment being edited, or null: as its editor
+	 * was mounted, then at each change the editor reported.
+	 */
 	private editingSelection: string | null = null;
 	/**
 	 * Raised while a click is being put back under the pointer. The click
@@ -5866,7 +5869,11 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 			},
 		);
 		this.editingPath = path;
-		this.editingSelection = null;
+		// An editor mounted from a parked state comes back with its old
+		// selection and says nothing of it, so what stands selected is asked.
+		// The write toggle to prose and back is one way there, and the count
+		// would read the whole note over the words selected.
+		this.editingSelection = entry.editor.selectedText();
 		this.host.manuscriptWritingChanged();
 		this.refreshWriteToggles();
 		this.refreshToolbar();
