@@ -118,6 +118,7 @@ interface Inside {
 	syncContents(): void;
 	goToChapter(path: string): Promise<void>;
 	createSegment(placement: { atEnd: true }): Promise<void>;
+	renderEnds(atStart: boolean, atEnd: boolean): void;
 	insertBesideActive(side: 'before' | 'after'): Promise<void>;
 	openChapterMenu(path: string, event: MouseEvent): void;
 	renameChapter(path: string): Promise<void>;
@@ -649,6 +650,34 @@ describe('the stream’s chapters: followed, added, renamed and deleted', () => 
 		view.activePath = null;
 		await view.insertBesideActive('after');
 		expect(placements).toHaveLength(3);
+	});
+
+	it('names the first note on the rule above it, and the book’s start on the action over that rule', () => {
+		const { view, streamEl, placements } = stream();
+		view.renderEnds(true, false);
+		const start = streamEl.querySelector('.snowflake-method-manuscript-end.is-start');
+		const rule = start?.querySelector<HTMLButtonElement>(
+			'.snowflake-method-segment-boundary.is-leading .snowflake-method-segment-boundary-action',
+		);
+		// The button says before this note, and this note is the first one:
+		// named, it is the neighbour the new note is made beside, in its folder.
+		expect(rule?.getAttribute('aria-label')).toBe('manuscript.insertSegmentBefore');
+		rule?.click();
+		expect(placements).toEqual([{ before: chapter(1).path }]);
+		// The action says the book's start and names no note.
+		const action = start?.querySelector<HTMLButtonElement>('.snowflake-method-manuscript-action');
+		expect(action?.textContent).toBe('manuscript.createPrevious');
+		action?.click();
+		expect(placements[1]).toEqual({ atStart: true });
+		// Drawn again once another note stands first, the rule names that one.
+		view.model?.segments.unshift(chapter(0));
+		view.renderEnds(true, false);
+		const rules = streamEl.querySelectorAll<HTMLButtonElement>(
+			'.snowflake-method-segment-boundary.is-leading .snowflake-method-segment-boundary-action',
+		);
+		expect(rules).toHaveLength(1);
+		rules[0]?.click();
+		expect(placements[2]).toEqual({ before: chapter(0).path });
 	});
 
 	it('moves nothing when the author closes the naming form', async () => {

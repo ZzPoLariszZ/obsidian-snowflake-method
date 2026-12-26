@@ -6325,13 +6325,17 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 	 *
 	 * Where the new note goes is the same placement `createSegment` takes, so the
 	 * rule above the first note can offer what every other rule offers rather
-	 * than being the one line in the manuscript that offers nothing.
+	 * than being the one line in the manuscript that offers nothing. Every
+	 * rule names the note it stands by: the one under a note sets the new
+	 * note down after it, and the one above the first note sets it down
+	 * before that note. Either way the new note is made beside its
+	 * neighbour, in the neighbour's folder.
 	 */
 	private renderBoundary(
 		el: HTMLElement,
-		placement: { after: string } | { atStart: true },
+		placement: { after: string } | { before: string },
 	): void {
-		const leading = !('after' in placement);
+		const leading = 'before' in placement;
 		const boundary = el.createDiv({
 			cls: leading
 				? 'snowflake-method-segment-boundary is-leading'
@@ -6735,8 +6739,13 @@ export class SnowflakeManuscriptView extends ItemView implements RelabelsHeader 
 			// above it and the top of the manuscript reads differently from the
 			// bottom. This is that line, and it offers what the others offer: a
 			// note here, which at the top of the book means before the first one.
+			// Its button says before this note, so the first note is the
+			// neighbour it names, and the new note is made in that note's
+			// folder. The action over it names the book's start instead, and
+			// its note is made at the top of the manuscript folder.
 			if (placement === 'start') {
-				this.renderBoundary(host, { atStart: true });
+				const first = this.model?.segments[0]?.path;
+				if (first !== undefined) this.renderBoundary(host, { before: first });
 				stream.prepend(host);
 			}
 		};
