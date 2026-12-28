@@ -8,6 +8,41 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0]
+
+### Added
+
+- **Title alignment.** **Typography** has a new **Title alignment** row above **Text alignment**, with **Left**, **Center** and **Right**. It aligns the headings in the manuscript stream and in notes under the typography scope. At **Left** the headings stay where your theme puts them. **Text alignment** now offers **Center** and **Right** beside **Left** and **Justified**. A centered or right-aligned paragraph takes no first-line indent. Text boxes in the dashboard and its dialogs follow the text alignment. Exports to Word, PDF and images follow both.
+- **Focus mode strength.** Three sliders under **Focus mode** set how far it fades things. **Faded paragraph opacity** is for the paragraphs around the one you're writing. **Faded area opacity** and **Faded area brightness** are for everything around the text. With the brightness under 100%, that area darkens and the text stays on a bright sheet with rounded corners. Word milestones then stand just outside the sheet. Each slider moves one percent at a time.
+- **A place for imported notes.** **Import into manuscript stream** used to copy notes to the end of the manuscript. Its dialog now has a **Place** row: **At the start**, **At the end**, or after any note of the stream, which you can find by typing. It starts on **At the end**. **What comes** counts the notes by what they are, and what's left behind. A folder's project records, such as character and scene notes, come only once you turn on the switch that offers them. **Update chapter numbers** is offered while a **Numbering style** is set and your chapter numbers run without a gap. It gives the new notes the next numbers and moves the later chapters up.
+- **Move in manuscript stream.** The import used to skip a note that was already in the stream. Now you can pick such notes in the file explorer, and the entry reads **Move in manuscript stream**. Each one goes to the place you choose as the same note, so its revisions, foreshadowing and links come along. A note you put in the manuscript folder by hand, which the stream doesn't list yet, joins the stream as itself and isn't copied. A folder you pick still leaves the stream's own notes where they are. Notes from anywhere else are copied as before, and their originals stay.
+
+### Changed
+
+- **Content width** now goes down to 120 pixels and moves one pixel at a time. Its slider used to stop at 480 and move in steps of 40 or 80. Over a narrow column, the manuscript stream's find bar puts its options and arrows on a second row, as it does in a narrow pane. Over a very narrow one, the buttons above each chapter move to a line of their own.
+- **Watermark opacity** now moves one percent at a time. It used to move in fives.
+- A floating sticky note's **Transparency** is now called **Opacity**, the word the other sliders use. Its slider now moves one percent at a time. It used to move in tens.
+- In focus mode, the header, the toolbar and the margins of the page you're writing in now fade with the rest of Obsidian, so only the text stays bright. Point at the header or the toolbar to bring it back. Point at the contents wheel, or at a revision or foreshadowing card, and that whole margin comes back. On a touch screen, tap the wheel or a card.
+- Focus mode's **solo** level now hides the toolbar too. Only the focus mode button stays, faded. Point at the toolbar to bring it back.
+- Through the Local API, `getSettings` now tells the title alignment as `titleAlign`, and `updateSettings` sets it to `start`, `center` or `end`. `textAlign` takes `center` and `end` as well, and `contentWidth` goes down to 120.
+- **Import into manuscript stream** now shows on every folder and on every Markdown or plain-text note in the file explorer. It was left out wherever the selection had nothing to bring, so it looked missing inside the project you were writing. The dialog now says what a selection holds, even when that's nothing.
+- A new manuscript note is now made in the folder of the note it's placed beside. That goes for **Insert a note after this one**, **Insert a note before this one**, a split, and an import placed after a note. Before, the file always went straight into the manuscript folder, even when its neighbor sat in a subfolder. In a folder you arranged in arrange mode, it takes the row beside its neighbor. Through the Local API, `createManuscriptNote` after a note and `splitManuscriptNote` do the same.
+- The writing count in the status bar now counts a sticky note while you're writing in it, and the words you select there. That goes for a floating sticky note, the sticky notes sidebar and the dashboard. Before, the status bar went on counting the note or the manuscript stream behind it, and a selection in a sticky note wasn't counted.
+- While the dashboard, the manuscript stream or the visualization workspace is the active tab, Obsidian no longer shows the note you had open before. Its word count, backlinks and properties leave the status bar. The sidebar panes that follow the open note, such as **Backlinks**, **Outline** and **File properties**, are empty. All of them return when you go back to a note. Obsidian's commands for the current file, such as **Delete current file**, aren't offered on those tabs. Before, they acted on the earlier note.
+
+### Fixed
+
+- The dashboard now opens on older devices. It failed there with `crypto.randomUUID is not a function`, which an older system doesn't provide.
+- After you change the font size or the content width, the manuscript stream now checks the room in its margins at once. Before, the cards and the contents wheel kept their old layout until you resized the pane.
+- On Obsidian 1.16, the **Replace** box in the manuscript stream's find bar started further right than the find box above it. The two boxes now start at the same place.
+- On a phone with Obsidian 1.16, the manuscript stream's find bar showed no **Replace** or **Replace all** button. Obsidian 1.16 writes its own two buttons out in words on a phone and hides their icons, and the stream's buttons have icons only. They now keep their icons.
+- On Obsidian 1.16, a folder in a note's breadcrumb, the path above the note, offers the plugin's entries again when you right-click it. They are **Import into manuscript stream** and arrange mode's move entries. That version gave the breadcrumb's menu a name of its own, and the plugin answered only the file explorer's.
+- In the modification history, a note that takes back a name it had before is now read as one note. Its earlier changes used to be listed under the name in between, apart from the rest. That happened to a note you renamed and then renamed back, and to a chapter that got an old number back.
+- Renumbering now updates the heading of a chapter whose file you named with a full-width space, two spaces in a row or a square bracket. Before, that heading kept its old number even though it said the note's name.
+- When renaming chapters for new numbers stops partway, for example at a file that can't be renamed, the chapters already renamed now get their old names back. Before, the manuscript was left half renumbered.
+- Clicking the words of a chapter in the manuscript stream, or of a sticky note, could bring back words you had selected there earlier. That happened when the click landed just where the earlier selection ended, and the next key you typed replaced those words. The click now only puts the cursor there.
+- In the manuscript stream, a chapter you switch to reading and back with the button above it comes back with the words you had selected. The status bar showed the chapter's whole count over them. It now counts the selected words.
+
 ## [1.0.1]
 
 ### Added
@@ -899,6 +934,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 本文件记录本项目的所有重要变更。
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/spec/v2.0.0.html)。
+
+## [1.1.0]
+
+### 新增
+
+- **标题对齐。** **排版**里在**文本对齐**上方新增了**标题对齐**一行，可以选**左对齐**、**居中对齐**或**右对齐**。它决定正文流和排版范围内的笔记里标题的对齐方式。选**左对齐**时，标题留在主题安排的位置。**文本对齐**在**左对齐**和**两端对齐**之外，新增了**居中对齐**和**右对齐**。居中或右对齐的段落不带首行缩进。工作台和对话框里的文本框跟随文本对齐，导出 Word、PDF 和图片时两项都会跟随。
+- **专注模式的强度。** **专注模式**下方新增三个滑块，决定淡化到什么程度。**淡化段落不透明度**管的是正在写的段落以外的段落。**淡化区域不透明度**和**淡化区域亮度**管的是正文以外的一切。亮度低于 100% 时，这片区域会变暗，正文留在一张圆角的亮色纸面上，字数里程碑则标在纸面外侧。三个滑块都可以逐个百分点调整。
+- **导入位置。** **导入正文流**以前只把笔记复制到正文末尾。现在对话框里多了**位置**一行，可以选**正文流开头**、**正文流末尾**，或者正文流里任意一篇笔记之后，输入文字就能找到那一篇。默认仍是**正文流末尾**。**导入内容**按笔记的种类分别计数，不会导入的也一并列出。文件夹里的项目记录，比如角色和场景笔记，要打开对应的开关才会一起导入。已选**编号样式**，而且章节编号连续时，对话框会提供**更新章节编号**。它让新笔记接着前面的编号往下编，后面的章节依次顺延。
+- **在正文流中移动。** 以前，导入时会跳过已经在正文流里的笔记。现在在文件列表里选中这样的笔记，菜单里的这一项会变成**在正文流中移动**。笔记会移到你选的位置，仍是原来那一篇，修订、伏笔和链接都跟着它。你自己放进正文文件夹、正文流还没有收录的笔记，会直接加入正文流，不另行复制。选中文件夹时，其中属于正文流的笔记仍留在原位。其他地方的笔记照旧复制，原文件保持不变。
+
+### 变更
+
+- **正文宽度**现在最小可以调到 120 像素，并且可以逐像素调整。以前滑块最小是 480，每次只能调 40 或 80 像素。正文较窄时，正文流的查找栏会把选项和箭头放到第二行，和窗格较窄时一样。正文非常窄时，每章上方的按钮会另起一行。
+- **水印不透明度**现在可以逐个百分点调整。以前每次只能调 5%。
+- 悬浮便签的**透明度**现在改叫**不透明度**，和其他滑块的叫法一致。它的滑块现在可以逐个百分点调整，以前每次只能调 10%。
+- 专注模式下，正在写的页面的标题栏、工具栏和页边现在也会和 Obsidian 的其余部分一起淡化，只有正文保持明亮。鼠标移到标题栏或工具栏上，它就会恢复。移到目录滚轮上，或者移到修订或伏笔卡片上，那一侧的页边会整个恢复。在触屏上，轻点滚轮或卡片即可。
+- 专注模式的**仅正文**一档现在连工具栏也会收起，只留下淡化的专注模式按钮。鼠标移到工具栏上，它就会恢复。
+- 通过本地接口，`getSettings` 现在会给出标题对齐 `titleAlign`，`updateSettings` 可以把它设为 `start`、`center` 或 `end`。`textAlign` 也接受 `center` 和 `end`，`contentWidth` 最小可以设为 120。
+- 文件列表里的每个文件夹、每篇 Markdown 笔记和每个纯文本文件，现在右键菜单里都有**导入正文流**。以前，选中的内容里没有可导入的笔记时，这一项不会出现，所以在正在写的项目里看起来像是不见了。现在对话框会说明选中的内容里有什么，没有可导入的也会说明。
+- 新的正文笔记现在建在相邻笔记所在的文件夹里。**在这一篇之后插入笔记**、**在这一篇之前插入笔记**、拆分笔记，以及导入到某篇笔记之后，都是如此。以前，新文件总是直接建在正文文件夹下，即使相邻的笔记在子文件夹里。如果你在排列模式里排过这个文件夹，新笔记会排在相邻笔记旁边。通过本地接口用 `createManuscriptNote` 在某篇笔记之后新建，或者用 `splitManuscriptNote` 拆分，结果也一样。
+- 状态栏的字数现在会统计正在写的便签，以及你在便签里选中的文字。悬浮便签、便签侧边栏和工作台上的便签都是如此。以前，状态栏统计的仍是便签后面的笔记或正文流，便签里选中的文字不会计数。
+- 当前标签页是工作台、正文流或可视化工作区时，Obsidian 不再显示之前打开的那篇笔记。状态栏不再显示它的字数、反向链接和属性。侧边栏里跟随当前笔记的面板，比如**反向链接**、**大纲**和**笔记属性**，会变成空的。回到笔记后，它们都会恢复。Obsidian 针对当前文件的命令，比如**删除当前文件**，在这些标签页上也不再出现。以前，它们操作的是之前那篇笔记。
+
+### 修复
+
+- 工作台现在可以在较旧的设备上打开。以前会报错 `crypto.randomUUID is not a function`，因为较旧的系统不提供这个函数。
+- 更改字号或正文宽度后，正文流会立刻重新检查页边的空间。以前，卡片和目录滚轮要等调整窗格大小后才会更新位置。
+- 在 Obsidian 1.16 上，正文流查找栏里的**替换**框比上方的查找框更靠右。现在两个框的起点对齐了。
+- 在手机上使用 Obsidian 1.16 时，正文流的查找栏里看不到**替换**和**全部替换**按钮。Obsidian 1.16 在手机上把自己的这两个按钮改成文字并隐藏图标，而正文流的按钮只有图标。现在它们保留图标。
+- 在 Obsidian 1.16 上，右键笔记上方路径里的文件夹，菜单里重新有了插件的选项：**导入正文流**，以及排列模式下的移动选项。这一版给这个菜单另起了名称，而插件只认文件列表的菜单。
+- 在修改历史里，笔记改回以前用过的名称后，现在仍算作同一篇笔记。以前，它更早的改动会记在中间用过的那个名称下，和其余的分开。改名后又改回去的笔记，以及重新拿回旧编号的章节，都遇到过这个问题。
+- 重新编号时，文件名里带全角空格、连续两个空格或方括号的章节，标题现在也会跟着更新。以前，即使标题写的就是笔记的名称，它也保留旧编号。
+- 给章节重新编号时，如果中途停下，比如遇到无法重命名的文件，已经改名的章节现在会恢复原来的名称。以前，正文会停在只改了一半编号的状态。
+- 在正文流里点击某一章的文字，或点击便签的文字时，之前在那里选中的文字有时会重新被选中。点击的位置恰好是上次选中结束的地方时会这样，接着按下的键就会替换掉这些文字。现在点击只会把光标放在那里。
+- 在正文流里，用一章上方的按钮把它切到阅读状态再切回来时，之前选中的文字仍是选中的。状态栏却显示整章的字数。现在它会统计选中的文字。
 
 ## [1.0.1]
 
