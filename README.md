@@ -425,6 +425,7 @@ The settings tab has a section for each part of the plugin. The website's [Setti
 | Content width | Theme default | Set the maximum width of manuscript content. |
 | Paragraph spacing | 1 line | Adjust the space between paragraphs. |
 | First-line indent | None | Set the indent at the start of each paragraph. |
+| Title alignment | Left | Choose how headings are aligned. |
 | Text alignment | Justified | Choose how paragraph text is aligned. |
 | Grid lines | None | Show guide lines behind manuscript content. |
 | Automatic hyphenation | Off | Break long words at the end of a line automatically. |
@@ -437,6 +438,9 @@ The settings tab has a section for each part of the plugin. The website's [Setti
 | Show contents in the margin | On | Show a wheel of chapter names in the stream's left margin, where there's room. |
 | Typewriter scrolling | On | Keep the line you are writing at the middle of the page. |
 | Focus mode | Off | Fade everything except the paragraph you are writing. The solo level shows only the manuscript, in full screen. |
+| Faded paragraph opacity | 35% | Adjust the opacity of the other paragraphs. |
+| Faded area opacity | 25% | Adjust the opacity around the content. |
+| Faded area brightness | 100% | Adjust the brightness around the content. |
 | Highlight mentions | Entities and dialogue off, the rest on | Mark entity names and aliases, sensitive words, dialogue, and text that matches your own rules. Each of the four has its own switch. Entities can be marked at their first mention, only where they are not yet links, or everywhere. |
 | Auto-pair brackets and quotes | On | Typing brackets or quotes in the manuscript closes the pair. |
 | Auto-pair Markdown syntax | On | Typing bold, italic or other markers in the manuscript closes the pair. |
@@ -617,6 +621,8 @@ Exports go to `Snowflake Export` and recordings to `Snowflake Recordings`, both 
 
 Each manuscript note records its place with `snowflake-manuscript-sequence`, so moving or renaming the note never changes where it comes in the reading order.
 
+A note added beside another in the manuscript is made in that note's folder.
+
 Four buttons at the top of the file explorer hide the plugin's files and numbering, show one project, arrange files your way and show word counts. Nothing is renamed on disk.
 
 Boundary protection is on by default. To edit the markers in one note, right-click in it and choose **Unlock section markers in this note**. They lock again when you close the note.
@@ -687,6 +693,9 @@ Boundary protection is on by default. To edit the markers in one note, right-cli
 - [x] Local API (0.34.0)
 - [x] Reading order in the file explorer (1.0.0)
 - [x] Export to Word, PDF and images (1.0.0)
+- [x] Title alignment (1.1.0)
+- [x] Focus mode strength (1.1.0)
+- [x] A chosen place for imports into the manuscript stream (1.1.0)
 
 </details>
 
@@ -1181,6 +1190,7 @@ Randy Ingermanson 讲雪花写作法的书有中文版[《雪花写作法：10�
 | 正文宽度 | 跟随主题 | 设置正文内容的最大宽度。 |
 | 段间距 | 1 行 | 调整段落之间的间距。 |
 | 首行缩进 | 无 | 设置每段开头的缩进。 |
+| 标题对齐 | 左对齐 | 选择标题的对齐方式。 |
 | 文本对齐 | 两端对齐 | 选择段落文字的对齐方式。 |
 | 网格线 | 无 | 在正文内容后面显示辅助线。 |
 | 自动连字符 | 关闭 | 在行末自动断开长单词。 |
@@ -1193,6 +1203,9 @@ Randy Ingermanson 讲雪花写作法的书有中文版[《雪花写作法：10�
 | 在页边显示目录 | 开启 | 正文流左侧页边有空间时，在那里显示章节名滚轮。 |
 | 打字机滚动 | 开启 | 让正在写的一行保持在页面中部。 |
 | 专注模式 | 关 | 淡化正在写的段落以外的一切。选「仅正文」这一档时，全屏只显示正文。 |
+| 淡化段落不透明度 | 35% | 调整其余段落的不透明度。 |
+| 淡化区域不透明度 | 25% | 调整正文以外区域的不透明度。 |
+| 淡化区域亮度 | 100% | 调整正文以外区域的亮度。 |
 | 高亮提及 | 实体与对话关闭，其余开启 | 标出实体的名称和别名、敏感词、对话，以及你自己的规则。四者各有一个开关。实体还可以只标首次提及，或只标还没写成链接的提及，也可以全部标出。 |
 | 自动配对括号与引号 | 开启 | 在正文中输入括号或引号时，自动补全另一半。 |
 | 自动配对 Markdown 语法 | 开启 | 在正文中输入加粗、斜体等标记时，自动补全另一半。 |
@@ -1369,6 +1382,8 @@ Obsidian 雪花写作法采用本地优先的设计。项目文件和插件设�
 
 每篇正文笔记都用 `snowflake-manuscript-sequence` 记下自己的位置，所以移动或重命名笔记，都不会改变它在正文中的阅读顺序。
 
+在某篇笔记旁边新建的正文笔记，会建在那篇笔记所在的文件夹里。
+
 文件列表顶部的四个按钮可以隐藏插件文件和编号前缀、只显示一个项目、自定排列顺序和显示字数。磁盘上的文件不会被重命名。
 
 边界保护默认开启。要修改某篇笔记里的标记，在笔记中点击右键，选择**解锁这篇笔记的区段标记**，关闭这篇笔记后，标记会自动重新锁定。
@@ -1437,6 +1452,9 @@ Obsidian 雪花写作法采用本地优先的设计。项目文件和插件设�
 - [x] 本地接口 (0.34.0)
 - [x] 文件列表里的阅读顺序 (1.0.0)
 - [x] 导出为 Word、PDF 和图片 (1.0.0)
+- [x] 标题对齐 (1.1.0)
+- [x] 专注模式的强度 (1.1.0)
+- [x] 正文流的导入位置 (1.1.0)
 
 </details>
 
