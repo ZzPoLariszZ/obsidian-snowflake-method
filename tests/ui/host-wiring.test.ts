@@ -171,3 +171,20 @@ describe('what the plugin hangs on the app as it starts', () => {
 		}
 	});
 });
+
+/**
+ * What the plugin does as it is switched off, read off its source for the
+ * same reason: the unload reaches every service the plugin has and cannot be
+ * called here, and a step left out of it fails nothing else.
+ */
+describe('what the plugin does as it goes', () => {
+	it('takes its marks off the app\u2019s own containers last of all', () => {
+		// Last, after every listener is off and every view has gone, so
+		// nothing can lay a mark again behind it.
+		const from = main.indexOf('\tonunload(): void {');
+		const to = main.indexOf('\tasync onExternalSettingsChange(): Promise<void> {');
+		expect(from).toBeGreaterThan(-1);
+		expect(to).toBeGreaterThan(from);
+		expect(main.slice(from, to).trimEnd().endsWith('\t\tthis.unmarkModeContainers();\n\t}')).toBe(true);
+	});
+});

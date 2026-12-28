@@ -716,6 +716,8 @@ const FOCUS_DIM_CLASS = 'snowflake-method-focus-dim';
 const FOCUS_APP_CLASS = 'snowflake-method-focus-app';
 /** Laid on the leaf that holds the page being written, and on the tab group and splits above it. */
 const HOLDS_PAGE_CLASS = 'snowflake-method-holds-page';
+/** Laid on the leaf that holds a dashboard, in whichever window it stands. */
+const HOLDS_DASHBOARD_CLASS = 'snowflake-method-holds-dashboard';
 const SCROLLBAR_WIDTH_PROPERTY = '--snowflake-method-scrollbar-width';
 /**
  * The width a scrollbar has on this machine whether or not the plugin's own
@@ -2163,6 +2165,9 @@ export default class SnowflakeMethodPlugin
 			const doc = this.app.workspace.containerEl.doc;
 			if (doc.fullscreenElement !== null) void doc.exitFullscreen();
 		}
+		// And nothing marked. The marks sit on the app's own leaves and tab
+		// groups, which kept them after the plugin had gone.
+		this.unmarkModeContainers();
 	}
 
 	async onExternalSettingsChange(): Promise<void> {
@@ -4938,15 +4943,7 @@ export default class SnowflakeMethodPlugin
 	 * in a window of its own is no part of this window either.
 	 */
 	private markModeContainers(note: MarkdownView | null): void {
-		const root = this.app.workspace.containerEl.doc.body;
-		for (const cls of [
-			HOLDS_PAGE_CLASS,
-			'snowflake-method-holds-dashboard',
-		]) {
-			for (const marked of Array.from(root.querySelectorAll(`.${cls}`))) {
-				marked.classList.remove(cls);
-			}
-		}
+		this.sweepModeContainers(this.app.workspace.containerEl.doc.body);
 		const holdsPage = (view: View): void => {
 			let above: HTMLElement | null = view.containerEl.closest('.workspace-leaf');
 			while (above !== null && !above.classList.contains('mod-root')) {
@@ -4968,9 +4965,34 @@ export default class SnowflakeMethodPlugin
 			} else if (leaf.view instanceof SnowflakeDashboardView) {
 				leaf.view.containerEl
 					.closest('.workspace-leaf')
-					?.classList.add('snowflake-method-holds-dashboard');
+					?.classList.add(HOLDS_DASHBOARD_CLASS);
 			}
 		});
+	}
+
+	/** Takes the marks off every container under one window's body. */
+	private sweepModeContainers(body: HTMLElement): void {
+		for (const cls of [HOLDS_PAGE_CLASS, HOLDS_DASHBOARD_CLASS]) {
+			for (const marked of Array.from(body.querySelectorAll(`.${cls}`))) {
+				marked.classList.remove(cls);
+			}
+		}
+	}
+
+	/**
+	 * Hands the containers back unmarked as the plugin goes. The leaves, tab
+	 * groups and splits are the app's own and outlive it, and a dashboard is
+	 * marked in whichever window it stands, so every window is swept and not
+	 * the main one alone.
+	 */
+	private unmarkModeContainers(): void {
+		const windows = new Set<Document>([this.app.workspace.containerEl.doc]);
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			windows.add(leaf.view.containerEl.doc);
+		});
+		for (const targetDocument of windows) {
+			this.sweepModeContainers(targetDocument.body);
+		}
 	}
 
 	/** Whether the scrollbars are hidden: the setting, and never on mobile. */

@@ -16,13 +16,16 @@ vi.mock('obsidian', async (importOriginal) => {
 });
 
 import SnowflakeMethodPlugin from '../../src/main';
+import { SnowflakeDashboardView } from '../../src/ui/dashboard-view';
 import { SnowflakeManuscriptView } from '../../src/ui/manuscript-view';
 import { installObsidianDom } from '../helpers/obsidian-dom';
 
 const HOLDS_PAGE = 'snowflake-method-holds-page';
+const HOLDS_DASHBOARD = 'snowflake-method-holds-dashboard';
 
 interface Marker {
 	markModeContainers(note: { containerEl: HTMLElement } | null): void;
+	unmarkModeContainers(): void;
 }
 
 /** One pane of the workspace: its split, its tab group, its leaf and the view in the leaf. */
@@ -44,6 +47,10 @@ function pane(under: HTMLElement): Pane {
 const streamIn = (at: Pane): object =>
 	Object.assign(Object.create(SnowflakeManuscriptView.prototype) as object, { containerEl: at.view });
 
+/** A dashboard standing in a pane, told from any other view the same way. */
+const dashboardIn = (at: Pane): object =>
+	Object.assign(Object.create(SnowflakeDashboardView.prototype) as object, { containerEl: at.view });
+
 /**
  * A window with a main area of two panes and a sidebar of one, and a plugin
  * that knows which views stand where.
@@ -54,6 +61,7 @@ function workspace() {
 	const side = frame.createDiv({ cls: 'workspace-split mod-horizontal mod-right-split' });
 	const mainSplit = {};
 	const sideSplit = {};
+	const windowSplit = {};
 	const first = pane(main);
 	const second = pane(main);
 	const docked = pane(side);
@@ -77,14 +85,18 @@ function workspace() {
 		docked,
 		side,
 		main,
-		/** Stands a view in the main area or in the sidebar. */
-		stand: (view: object, where: 'main' | 'side'): void => {
-			leaves.push({ view, getRoot: () => (where === 'main' ? mainSplit : sideSplit) });
+		/** Stands a view in the main area, in the sidebar or in a window of its own. */
+		stand: (view: object, where: 'main' | 'side' | 'window'): void => {
+			const root = { main: mainSplit, side: sideSplit, window: windowSplit }[where];
+			leaves.push({ view, getRoot: () => root });
 		},
 	};
 }
 
 const marked = (...boxes: HTMLElement[]): boolean[] => boxes.map((box) => box.classList.contains(HOLDS_PAGE));
+
+/** How many boxes of a window still carry either mark. */
+const marksIn = (doc: Document): number => doc.querySelectorAll(`.${HOLDS_PAGE}, .${HOLDS_DASHBOARD}`).length;
 
 /**
  * Focus mode tells the page being written from everything around it by a
@@ -145,5 +157,54 @@ describe('the leaf that holds the page being written', () => {
 		stand(streamIn(docked), 'side');
 		marker.markModeContainers(null);
 		expect(marked(first.leaf, docked.leaf)).toEqual([true, false]);
+	});
+});
+
+/**
+ * The marks are laid on the app's own leaves, tab groups and splits, which
+ * stay when the plugin is switched off. It takes them off as it goes.
+ */
+describe('the marks when the plugin is switched off', () => {
+	beforeAll(() => {
+		installObsidianDom(window);
+	});
+
+	beforeEach(() => {
+		document.body.replaceChildren();
+	});
+
+	it('are taken off the page\u2019s containers and off a dashboard\u2019s leaf', () => {
+		const { marker, first, second, main, stand } = workspace();
+		stand(streamIn(first), 'main');
+		stand(dashboardIn(second), 'main');
+		marker.markModeContainers(null);
+		expect(marked(first.leaf, first.tabs)).toEqual([true, true]);
+		expect(second.leaf.classList.contains(HOLDS_DASHBOARD)).toBe(true);
+		marker.unmarkModeContainers();
+		expect(marksIn(document)).toBe(0);
+		// Only the marks go: the boxes are the app's and stand as they stood.
+		expect(main.querySelectorAll('.workspace-leaf').length).toBe(2);
+	});
+
+	it('are taken off a dashboard\u2019s leaf in a window of its own', () => {
+		const { marker, first, stand } = workspace();
+		const other = document.implementation.createHTMLDocument('');
+		const apart = pane(other.body.createDiv({ cls: 'workspace-split mod-vertical mod-root' }));
+		stand(streamIn(first), 'main');
+		stand(dashboardIn(apart), 'window');
+		marker.markModeContainers(null);
+		// A dashboard is marked wherever it stands, and a pass over the main
+		// window never reaches this one.
+		expect(apart.leaf.classList.contains(HOLDS_DASHBOARD)).toBe(true);
+		marker.unmarkModeContainers();
+		expect([marksIn(document), marksIn(other)]).toEqual([0, 0]);
+	});
+
+	it('are taken off the main window though no leaf is left to lead there', () => {
+		const { marker, first } = workspace();
+		first.leaf.classList.add(HOLDS_PAGE, HOLDS_DASHBOARD);
+		first.tabs.classList.add(HOLDS_PAGE);
+		marker.unmarkModeContainers();
+		expect(marksIn(document)).toBe(0);
 	});
 });
